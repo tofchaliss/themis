@@ -5,6 +5,7 @@
 // keyed to it stays.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { BuildConnectionEditor } from "@/components/build-connection";
 import { BuildProfileEditor } from "@/components/build-profile";
 import { RebuildPolicyEditor } from "@/components/rebuild-policy";
 import { Badge } from "@/components/ui/badge";
@@ -339,6 +340,15 @@ export function Estate() {
         <BuildProfileEditor
           key={`bp:${target.kind}:${target.id}`}
           kind={target.kind}
+          id={target.id}
+          name={target.name}
+          actor={who.data?.user ?? "operator"}
+          canWrite={who.data?.can_write !== false}
+        />
+      )}
+      {target && target.kind === "product" && (
+        <BuildConnectionEditor
+          key={`bc:${target.id}`}
           id={target.id}
           name={target.name}
           actor={who.data?.user ?? "operator"}

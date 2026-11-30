@@ -180,3 +180,16 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 10.2 Estate: the form for a product and for a release, with remove and "in force".
 - [x] 10.3 Component tests, `npm run check`, bundle rebuilt.
 - [ ] 10.4 The owner's look on the VM (`GUI-REBUILD-POLICY-CHECK-1`).
+
+## Group 11 — Build connection of a Product in the GUI (owner 2026-11-30, D47)
+
+- [x] 11.1 Registry: build connection record per Product with history, migration 7 (up and
+  down), `GET/PUT/DELETE /products/{id}/build-connection`, `GET /build-connections`.
+- [x] 11.2 Connector: rules read from Themis at start and on a timer, one source of rules,
+  fail closed on a failed read and on a credential that does not fit, `rules` on `/status`.
+- [x] 11.3 React GUI: "Build connection" form on the Estate page for a product; component
+  tests, `npm run check`, bundle rebuilt.
+- [x] 11.4 `make vet-tags`, lint, clean-arch, arch-test, `make connector-check`, unit and
+  store tests green.
+- [ ] 11.5 VM check: Registry migration 7, the form by eye, the connector reading the rules
+  (`GUI-BUILD-CONNECTION-CHECK-1`), together with 9.1.

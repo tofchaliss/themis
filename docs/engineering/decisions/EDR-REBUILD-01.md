@@ -1058,6 +1058,102 @@ not say which new rules reach it. Decided:
 4. The connector-side decisions (D18, D31, D33, D37, D39) do not apply. Its known limit stays:
    the call is not idempotent (D12).
 
+### D47 — The build connection of a Product is set in the GUI (owner, 2026-11-30)
+
+**Why.** The owner tried the flow and refused one part of it: the job allow-list, the parameter
+rules and the build server sit in a file on the connector's machine (step R5). A person who
+runs a Product must be able to set all of that in the GUI. This is a blocker for use.
+
+**The owner's rules.**
+
+1. Everything a person changes in daily work is changed in the GUI.
+2. A Product has one build server. Several servers under one Product are not supported for
+   now.
+
+**The owner's choice (2026-11-30): the connector reads its settings from Themis.** The other
+option, Themis calling the build server itself and storing the token, was not taken. The
+build connector stays. The only things left in its file are what Themis must never hold and
+what is set once at install: the user and the token of the build server, the signing secret,
+the API keys, addresses and timings.
+
+**The decision.**
+
+1. A new record, the **build connection**, one per Product, stored in Registry beside the
+   build profile: the address of the build server, the jobs the Product may start, and for
+   each job every parameter with its rule (the rule names and limits of D31).
+2. The record has a history with actor, key name and time, like the build profile. A change
+   is a new revision. A removal is a revision too. It is written with an admin key or the
+   Product's own key, and a named actor.
+3. The record holds no secret. A server address with a user name or a password in it is
+   refused, and so is a parameter named like a secret. An unknown field is refused, so a
+   token cannot be slipped in under another name.
+4. The connector reads all build connections from Themis (`GET /build-connections`, a read
+   key) and keeps those whose server address is its own. It reads them at start and then on
+   a timer (one minute by default). It applies the checks of D18 and D31 itself, on every
+   request, as before. Themis still decides nothing about a request on the build side.
+5. Rules from Themis are per Product: every Project of the Product may start the Product's
+   jobs. The file form keeps its per-Project allow-list.
+6. A Product with no build connection for the connector's server starts nothing: the
+   connector refuses the request and reports it, and the cycle shows the refusal (D20).
+7. One source of rules per connector. With the address of Themis set, `allow` and `jobs` in
+   the file must be empty, and the connector does not start otherwise.
+8. A form on the Estate page, for a picked Product: server address, jobs, parameters with
+   their rules, save, remove and the history. No JSON is typed.
+
+**How it fails, always to the closed side.**
+
+1. Rules never read at start: the connector does not start.
+2. A later read fails (Themis down, key refused, answer not readable): the rules in force
+   stay as they were. Nothing is widened and nothing is emptied.
+3. Changed rules come in force only after the credential check of D33 has passed for the new
+   set of jobs. If it fails, the old rules stay.
+4. One Product's connection that cannot be used (a job name or a rule the connector does not
+   accept) is left out. The other Products are not held back.
+5. Every one of these is logged and shown on `GET /status` of the connector under `rules`.
+
+**What this changes in earlier decisions.**
+
+1. D8 said the connector owns the mapping from a request to a job. It still applies it, but a
+   person now writes it in Themis.
+2. D18 item 1 said the allow-list is the connector's own. With rules from Themis, a person who
+   can write the Product in Themis can allow a job on the Product's build server. The
+   allow-list is then no longer a line that is independent of Themis.
+3. D33 therefore carries more weight: the narrow credential in the build system is the one
+   line that does not depend on Themis. The credential check runs again on every change of
+   the rules, and `accept_broad_credential` should stay off when the rules come from Themis.
+   An operator who wants the old independence keeps the file form.
+
+**Left out on purpose, each with a backlog id.**
+
+1. Governance does not look at the build connection before it asks for a rebuild. The
+   connector's refusal says it instead (`GOV-REBUILD-NO-CONNECTION-1`).
+2. The GUI does not yet warn when a build profile names a job that is not in the Product's
+   build connection (`GUI-REBUILD-PROFILE-JOB-HINT-1`).
+3. Communication sends every `rebuild_requested` to one audience. With two build servers,
+   each connector gets every request and refuses those of the other server's Products
+   (`COMM-REBUILD-ROUTE-BY-PRODUCT-1`).
+4. The connector's own state (rules in force, last read, error) is not shown in the Themis
+   GUI (`GUI-REBUILD-CONNECTOR-STATUS-1`).
+
+#### D47 as built (2026-11-30)
+
+1. Registry: `domain.BuildConnection` with `NormalizeBuildConnection` (known fields only, at
+   most 64 KiB, 50 jobs, 50 parameters per job, 50 enum values), the record and the removal;
+   app `SetBuildConnection`, `RemoveBuildConnection`, `BuildConnectionHistory`,
+   `BuildConnections`; migration 7, table `registry_build_connections` (append-only, text and
+   not JSONB, so that the digest matches what is served).
+2. API: `GET`, `PUT` and `DELETE /products/{id}/build-connection`, and `GET
+   /build-connections` for the connector. The stored form is the normalized one: keys sorted,
+   the address without a trailing slash.
+3. Connector: `themis.connections_url`, `themis.connections_key_env` (optional) and
+   `connections_refresh`; `Rules` held as one immutable set that is replaced as a whole;
+   `ThemisRules` reader; `RefreshRules` with the fail-closed rules above; `rules` on
+   `/status`. The example configuration now uses this form.
+4. GUI: "Build connection" card on the Estate page for a picked product.
+5. Tests: domain and app at 100%, the HTTP handlers, the store on a real database, the
+   connector with a fake Themis and the race detector, and the form.
+6. Not yet tried on the VM or against a real Jenkins. That is part of R6 (task 9.1).
+
 ## Choices for the owner
 
 | # | Choice | Assumed pick | State |
@@ -1072,6 +1168,7 @@ not say which new rules reach it. Decided:
 | 8 | Mode: policy against tag | the installation policy is the ceiling, a tag only restricts (D17) | **answered 2026-11-27** |
 | 9 | Who may approve in mode `ask` | `admin` or the Product's key, with a named person (D22) | **answered 2026-11-27** |
 | 10 | A tag changed in the instant of an approval | accept the limit of D46 item 9; no second check | **answered 2026-11-27** |
+| 11 | Where the build settings are changed (D47) | in the GUI, per Product; the connector reads them and keeps only the token | **answered 2026-11-30** |
 
 ## Order of work (proposed; each step alone, on the owner's go)
 

@@ -286,6 +286,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/products/{id}/build-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A product's build connection - the current value and every earlier one, newest first (EDR-REBUILD-01 D47). `current` is absent when the product has none. */
+        get: operations["getProductBuildConnection"];
+        /** Store a new build connection for this product, as its next revision. Admin, or a key scoped to the product. One product has one build server. The connection holds no secret: the credential of the build server stays with the build connector. */
+        put: operations["putProductBuildConnection"];
+        post?: never;
+        /** Remove this product's build connection. The removal is kept in the history with its actor. A build connector then starts no build for the product. Admin, or a key scoped to the product. 404 when the product has none. */
+        delete: operations["deleteProductBuildConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The build connection in force of every product that has one (EDR-REBUILD-01 D47). This is what a build connector reads: it takes the entries whose server is its own. */
+        get: operations["listBuildConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{id}/build-profile": {
         parameters: {
             query?: never;
@@ -505,6 +541,59 @@ export interface components {
             release?: components["schemas"]["RequirementRecord"];
             project?: components["schemas"]["RequirementRecord"];
             product?: components["schemas"]["RequirementRecord"];
+        };
+        /** @description The check of one job parameter. The build connector applies it. */
+        BuildConnectionParameter: {
+            /** @enum {string} */
+            rule: "branch" | "image_tag" | "registry_path" | "enum" | "bool" | "int" | "text";
+            /** @description Longest value accepted, at most 1024. 0 or absent takes the rule's own limit. */
+            max_len?: number;
+            required?: boolean;
+            /** @description The accepted values. Rule enum only. */
+            values?: string[];
+        };
+        BuildConnectionJob: {
+            /** @description Every parameter the job takes, by name. One not named is refused. */
+            parameters: {
+                [key: string]: components["schemas"]["BuildConnectionParameter"];
+            };
+        };
+        /** @description Which build server builds a product's images, which jobs on it the product may start, and which parameters each job takes. No secret. */
+        BuildConnection: {
+            /** @description The build server, https (http for the loopback address only), no user or query. */
+            server_url: string;
+            /** @description The jobs the product may start, by name (folders with "/"). 1 to 50. */
+            jobs: {
+                [key: string]: components["schemas"]["BuildConnectionJob"];
+            };
+        };
+        BuildConnectionPut: {
+            connection: components["schemas"]["BuildConnection"];
+            /** @description Who made the change. Required. */
+            actor: string;
+        };
+        /** @description One recorded change of a build connection. Records are never edited. */
+        BuildConnectionRecord: {
+            product_id: string;
+            /** @description Counts the changes of this product's connection from 1. */
+            revision: number;
+            /** @description True on the record that took the connection away; it carries no connection. */
+            removed: boolean;
+            connection?: components["schemas"]["BuildConnection"];
+            /** @description Hex SHA-256 of the stored connection bytes. Absent on a removal. */
+            sha256?: string;
+            actor: string;
+            /** @description The name of the API key that made the change, when auth is on. */
+            via?: string;
+            /** Format: date-time */
+            recorded_at: string;
+        };
+        BuildConnectionHistory: {
+            current?: components["schemas"]["BuildConnectionRecord"];
+            history: components["schemas"]["BuildConnectionRecord"][];
+        };
+        BuildConnectionList: {
+            connections: components["schemas"]["BuildConnectionRecord"][];
         };
         /** @description The build profile itself: a JSON object Themis stores and passes on without reading inside it. Served byte for byte as stored (compact form, keys in the order written). */
         BuildProfile: {
@@ -1254,6 +1343,110 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getProductBuildConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildConnectionHistory"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    putProductBuildConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuildConnectionPut"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildConnectionRecord"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    deleteProductBuildConnection: {
+        parameters: {
+            query: {
+                /** @description The person removing the connection, recorded with the removal. */
+                actor: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. The body is the history entry of the removal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildConnectionRecord"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listBuildConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildConnectionList"];
+                };
+            };
             503: components["responses"]["Problem"];
         };
     };

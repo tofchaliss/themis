@@ -47,19 +47,24 @@ func run() error {
 	jenkins := connector.NewJenkins(cfg.Jenkins.URL, cfg.Jenkins.User, secrets.JenkinsToken, time.Duration(cfg.CallTimeout))
 	reporter := connector.NewThemisReporter(cfg.Themis.CallbackURL, secrets.ThemisAPIKey, time.Duration(cfg.CallTimeout))
 	c := connector.New(cfg, secrets.Signing, store, jenkins, reporter, owner, log)
+	if cfg.Themis.ConnectionsURL != "" {
+		// D47: the rules are set in the Themis GUI and read from there.
+		c.WithRulesSource(connector.NewThemisRules(cfg.Themis.ConnectionsURL, secrets.ConnectionsKey, cfg.Jenkins.URL, time.Duration(cfg.CallTimeout)))
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	// D33: ask the build system what the credential can reach, and do not start otherwise.
-	checkCtx, cancel := context.WithTimeout(ctx, time.Duration(cfg.CallTimeout))
+	// With rules from Themis they are read first, and a failed read does not start either.
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(cfg.CallTimeout))
 	err = c.CheckCredential(checkCtx)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("not starting: %w", err)
 	}
 	if *checkOnly {
-		log.Info("configuration and credential are in order", "jobs", cfg.AllowedJobs())
+		log.Info("configuration and credential are in order", "jobs", c.Jobs())
 		return nil
 	}
 
@@ -71,7 +76,7 @@ func run() error {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	log.Info("connector listening", "listen", cfg.Listen, "jobs", cfg.AllowedJobs(), "instance", owner)
+	log.Info("connector listening", "listen", cfg.Listen, "jobs", c.Jobs(), "instance", owner)
 	if cfg.TLSCertFile != "" {
 		err = srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 	} else {

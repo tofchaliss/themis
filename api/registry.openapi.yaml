@@ -607,6 +607,106 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /products/{id}/build-connection:
+    get:
+      operationId: getProductBuildConnection
+      summary: >-
+        A product's build connection - the current value and every earlier one, newest first
+        (EDR-REBUILD-01 D47). `current` is absent when the product has none.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildConnectionHistory'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: putProductBuildConnection
+      summary: >-
+        Store a new build connection for this product, as its next revision. Admin, or a key
+        scoped to the product. One product has one build server. The connection holds no secret:
+        the credential of the build server stays with the build connector.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildConnectionPut'
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildConnectionRecord'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteProductBuildConnection
+      summary: >-
+        Remove this product's build connection. The removal is kept in the history with its
+        actor. A build connector then starts no build for the product. Admin, or a key scoped to
+        the product. 404 when the product has none.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: actor
+          in: query
+          required: true
+          description: The person removing the connection, recorded with the removal.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Removed. The body is the history entry of the removal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildConnectionRecord'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /build-connections:
+    get:
+      operationId: listBuildConnections
+      summary: >-
+        The build connection in force of every product that has one (EDR-REBUILD-01 D47). This
+        is what a build connector reads: it takes the entries whose server is its own.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildConnectionList'
+        '503':
+          $ref: '#/components/responses/Problem'
   /projects/{id}/build-profile:
     get:
       operationId: getProjectBuildProfile
@@ -1101,6 +1201,98 @@ components:
         release: { $ref: '#/components/schemas/RequirementRecord' }
         project: { $ref: '#/components/schemas/RequirementRecord' }
         product: { $ref: '#/components/schemas/RequirementRecord' }
+    BuildConnectionParameter:
+      type: object
+      description: The check of one job parameter. The build connector applies it.
+      required: [rule]
+      properties:
+        rule:
+          type: string
+          enum: [branch, image_tag, registry_path, enum, bool, int, text]
+        max_len:
+          type: integer
+          description: Longest value accepted, at most 1024. 0 or absent takes the rule's own limit.
+        required:
+          type: boolean
+        values:
+          type: array
+          description: The accepted values. Rule enum only.
+          items: { type: string }
+    BuildConnectionJob:
+      type: object
+      required: [parameters]
+      properties:
+        parameters:
+          type: object
+          description: Every parameter the job takes, by name. One not named is refused.
+          additionalProperties:
+            $ref: '#/components/schemas/BuildConnectionParameter'
+    BuildConnection:
+      type: object
+      description: >-
+        Which build server builds a product's images, which jobs on it the product may start,
+        and which parameters each job takes. No secret.
+      required: [server_url, jobs]
+      properties:
+        server_url:
+          type: string
+          description: The build server, https (http for the loopback address only), no user or query.
+        jobs:
+          type: object
+          description: The jobs the product may start, by name (folders with "/"). 1 to 50.
+          additionalProperties:
+            $ref: '#/components/schemas/BuildConnectionJob'
+    BuildConnectionPut:
+      type: object
+      required: [connection, actor]
+      properties:
+        connection:
+          $ref: '#/components/schemas/BuildConnection'
+        actor:
+          type: string
+          description: Who made the change. Required.
+    BuildConnectionRecord:
+      type: object
+      description: One recorded change of a build connection. Records are never edited.
+      required: [product_id, revision, removed, actor, recorded_at]
+      properties:
+        product_id: { type: string }
+        revision:
+          type: integer
+          description: Counts the changes of this product's connection from 1.
+        removed:
+          type: boolean
+          description: True on the record that took the connection away; it carries no connection.
+        connection:
+          $ref: '#/components/schemas/BuildConnection'
+        sha256:
+          type: string
+          description: Hex SHA-256 of the stored connection bytes. Absent on a removal.
+        actor: { type: string }
+        via:
+          type: string
+          description: The name of the API key that made the change, when auth is on.
+        recorded_at:
+          type: string
+          format: date-time
+    BuildConnectionHistory:
+      type: object
+      required: [history]
+      properties:
+        current:
+          $ref: '#/components/schemas/BuildConnectionRecord'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuildConnectionRecord'
+    BuildConnectionList:
+      type: object
+      required: [connections]
+      properties:
+        connections:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuildConnectionRecord'
     BuildProfile:
       type: object
       description: >-
