@@ -77,6 +77,25 @@ func TestConfig_RulesFromThemis(t *testing.T) {
 	}
 }
 
+// A build server over plain http is accepted, and said: on /status and by the flag the start
+// log uses. The loopback address and https are not flagged.
+func TestPlainHTTPBuildServerIsAcceptedAndShown(t *testing.T) {
+	jenkins := func(u string) func(map[string]any) {
+		return func(m map[string]any) { m["jenkins"].(map[string]any)["url"] = u }
+	}
+	for u, want := range map[string]bool{"http://ci.example:8080": true, "https://ci.example": false, "http://127.0.0.1:8080": false} {
+		cfg, err := ParseConfig(configWith(t, jenkins(u)))
+		if err != nil || cfg.PlainHTTPBuildServer() != want {
+			t.Errorf("%s: plain http = %v, want %v (%v)", u, cfg.PlainHTTPBuildServer(), want, err)
+		}
+	}
+	r := newRig(t)
+	r.cfg.Jenkins.URL = "http://ci.example:8080"
+	if !statusOf(t, r.instance("plain")).PlainHTTPBuildServer || statusOf(t, r.c).PlainHTTPBuildServer {
+		t.Error("/status must show plain http for this instance only")
+	}
+}
+
 func TestSameServer(t *testing.T) {
 	same := [][2]string{
 		{"https://ci.example", "https://ci.example/"},

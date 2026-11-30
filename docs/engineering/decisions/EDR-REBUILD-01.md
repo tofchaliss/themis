@@ -1135,6 +1135,21 @@ the API keys, addresses and timings.
 4. The connector's own state (rules in force, last read, error) is not shown in the Themis
    GUI (`GUI-REBUILD-CONNECTOR-STATUS-1`).
 
+**Plain http to the build server (owner, 2026-11-30, after the first try on the VM).** The
+first build accepted https only, for the server address in Themis and for `jenkins.url` in the
+connector. The owner's build server has no certificate, and he asked: accept http too, with a
+warning. So both now accept http and https.
+
+1. With http the user and the token of the build server travel unprotected between the
+   connector and that server. Themis cannot change that; it can only say it.
+2. It is said in three places: a warning under the address field in the GUI, a warning in the
+   connector's log at every start, and `plain_http_build_server` on the connector's `/status`.
+3. The calls between the connector and Themis (status call, reading the rules) stay https,
+   http for the loopback address only. Themis still sends a rebuild request to https only.
+4. This weakens D33: the narrow credential is the line that does not depend on Themis, and
+   over http it can be read on the network. It is the owner's accepted risk for a closed
+   network.
+
 #### D47 as built (2026-11-30)
 
 1. Registry: `domain.BuildConnection` with `NormalizeBuildConnection` (known fields only, at

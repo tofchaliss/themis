@@ -172,7 +172,8 @@ func TestConfig_Refusals(t *testing.T) {
 		"cert without key":       func(m map[string]any) { m["tls_cert_file"] = "c.pem" },
 		"callback over http":     sub("themis", "callback_url", "http://themis.example/cb"),
 		"callback not a url":     sub("themis", "callback_url", "themis"),
-		"jenkins over http":      sub("jenkins", "url", "http://ci.example"),
+		"jenkins over ftp":       sub("jenkins", "url", "ftp://ci.example"),
+		"jenkins no host":        sub("jenkins", "url", "ci.example"),
 		"empty allow":            func(m map[string]any) { m["allow"] = []any{} },
 		"allow without project":  func(m map[string]any) { m["allow"] = []any{map[string]any{"product_id": "p", "jobs": []any{"build"}}} },
 		"allow with bad job": func(m map[string]any) {

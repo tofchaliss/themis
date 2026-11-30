@@ -560,7 +560,7 @@ export interface components {
         };
         /** @description Which build server builds a product's images, which jobs on it the product may start, and which parameters each job takes. No secret. */
         BuildConnection: {
-            /** @description The build server, https (http for the loopback address only), no user or query. */
+            /** @description The build server, https or http, no user or query. With http the credential of the build server travels unprotected between the connector and that server. */
             server_url: string;
             /** @description The jobs the product may start, by name (folders with "/"). 1 to 50. */
             jobs: {

@@ -42,6 +42,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.PlainHTTPBuildServer() {
+		log.Warn("the build server is reached over plain http: its user and token are not protected on the network; use https when the server has a certificate", "jenkins_url", cfg.Jenkins.URL)
+	}
 	host, _ := os.Hostname()
 	owner := fmt.Sprintf("%s-%d", host, os.Getpid())
 	jenkins := connector.NewJenkins(cfg.Jenkins.URL, cfg.Jenkins.User, secrets.JenkinsToken, time.Duration(cfg.CallTimeout))

@@ -1236,7 +1236,7 @@ components:
       properties:
         server_url:
           type: string
-          description: The build server, https (http for the loopback address only), no user or query.
+          description: The build server, https or http, no user or query. With http the credential of the build server travels unprotected between the connector and that server.
         jobs:
           type: object
           description: The jobs the product may start, by name (folders with "/"). 1 to 50.

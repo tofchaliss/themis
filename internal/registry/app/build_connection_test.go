@@ -96,7 +96,7 @@ func TestBuildConnection_Refusals(t *testing.T) {
 
 	store := &memConnections{recs: map[string][]domain.BuildConnectionRecord{}}
 	svc.WithBuildConnections(store, reqClock)
-	if _, err := svc.SetBuildConnection(ctx, prod, []byte(`{"server_url":"http://ci.example","jobs":{}}`), "a", ""); !errors.Is(err, domain.ErrInvalidBuildConnection) {
+	if _, err := svc.SetBuildConnection(ctx, prod, []byte(`{"server_url":"ftp://ci.example","jobs":{}}`), "a", ""); !errors.Is(err, domain.ErrInvalidBuildConnection) {
 		t.Errorf("bad value: %v", err)
 	}
 	if _, err := svc.RemoveBuildConnection(ctx, prod, " ", ""); !errors.Is(err, domain.ErrInvalidBuildConnection) {
