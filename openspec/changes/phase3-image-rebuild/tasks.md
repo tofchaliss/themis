@@ -168,8 +168,8 @@ Every step waits for the owner's go and lands as its own PR.
 ## Group 9 — R6 VM check (handed to the owner 2026-11-28)
 
 - [ ] 9.1 VM check. PASS 2026-11-30: migrations, switch, recommendation, approval, join, stop,
-  closure, decision cycle (EDR "Step R6"). Still open: connector on the VM with a signed
-  route and its status call, a real Jenkins build with SBOM and comparison, the GUI card by
-  eye, refusal and settle.
+  closure, decision cycle, the GUI card by eye, cleanup (EDR "Step R6"). Still open:
+  connector on the VM with a signed route and its status call, a real Jenkins build with SBOM
+  and comparison, refusal and settle, "Start rebuild" pressed in the GUI.
 - [ ] 9.2 After a pass: move the default of `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM` to
   `decision` (`COMM-REBUILD-OPEN-FROM-1`).
