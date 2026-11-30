@@ -1844,7 +1844,11 @@ for the whole run and is named here so it can be taken out again.
 
 **Checked.** `go vet`, `go test` and `go test -race` of the module; `make connector-check`.
 
+<<<<<<< HEAD
 ### Step R6: the VM check (2026-11-30, Themis side PASS; connector and real build open)
+=======
+### Step R6: the VM check (2026-11-30, steps 1 to 5 PASS; connector and real build open)
+>>>>>>> dc978e2989207f74ef0f9ec86fd41a961ca21791
 
 Run by the owner on the test VM after the merge of R3, R4 and R5. Every trigger in this
 check was a test note written by hand into `rebuild_triggers` (source `vm-check`); the real
@@ -1876,6 +1880,7 @@ check was a test note written by hand into `rebuild_triggers` (source `vm-check`
    attempt 1, try 1, channel `jenkins`, state `submitted` (the built-in sender, here the fake
    one that only logs; D43).
 10. No ERROR line in Governance or Communication during the check.
+<<<<<<< HEAD
 11. **The GUI card.** The Release page showed "Rebuild recommendation" with the badge
     "approved, rebuild requested", 48 components and 30 CVEs, the time of the recommendation,
     who started it with which key, and "The rebuild cycle is open". It matched the API.
@@ -1886,14 +1891,22 @@ check was a test note written by hand into `rebuild_triggers` (source `vm-check`
     narrowed D21 rule of step R4.
 13. The test tag and the test build profile were removed after the check. The switch stays
     on `decision` on the VM.
+=======
+>>>>>>> dc978e2989207f74ef0f9ec86fd41a961ca21791
 
 **Not seen yet.**
 
 1. The connector on the VM, the signed webhook route, and the status call from a connector.
 2. A real Jenkins build, the new SBOM and the comparison (`CONN-REBUILD-REAL-JENKINS-1`).
+<<<<<<< HEAD
 3. A real trigger event (`GOV-REBUILD-TRIGGER-LIVE-1`).
 4. Refusal, `uncertain` and settle on the VM.
 5. "Start rebuild" pressed in the GUI (the approvals of this check went through the API).
+=======
+3. The GUI card "Rebuild recommendation" on the Release page by the owner's eye.
+4. A real trigger event (`GOV-REBUILD-TRIGGER-LIVE-1`).
+5. Refusal, `uncertain` and settle on the VM.
+>>>>>>> dc978e2989207f74ef0f9ec86fd41a961ca21791
 
 **One finding.** With the fake sender a request reads `submitted` although nothing was
 submitted anywhere. That is the M2-6 behaviour for a sender that is switched off, and it is
