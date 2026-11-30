@@ -111,6 +111,18 @@ describe("BuildConnectionEditor", () => {
     expect(await screen.findByText(/Stored: revision 1/)).toBeInTheDocument();
   });
 
+  it("warns about a plain http address, and still saves it", async () => {
+    const calls = mockFetch({ [`GET ${base}`]: [200, { current: saved, history: [saved] }], [`PUT ${base}`]: [200, saved] });
+    renderWithQuery(editor());
+    const input = await screen.findByLabelText("Build server address");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(input, { target: { value: "http://ci.example:8080" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/plain http/);
+    fireEvent.click(screen.getByRole("button", { name: "Save connection" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect((calls.find((c) => c.method === "PUT")?.body as { connection: Connection }).connection.server_url).toBe("http://ci.example:8080");
+  });
+
   it("shows the Registry's refusal as it came", async () => {
     mockFetch({ [`GET ${base}`]: [200, { current: saved, history: [saved] }], [`PUT ${base}`]: [400, { detail: "server_url must be https" }] });
     renderWithQuery(editor());

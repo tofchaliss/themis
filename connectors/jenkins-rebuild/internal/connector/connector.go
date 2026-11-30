@@ -323,6 +323,9 @@ type Status struct {
 	Unreported int            `json:"unreported"`
 	// BroadCredentialAccepted is the exception of D33 item 4, shown as long as it is in force.
 	BroadCredentialAccepted bool `json:"broad_credential_accepted"`
+	// PlainHTTPBuildServer is true while the build server is reached over plain http: its
+	// user and token are then not protected on the network.
+	PlainHTTPBuildServer bool `json:"plain_http_build_server"`
 	// Rules says where the rules come from and what is in force (D47). No job name of another
 	// Product's is shown to anybody who should not see it: /status carries counts only.
 	Rules RulesStatus `json:"rules"`
@@ -379,7 +382,7 @@ func (c *Connector) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "the store could not be read"})
 			return
 		}
-		st := Status{States: map[string]int{}, BroadCredentialAccepted: c.broad.Load(), Rules: c.rulesStatus()}
+		st := Status{States: map[string]int{}, BroadCredentialAccepted: c.broad.Load(), PlainHTTPBuildServer: c.cfg.PlainHTTPBuildServer(), Rules: c.rulesStatus()}
 		for _, rec := range recs {
 			st.States[rec.State]++
 			if rec.ended() && !rec.Reported {
