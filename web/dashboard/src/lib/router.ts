@@ -15,6 +15,7 @@ export type Route =
   | { view: "feeds" }
   | { view: "admin" }
   | { view: "watches" }
+  | { view: "rebuild-policy" }
   | { view: "watch"; id: string }
   | { view: "scan"; evidenceId: string; releaseId: string; version: string }
   | { view: "classic"; hash: string };
@@ -32,6 +33,7 @@ export function parseHash(hash: string): Route {
   if (path === "/feeds") return { view: "feeds" };
   if (path === "/admin") return { view: "admin" };
   if (path === "/watches") return { view: "watches" };
+  if (path === "/rebuild-policy") return { view: "rebuild-policy" };
   const watch = /^\/watches\/([^/]+)$/.exec(path);
   if (watch?.[1]) return { view: "watch", id: decodeURIComponent(watch[1]) };
   const cve = /^\/cve\/([^/]+)$/.exec(path);

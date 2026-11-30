@@ -96,6 +96,7 @@ describe("App shell", () => {
       ["#/admin", "Overview/Admin"],
       ["#/watches", "Overview/Watches"],
       ["#/watches/w1", "Overview/Watches/Watch"],
+      ["#/rebuild-policy", "Overview/Rebuild policy"],
     ]) {
       act(() => {
         window.location.hash = hash as string;
