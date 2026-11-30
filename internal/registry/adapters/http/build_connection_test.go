@@ -125,7 +125,7 @@ func TestBuildConnection_Refusals(t *testing.T) {
 		"not json":      `{`,
 		"no actor":      strings.Replace(connBody, `,"actor":"alice"`, "", 1),
 		"no connection": `{"actor":"alice"}`,
-		"plain http":    `{"connection":{"server_url":"http://ci.example","jobs":{"a":{"parameters":{}}}},"actor":"alice"}`,
+		"not http":      `{"connection":{"server_url":"ftp://ci.example","jobs":{"a":{"parameters":{}}}},"actor":"alice"}`,
 		"no jobs":       `{"connection":{"server_url":"https://ci.example","jobs":{}},"actor":"alice"}`,
 		"unknown field": `{"connection":{"server_url":"https://ci.example","token":"x","jobs":{"a":{"parameters":{}}}},"actor":"alice"}`,
 		"secret name":   `{"connection":{"server_url":"https://ci.example","jobs":{"a":{"parameters":{"API_TOKEN":{"rule":"text"}}}}},"actor":"alice"}`,

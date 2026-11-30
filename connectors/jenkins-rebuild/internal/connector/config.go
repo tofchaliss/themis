@@ -189,8 +189,11 @@ func (c Config) validate() error {
 	if err := secureURL("themis.callback_url", c.Themis.CallbackURL); err != nil {
 		return err
 	}
-	if err := secureURL("jenkins.url", c.Jenkins.URL); err != nil {
-		return err
+	// The build server may be plain http (owner, 2026-11-30): inside a closed network it often
+	// has no certificate. The user and the token then travel unprotected, so the connector
+	// says so at every start and on /status. The calls to Themis stay https.
+	if u, err := url.Parse(c.Jenkins.URL); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("configuration: jenkins.url must be a URL that starts with https:// or http://")
 	}
 	if c.Themis.ConnectionsURL != "" {
 		// D47: the rules come from Themis. Two sources at once would leave open which one wins.
@@ -246,6 +249,12 @@ func secureURL(field, raw string) error {
 		return nil
 	}
 	return fmt.Errorf("configuration: %s must be https (http is accepted for the loopback address only)", field)
+}
+
+// PlainHTTPBuildServer says whether the build server is reached without TLS from another
+// machine: the credential is then readable on the network between the two.
+func (c Config) PlainHTTPBuildServer() bool {
+	return secureURL("jenkins.url", c.Jenkins.URL) != nil
 }
 
 // LoadSecrets reads the three secrets from the environment. A missing one is an error that

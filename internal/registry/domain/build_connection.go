@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -75,7 +74,7 @@ type BuildJob struct {
 
 // BuildConnection is the value a person sets.
 type BuildConnection struct {
-	// ServerURL is the build server, https (http for the loopback address only).
+	// ServerURL is the build server, https or http.
 	ServerURL string `json:"server_url"`
 	// Jobs are the jobs the Product may start, by the name the build server gives them
 	// (folders with "/"), each with its parameters.
@@ -86,19 +85,18 @@ func invalidConnection(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidBuildConnection, fmt.Sprintf(format, args...))
 }
 
-// checkServerURL accepts an https address with no user, query or fragment.
+// checkServerURL accepts an https or http address with no user, query or fragment. Plain http
+// is accepted on the owner's word (2026-11-30): build servers inside a closed network often
+// have no certificate. The credential of the build server then travels unprotected between
+// the connector and that server, so the GUI and the connector both say so (D47).
 func checkServerURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return "", invalidConnection("server_url must be an address like https://ci.example")
 	}
-	loopback := u.Hostname() == "localhost"
-	if ip := net.ParseIP(u.Hostname()); ip != nil && ip.IsLoopback() {
-		loopback = true
-	}
 	switch {
-	case u.Scheme != "https" && (u.Scheme != "http" || !loopback):
-		return "", invalidConnection("server_url must be https (http is accepted for the loopback address only)")
+	case u.Scheme != "https" && u.Scheme != "http":
+		return "", invalidConnection("server_url must start with https:// or http://")
 	case u.User != nil:
 		return "", invalidConnection("server_url must not carry a user name or a password; credentials stay with the connector")
 	case u.RawQuery != "" || u.Fragment != "":

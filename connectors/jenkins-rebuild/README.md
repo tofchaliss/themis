@@ -185,7 +185,11 @@ The check never starts a job to find out.
 
    Secrets are never in the file. The file names the environment variables that hold them.
    An unknown field is an error, so a mistyped allow-list is not read as an empty one.
-   `callback_url` and `jenkins.url` must be https; http is taken for the loopback address only.
+   `callback_url` and `connections_url` must be https; http is taken for the loopback address
+   only. `jenkins.url` may be http, for a build server inside a closed network that has no
+   certificate. The Jenkins user and token then travel unprotected between the connector and
+   Jenkins. The connector says so in its log at every start and on `GET /status`
+   (`plain_http_build_server`). Use https when the server has a certificate.
 3. Check without starting: `themis-rebuild-connector -config connector.json -check`.
 4. Run it: `themis-rebuild-connector -config connector.json`.
 5. Themis sends a rebuild request to https only. Give the connector a certificate

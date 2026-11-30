@@ -180,7 +180,13 @@ export function BuildConnectionEditor({ id, name, actor, canWrite }: { id: strin
                   onChange={(e) => setEdited({ ...draft, server_url: e.target.value })}
                   autoComplete="off"
                 />
-                <span className="text-ink-2">Must be the same address the connector of that server was set up with. https only.</span>
+                <span className="text-ink-2">Must be the same address the connector of that server was set up with. Use https when the server has a certificate.</span>
+                {/^\s*http:\/\//i.test(draft.server_url) && (
+                  <p role="alert" className="max-w-xl rounded-lg border border-line bg-card p-2 font-medium">
+                    Warning: this address is plain http. The user and the token of the build server travel unprotected between the connector and
+                    this server. Accept this only inside a closed network.
+                  </p>
+                )}
               </div>
               {draft.jobs.map((job, i) => (
                 <fieldset key={i} className="flex flex-col gap-2 rounded-lg border border-line p-3">

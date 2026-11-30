@@ -25,7 +25,7 @@ func TestNormalizeBuildConnection_Good(t *testing.T) {
 	if err != nil || string(again) != want {
 		t.Fatalf("second pass: %s %v", again, err)
 	}
-	for _, u := range []string{"http://localhost:8080", "http://127.0.0.1:8080/jenkins", "https://ci.example/jenkins"} {
+	for _, u := range []string{"http://localhost:8080", "http://127.0.0.1:8080/jenkins", "http://ci.example:8080", "https://ci.example/jenkins"} {
 		if _, err := NormalizeBuildConnection([]byte(`{"server_url":"` + u + `","jobs":{"a":{}}}`)); err != nil {
 			t.Errorf("%s: %v", u, err)
 		}
@@ -53,7 +53,7 @@ func TestNormalizeBuildConnection_Refusals(t *testing.T) {
 		"too large":          `{"server_url":"https://ci.example","jobs":{"a":{}},"pad":"` + strings.Repeat("x", MaxBuildConnectionBytes) + `"}`,
 		"no address":         `{"jobs":{"a":{}}}`,
 		"address not a url":  `{"server_url":"ci","jobs":{"a":{}}}`,
-		"address over http":  `{"server_url":"http://ci.example","jobs":{"a":{}}}`,
+		"address over ftp":   `{"server_url":"ftp://ci.example","jobs":{"a":{}}}`,
 		"address with user":  `{"server_url":"https://u:p@ci.example","jobs":{"a":{}}}`,
 		"address with query": `{"server_url":"https://ci.example/?x=1","jobs":{"a":{}}}`,
 		"address bad escape": `{"server_url":"https://ci.example/%zz","jobs":{"a":{}}}`,
