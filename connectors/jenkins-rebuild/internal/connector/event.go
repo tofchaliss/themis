@@ -77,7 +77,7 @@ func ParseEvent(body []byte) (Event, error) {
 
 // authorize runs the checks of D18 and D31 on an event and returns the job and the parameters
 // to pass. A non-nil error is the reason of a refusal; it never contains a secret.
-func (c Config) authorize(ev Event, now time.Time) (job string, params map[string]string, err error) {
+func (c Config) authorize(rules *Rules, ev Event, now time.Time) (job string, params map[string]string, err error) {
 	if ev.Type != EventType {
 		return "", nil, fmt.Errorf("the event type %q is not known", clip(ev.Type))
 	}
@@ -88,7 +88,11 @@ func (c Config) authorize(ev Event, now time.Time) (job string, params map[strin
 		return "", nil, errors.New("the build profile names no job")
 	}
 	job = ev.Data.Build.Job
-	if !c.jobAllowed(ev.Data.ProductID, ev.Data.ProjectID, job) {
+	if rules == nil {
+		return "", nil, errors.New("the connector has no rules loaded")
+	}
+	schema, allowed := rules.schema(ev.Data.ProductID, ev.Data.ProjectID, job)
+	if !allowed {
 		return "", nil, fmt.Errorf("the job %q is not allowed for this product and project", clip(job))
 	}
 	params, err = profileParams(ev.Data.Build.Parameters)
@@ -100,7 +104,7 @@ func (c Config) authorize(ev Event, now time.Time) (job string, params map[strin
 			return "", nil, fmt.Errorf("parameter %q is set by the connector and cannot come from the build profile", clip(name))
 		}
 	}
-	if err := c.Jobs[job].checkParams(params); err != nil {
+	if err := schema.checkParams(params); err != nil {
 		return "", nil, err
 	}
 	// The facts the connector adds itself. They come from the signed event and are checked

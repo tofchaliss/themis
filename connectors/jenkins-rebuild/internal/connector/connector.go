@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -33,7 +34,18 @@ type Connector struct {
 	log      *slog.Logger
 	kick     chan struct{}
 	// broad is true when the instance runs under the exception of D33 item 4.
-	broad bool
+	broad atomic.Bool
+	// rules is the set in force. It is replaced as a whole, never changed (D47).
+	rules atomic.Pointer[Rules]
+	// source is set when the rules come from Themis; nil when they come from the file.
+	source RulesSource
+	// rulesState is what /status shows about the last read of the rules.
+	rulesState atomic.Pointer[rulesState]
+}
+
+type rulesState struct {
+	LoadedAt time.Time
+	Error    string
 }
 
 // New wires an instance. owner names it in a claim; two instances must not share a name.
@@ -41,8 +53,28 @@ func New(cfg Config, secret string, store Store, builder Builder, reporter Repor
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Connector{cfg: cfg, secret: secret, store: store, builder: builder, reporter: reporter,
+	c := &Connector{cfg: cfg, secret: secret, store: store, builder: builder, reporter: reporter,
 		now: time.Now, owner: owner, log: log, kick: make(chan struct{}, 1)}
+	if cfg.Themis.ConnectionsURL == "" {
+		c.rules.Store(cfg.fileRules())
+	}
+	c.rulesState.Store(&rulesState{})
+	return c
+}
+
+// WithRulesSource makes the connector read its rules from Themis (D47) instead of the file.
+func (c *Connector) WithRulesSource(src RulesSource) *Connector {
+	c.source = src
+	c.rules.Store(nil)
+	return c
+}
+
+// Jobs returns the jobs of the rules in force.
+func (c *Connector) Jobs() []string {
+	if r := c.rules.Load(); r != nil {
+		return r.Jobs()
+	}
+	return nil
 }
 
 // WithClock replaces the clock (tests).
@@ -54,15 +86,62 @@ func (c *Connector) WithClock(now func() time.Time) *Connector {
 // CheckCredential runs the startup check of D33. It fails closed: the caller must not serve
 // when it returns an error. Only a credential that is too broad can be accepted, and only by
 // the explicit setting; a check that could not be run is never accepted.
+//
+// With rules from Themis it reads them first: a connector that could not read its rules once
+// does not start, because it would refuse every request without anybody seeing why.
 func (c *Connector) CheckCredential(ctx context.Context) error {
-	err := c.builder.CheckCredential(ctx, c.cfg.AllowedJobs())
+	if c.source != nil {
+		return c.RefreshRules(ctx)
+	}
+	return c.checkCredential(ctx, c.rules.Load().Jobs())
+}
+
+func (c *Connector) checkCredential(ctx context.Context, jobs []string) error {
+	err := c.builder.CheckCredential(ctx, jobs)
 	if errors.Is(err, ErrBroadCredential) && c.cfg.Jenkins.AcceptBroadCredential {
-		c.broad = true
+		c.broad.Store(true)
 		c.log.Warn("the build-system credential is broader than the allow-list and was accepted by configuration; the allow-list of this connector is the only limit",
 			"detail", err.Error())
 		return nil
 	}
+	if err == nil {
+		c.broad.Store(false)
+	}
 	return err
+}
+
+// RefreshRules reads the rules from Themis and puts them in force (D47). It fails closed in
+// two ways. A read that fails keeps the rules in force, so a Themis that is down for a while
+// neither widens nor empties them. And changed rules come in force only after the credential
+// check of D33 has passed for the new set of jobs; until then the old ones stay. The reason is
+// logged and shown on /status either way.
+func (c *Connector) RefreshRules(ctx context.Context) error {
+	fail := func(err error) error {
+		old := c.rulesState.Load()
+		c.rulesState.Store(&rulesState{LoadedAt: old.LoadedAt, Error: err.Error()})
+		c.log.Error("the rules from themis were not put in force; the rules in force stay", "error", err.Error())
+		return err
+	}
+	next, err := c.source.Fetch(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	cur := c.rules.Load()
+	if !next.same(cur) {
+		// No job at all means nothing can be started, so there is nothing to check.
+		if jobs := next.Jobs(); len(jobs) > 0 {
+			if err := c.checkCredential(ctx, jobs); err != nil {
+				return fail(err)
+			}
+		}
+		c.rules.Store(next)
+		c.log.Info("rules from themis in force", "products", next.Products(), "jobs", next.Jobs(), "skipped", next.Skipped)
+		if next.Products() == 0 {
+			c.log.Warn("no product names this build server in its build connection; every request is refused until one does")
+		}
+	}
+	c.rulesState.Store(&rulesState{LoadedAt: c.now().UTC()})
+	return nil
 }
 
 // Receive handles one delivery of an event: signature, record, answer. It returns the HTTP
@@ -78,7 +157,7 @@ func (c *Connector) Receive(signature string, body []byte) (status int, message 
 	}
 	now := c.now().UTC()
 	rec := Record{IntentID: ev.ID, State: StateReceived, ReceivedAt: now, UpdatedAt: now}
-	job, params, err := c.cfg.authorize(ev, now)
+	job, params, err := c.cfg.authorize(c.rules.Load(), ev, now)
 	if err != nil {
 		// A refusal is recorded and reported; it is not an attempt (D20).
 		rec.State, rec.Reason = StateRefused, err.Error()
@@ -216,6 +295,13 @@ func (c *Connector) report(ctx context.Context, intentID string) {
 func (c *Connector) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Duration(c.cfg.RecoveryInterval))
 	defer ticker.Stop()
+	// A nil channel never fires: with rules from the file there is nothing to read again.
+	var refresh <-chan time.Time
+	if c.source != nil {
+		t := time.NewTicker(time.Duration(c.cfg.ConnectionsRefresh))
+		defer t.Stop()
+		refresh = t.C
+	}
 	for {
 		c.Recover(ctx)
 		select {
@@ -223,6 +309,10 @@ func (c *Connector) Run(ctx context.Context) {
 			return
 		case <-c.kick:
 		case <-ticker.C:
+		case <-refresh:
+			callCtx, cancel := context.WithTimeout(ctx, 2*time.Duration(c.cfg.CallTimeout))
+			_ = c.RefreshRules(callCtx) // logged and shown on /status
+			cancel()
 		}
 	}
 }
@@ -233,6 +323,39 @@ type Status struct {
 	Unreported int            `json:"unreported"`
 	// BroadCredentialAccepted is the exception of D33 item 4, shown as long as it is in force.
 	BroadCredentialAccepted bool `json:"broad_credential_accepted"`
+	// Rules says where the rules come from and what is in force (D47). No job name of another
+	// Product's is shown to anybody who should not see it: /status carries counts only.
+	Rules RulesStatus `json:"rules"`
+}
+
+// RulesStatus is the rules part of /status.
+type RulesStatus struct {
+	Source   string `json:"source"`
+	Products int    `json:"products"`
+	Jobs     int    `json:"jobs"`
+	// LoadedAt is the last successful read from Themis; absent with rules from the file.
+	LoadedAt *time.Time `json:"loaded_at,omitempty"`
+	// Error is why the last read was not put in force. The rules before it are still in force.
+	Error string `json:"error,omitempty"`
+	// Skipped counts the Products whose connection could not be used.
+	Skipped int `json:"skipped,omitempty"`
+}
+
+func (c *Connector) rulesStatus() RulesStatus {
+	out := RulesStatus{Source: RulesFromFile}
+	if c.source != nil {
+		out.Source = RulesFromThemis
+	}
+	if r := c.rules.Load(); r != nil {
+		out.Products, out.Jobs, out.Skipped = r.Products(), len(r.Jobs()), len(r.Skipped)
+	}
+	st := c.rulesState.Load()
+	out.Error = st.Error
+	if !st.LoadedAt.IsZero() {
+		at := st.LoadedAt
+		out.LoadedAt = &at
+	}
+	return out
 }
 
 // Handler serves the three addresses of the connector.
@@ -256,7 +379,7 @@ func (c *Connector) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "the store could not be read"})
 			return
 		}
-		st := Status{States: map[string]int{}, BroadCredentialAccepted: c.broad}
+		st := Status{States: map[string]int{}, BroadCredentialAccepted: c.broad.Load(), Rules: c.rulesStatus()}
 		for _, rec := range recs {
 			st.States[rec.State]++
 			if rec.ended() && !rec.Reported {

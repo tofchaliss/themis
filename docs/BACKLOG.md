@@ -558,6 +558,27 @@ three angles, and two of them proposed fixes that would not have worked.
   id. Registry has no read "release by id with its project and product names" that the page
   could use without walking the whole estate.
 
+- [ ] **Look at the build connection form on the VM** (id `GUI-BUILD-CONNECTION-CHECK-1`, from
+  EDR-REBUILD-01 D47, 2026-11-30, verification). Registry migration 7, save and remove a
+  connection for a product, a read-only key, and the connector taking a change without a
+  restart (`rules` on its `/status`).
+
+- [ ] **Governance does not know a Product has no build connection** (id
+  `GOV-REBUILD-NO-CONNECTION-1`, from D47, 2026-11-30, follow-up). The request is sent and the
+  connector refuses it. Better: end the decision as a recommendation, like "no build profile".
+
+- [ ] **Warn when a build profile names a job outside the build connection** (id
+  `GUI-REBUILD-PROFILE-JOB-HINT-1`, from D47, 2026-11-30, follow-up). The build profile form
+  could read the Product's build connection and say "will be refused".
+
+- [ ] **Route a rebuild request by the Product's build server** (id
+  `COMM-REBUILD-ROUTE-BY-PRODUCT-1`, from D47, 2026-11-30, follow-up). Today one audience gets
+  every request; with two build servers each connector refuses the other's Products.
+
+- [ ] **Show the connector's state in the GUI** (id `GUI-REBUILD-CONNECTOR-STATUS-1`, from
+  D47, 2026-11-30, follow-up). Rules in force, last read and the last error are on the
+  connector's `/status` only.
+
 - [ ] **PSIRT early alert on the Overview** (id `GUI-PSIRT-1`, owner 2026-11-23, feature).
   Newly published critical/high CVEs in the world (original source score, no Themis score),
   tied to the products whose components they may hit, as the first bucket before the Themis

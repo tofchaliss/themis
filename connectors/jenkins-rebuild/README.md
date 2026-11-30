@@ -152,6 +152,8 @@ The check never starts a job to find out.
    ```
 
    A build profile holds no secret (D10).
+4. Set the build connection of the Product in the GUI (Estate page, pick the Product). Mint
+   a key that may read the Registry for the connector, unless it uses one key for both calls.
 
 ### 3. The connector
 
@@ -175,8 +177,11 @@ The check never starts a job to find out.
    | `recovery_interval` | how often the recovery pass runs; default `30s` |
    | `retention` | how long a finished, reported record is kept; must be longer than `max_event_age`; default `720h` |
    | `tls_cert_file`, `tls_key_file` | serve https itself; set both or none |
-   | `allow` | per Product and Project: the jobs that may be started |
-   | `jobs` | per job: every parameter with its rule |
+   | `themis.connections_url` | where the connector reads its rules from Themis: `https://<themis>/.../build-connections` on the Registry node. See "Where the rules come from" |
+   | `themis.connections_key_env` | NAME of the variable with a key that may read the Registry. Leave it out when the key of `themis.api_key_env` may do that too |
+   | `connections_refresh` | how often the rules are read again; default `1m`, at least `10s` |
+   | `allow` | only without `themis.connections_url`: per Product and Project, the jobs that may be started |
+   | `jobs` | only without `themis.connections_url`: per job, every parameter with its rule |
 
    Secrets are never in the file. The file names the environment variables that hold them.
    An unknown field is an error, so a mistyped allow-list is not read as an empty one.
@@ -186,13 +191,57 @@ The check never starts a job to find out.
 5. Themis sends a rebuild request to https only. Give the connector a certificate
    (`tls_cert_file`, `tls_key_file`) or put a TLS proxy in front of it.
 
+### Where the rules come from
+
+The rules say which Product may start which job with which parameters. They come from one of
+two places. Both at once is refused at start.
+
+**From Themis (the usual way).** Set `themis.connections_url` and leave `allow` and `jobs` out
+of the file. A person then sets, in the Themis GUI on the Estate page of a Product, the "build
+connection" of that Product: the address of the build server, the jobs, and the parameters of
+each job with their rules. One Product has one build server.
+
+1. At start the connector reads all build connections and keeps those whose server address is
+   its own `jenkins.url`. If it cannot read them, it does not start.
+2. It reads them again every `connections_refresh`. A change made in the GUI is in force
+   within that time. No restart, no file to edit.
+3. A read that fails changes nothing: the rules in force stay. So do they when new rules name
+   a job the Jenkins credential does not fit (the check of the next section runs again on
+   every change). `GET /status` shows the reason under `rules.error`.
+4. Rules from Themis are per Product: every Project of the Product may start the Product's
+   jobs. A Product with no build connection for this server starts nothing.
+5. What stays in this file, and so on the build side, is what Themis must never hold: the
+   Jenkins user and the token, the signing secret, and the API keys.
+
+**From the file.** Leave `themis.connections_url` out and fill `allow` and `jobs`:
+
+```json
+{
+  "allow": [
+    {"product_id": "<product id>", "project_id": "<project id>", "jobs": ["team/build-image"]}
+  ],
+  "jobs": {
+    "team/build-image": {
+      "parameters": {
+        "BRANCH": {"rule": "branch", "required": true},
+        "MODE": {"rule": "enum", "values": ["full", "quick"]},
+        "NOTE": {"rule": "text", "max_len": 80}
+      }
+    }
+  }
+}
+```
+
+The rules a parameter may use are `branch`, `image_tag`, `registry_path`, `enum` (with
+`values`), `bool`, `int` and `text`. A parameter that is not named is refused, not dropped.
+
 ### What you can ask it
 
 | Call | Answer |
 | --- | --- |
 | `POST /events` | `202` stored (new or known), `401` bad signature, `400` not an event, `503` the store failed |
 | `GET /healthz` | `200` |
-| `GET /status` | how many records are in each state, how many are not reported yet, and whether the broad credential exception is on |
+| `GET /status` | how many records are in each state, how many are not reported yet, whether the broad credential exception is on, and under `rules` where the rules come from, how many Products and jobs are in force, when they were last read and why the last read was not put in force |
 
 ## Limits
 
