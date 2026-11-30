@@ -540,11 +540,23 @@ three angles, and two of them proposed fixes that would not have worked.
   `rebuild_requested` event with `build`), and Registry's refusal of a secret-like key shown
   in the card. Check them with the first real use, at the latest in step R6.
 
-- [ ] **GUI page for the rebuild policies** (id `GUI-REBUILD-POLICY-1`, from EDR-REBUILD-01 step
-  R1a, 2026-11-28, feature). One page that lists every policy in force (`GET /rebuild-policies`),
-  shows the policy in force for a Release with its level and mode ceiling, and lets an admin
-  set, change and remove a policy with a named actor and the change history. Backend is done;
-  the page waits for the owner's go.
+- [x] **GUI page for the rebuild policies** (id `GUI-REBUILD-POLICY-1`, from EDR-REBUILD-01 step
+  R1a, 2026-11-28, feature). Built 2026-11-30 on the owner's go, React GUI only. A page
+  "Rebuild policy" (`#/rebuild-policy`, own entry in the left rail) lists every policy in force
+  and holds the form of the installation policy with its history. On Estate, a picked product
+  or release shows the same form for its own policy, with "Remove policy"; for a release it
+  also says which policy is in force, the mode the policies allow, and the mode after the
+  tags. Open: the owner's look on the VM (`GUI-REBUILD-POLICY-CHECK-1`).
+
+- [ ] **Look at the rebuild policy page on the VM** (id `GUI-REBUILD-POLICY-CHECK-1`, from
+  `GUI-REBUILD-POLICY-1`, 2026-11-30, verification). Save the installation policy, save and
+  remove a product and a release policy, and try a read-only key. The list names a product,
+  and shows a release by the first 8 characters of its id only (`GUI-REBUILD-POLICY-NAMES-1`).
+
+- [ ] **Release names in the list of rebuild policies** (id `GUI-REBUILD-POLICY-NAMES-1`, from
+  `GUI-REBUILD-POLICY-1`, 2026-11-30, follow-up). The list shows a release policy by a short
+  id. Registry has no read "release by id with its project and product names" that the page
+  could use without walking the whole estate.
 
 - [ ] **PSIRT early alert on the Overview** (id `GUI-PSIRT-1`, owner 2026-11-23, feature).
   Newly published critical/high CVEs in the world (original source score, no Themis score),

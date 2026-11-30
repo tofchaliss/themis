@@ -1900,6 +1900,31 @@ submitted anywhere. That is the M2-6 behaviour for a sender that is switched off
 harmless on a test VM, but a reader of the cycle cannot tell it from a real submission
 (`COMM-REBUILD-FAKE-SUBMITTED-1`).
 
+### The rebuild policy in the GUI (2026-11-30, `GUI-REBUILD-POLICY-1`)
+
+Owner go 2026-11-30: the page is needed for testing. React GUI only; no API changed.
+
+1. **Page "Rebuild policy"** (`#/rebuild-policy`, an entry in the left rail). It lists every
+   policy in force (`GET /rebuild-policies`), with the product name where one is known, and
+   holds the form of the installation policy with its history.
+2. **Estate.** A picked product or release shows the same form for its own policy. A level
+   that stores none says which level it takes, and the form then shows the shipped defaults.
+   "Remove policy" is offered only where one is stored, and asks first.
+3. **For a release** the form also reads the policy in force: its level and version, the
+   highest mode the policies allow and which one set it, and the mode after the tags. A
+   release with no rebuild tag reads "takes no part".
+4. **The form** has the seven fields of D2. The cool-down is typed in hours and sent in
+   seconds. Every save sends all fields and the signed-in user as `updated_by`. Mode `auto`
+   asks for a yes before it is saved.
+5. **Refusals are Governance's.** The form checks only the cool-down. A key without the right
+   scope, or any other refusal, is shown with the text Governance gave.
+
+Known limits: a release in the list is shown by a short id (`GUI-REBUILD-POLICY-NAMES-1`);
+the dashboard gate does not compare `updated_by` with the signed-in user
+(`GUI-ACTOR-GATE-1`, unchanged). Not yet seen on the VM (`GUI-REBUILD-POLICY-CHECK-1`).
+
+Checked: 13 component tests, `npm run check` (172 tests, coverage gate), bundle rebuilt.
+
 ## Honest limits
 
 - **A rebuild fixes only what a rebuild can fix.** If the base image has no fixed package yet,

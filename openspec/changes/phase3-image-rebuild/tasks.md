@@ -35,7 +35,7 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 2.4 VM check PASSED 2026-11-28: a Product policy and a Release policy, the in-force read
   for two releases at each stage, the list, both removals, the history. Result in the EDR,
   "Step R1a as built".
-- [ ] 2.5 GUI page for the policies (`GUI-REBUILD-POLICY-1`), on the owner's go.
+- [x] 2.5 GUI page for the policies (`GUI-REBUILD-POLICY-1`): built 2026-11-30, see group 10.
 
 ## Group 3 — R2 part 1: the judgement as a read (owner go for R2 2026-11-28)
 
@@ -173,3 +173,10 @@ Every step waits for the owner's go and lands as its own PR.
   and comparison, refusal and settle, "Start rebuild" pressed in the GUI.
 - [ ] 9.2 After a pass: move the default of `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM` to
   `decision` (`COMM-REBUILD-OPEN-FROM-1`).
+
+## Group 10 — The rebuild policy in the GUI (owner go 2026-11-30, `GUI-REBUILD-POLICY-1`)
+
+- [x] 10.1 Page "Rebuild policy": list of all policies in force, installation form, history.
+- [x] 10.2 Estate: the form for a product and for a release, with remove and "in force".
+- [x] 10.3 Component tests, `npm run check`, bundle rebuilt.
+- [ ] 10.4 The owner's look on the VM (`GUI-REBUILD-POLICY-CHECK-1`).
