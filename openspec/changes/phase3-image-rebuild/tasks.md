@@ -128,7 +128,9 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 6.7 `communication.rebuild_cycle_closed.v1` and Governance trigger type `cycle_closed`
   (Governance migration 31, second bus cursor) (D21).
 - [x] 6.8 `make vet-tags`, lint, clean-arch, arch-test, unit and store tests green.
-- [ ] 6.9 VM check: part of R6.
+- [x] 6.9 VM check PASS 2026-11-30 for: switch `decision`, join of an open cycle, stop, closure
+  to Governance, a cycle opened from a decision with one request. Still open under 9.1: signed
+  webhook route, status call, refusal, uncertain and settle.
 
 ## Group 7 — R4 mode ask: the standing recommendation and "start rebuild" (same owner go)
 
@@ -144,7 +146,8 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 7.6 React GUI: "Rebuild recommendation" card with "Start rebuild" on the Release page;
   component tests, `npm run check`, bundle rebuilt.
 - [x] 7.7 `make vet-tags`, lint, clean-arch, arch-test, unit and store tests green.
-- [ ] 7.8 VM check: part of R6.
+- [x] 7.8 VM check PASS 2026-11-30: standing, `unchanged`, approval with its record, hold ends
+  at the closure, new recommendation after it. The GUI card by eye is under 9.1.
 
 ## Group 8 — R5 reference build connector (same owner go)
 
@@ -164,6 +167,9 @@ Every step waits for the owner's go and lands as its own PR.
 
 ## Group 9 — R6 VM check (handed to the owner 2026-11-28)
 
-- [ ] 9.1 The seven steps of "Step R6" in the EDR, on the test VM. Closes 6.9 and 7.8.
+- [ ] 9.1 VM check. PASS 2026-11-30: migrations, switch, recommendation, approval, join, stop,
+  closure, decision cycle (EDR "Step R6"). Still open: connector on the VM with a signed
+  route and its status call, a real Jenkins build with SBOM and comparison, the GUI card by
+  eye, refusal and settle.
 - [ ] 9.2 After a pass: move the default of `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM` to
   `decision` (`COMM-REBUILD-OPEN-FROM-1`).
