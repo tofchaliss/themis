@@ -514,6 +514,13 @@ three angles, and two of them proposed fixes that would not have worked.
   `scripts/check-coverage.sh` does not measure the nested module. Settle together with the
   move to its own repository.
 
+- [ ] **A request sent by the fake Jenkins sender reads `submitted`** (id
+  `COMM-REBUILD-FAKE-SUBMITTED-1`, from the R6 VM check, 2026-11-30, hardening). With
+  `THEMIS_COMMUNICATION_JENKINS_ENABLED=0` and no `rebuild_requested` route the fake sender
+  logs and the request moves to `submitted`. Nothing was submitted. Give it a state or a
+  channel name of its own (for example channel `fake`), so the cycle read does not look like
+  a real build.
+
 - [ ] **Show the rebuild cycle and its requests in the GUI** (id `GUI-REBUILD-CYCLE-1`, from
   EDR-REBUILD-01 step R4, 2026-11-28, follow-up). The Release page shows the recommendation
   and "Start rebuild". The cycle, its requests, the hold, and the actions settle, request
