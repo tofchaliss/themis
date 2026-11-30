@@ -29,6 +29,9 @@ type RegistryService struct {
 	// profiles is optional (nil = build profiles are not served; EDR-REBUILD-01 D10).
 	profiles     BuildProfileStore
 	profileClock func() time.Time
+	// connections is optional (nil = build connections are not served; EDR-REBUILD-01 D47).
+	connections     BuildConnectionStore
+	connectionClock func() time.Time
 }
 
 // NewRegistryService wires the use-case ports.

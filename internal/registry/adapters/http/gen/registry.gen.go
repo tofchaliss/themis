@@ -21,6 +21,39 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for BuildConnectionParameterRule.
+const (
+	Bool         BuildConnectionParameterRule = "bool"
+	Branch       BuildConnectionParameterRule = "branch"
+	Enum         BuildConnectionParameterRule = "enum"
+	ImageTag     BuildConnectionParameterRule = "image_tag"
+	Int          BuildConnectionParameterRule = "int"
+	RegistryPath BuildConnectionParameterRule = "registry_path"
+	Text         BuildConnectionParameterRule = "text"
+)
+
+// Valid indicates whether the value is a known member of the BuildConnectionParameterRule enum.
+func (e BuildConnectionParameterRule) Valid() bool {
+	switch e {
+	case Bool:
+		return true
+	case Branch:
+		return true
+	case Enum:
+		return true
+	case ImageTag:
+		return true
+	case Int:
+		return true
+	case RegistryPath:
+		return true
+	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildProfileRecordLevel.
 const (
 	BuildProfileRecordLevelProject BuildProfileRecordLevel = "project"
@@ -130,6 +163,78 @@ func (e ResolvedRequirementLevel) Valid() bool {
 type BlastRadius struct {
 	ReleaseId       string `json:"release_id"`
 	UniqueCustomers int    `json:"unique_customers"`
+}
+
+// BuildConnection Which build server builds a product's images, which jobs on it the product may start, and which parameters each job takes. No secret.
+type BuildConnection struct {
+	// Jobs The jobs the product may start, by name (folders with "/"). 1 to 50.
+	Jobs map[string]BuildConnectionJob `json:"jobs"`
+
+	// ServerUrl The build server, https (http for the loopback address only), no user or query.
+	ServerUrl string `json:"server_url"`
+}
+
+// BuildConnectionHistory defines model for BuildConnectionHistory.
+type BuildConnectionHistory struct {
+	// Current One recorded change of a build connection. Records are never edited.
+	Current *BuildConnectionRecord  `json:"current,omitempty"`
+	History []BuildConnectionRecord `json:"history"`
+}
+
+// BuildConnectionJob defines model for BuildConnectionJob.
+type BuildConnectionJob struct {
+	// Parameters Every parameter the job takes, by name. One not named is refused.
+	Parameters map[string]BuildConnectionParameter `json:"parameters"`
+}
+
+// BuildConnectionList defines model for BuildConnectionList.
+type BuildConnectionList struct {
+	Connections []BuildConnectionRecord `json:"connections"`
+}
+
+// BuildConnectionParameter The check of one job parameter. The build connector applies it.
+type BuildConnectionParameter struct {
+	// MaxLen Longest value accepted, at most 1024. 0 or absent takes the rule's own limit.
+	MaxLen   *int                         `json:"max_len,omitempty"`
+	Required *bool                        `json:"required,omitempty"`
+	Rule     BuildConnectionParameterRule `json:"rule"`
+
+	// Values The accepted values. Rule enum only.
+	Values *[]string `json:"values,omitempty"`
+}
+
+// BuildConnectionParameterRule defines model for BuildConnectionParameter.Rule.
+type BuildConnectionParameterRule string
+
+// BuildConnectionPut defines model for BuildConnectionPut.
+type BuildConnectionPut struct {
+	// Actor Who made the change. Required.
+	Actor string `json:"actor"`
+
+	// Connection Which build server builds a product's images, which jobs on it the product may start, and which parameters each job takes. No secret.
+	Connection BuildConnection `json:"connection"`
+}
+
+// BuildConnectionRecord One recorded change of a build connection. Records are never edited.
+type BuildConnectionRecord struct {
+	Actor string `json:"actor"`
+
+	// Connection Which build server builds a product's images, which jobs on it the product may start, and which parameters each job takes. No secret.
+	Connection *BuildConnection `json:"connection,omitempty"`
+	ProductId  string           `json:"product_id"`
+	RecordedAt time.Time        `json:"recorded_at"`
+
+	// Removed True on the record that took the connection away; it carries no connection.
+	Removed bool `json:"removed"`
+
+	// Revision Counts the changes of this product's connection from 1.
+	Revision int `json:"revision"`
+
+	// Sha256 Hex SHA-256 of the stored connection bytes. Absent on a removal.
+	Sha256 *string `json:"sha256,omitempty"`
+
+	// Via The name of the API key that made the change, when auth is on.
+	Via *string `json:"via,omitempty"`
 }
 
 // BuildProfile The build profile itself: a JSON object Themis stores and passes on without reading inside it. Served byte for byte as stored (compact form, keys in the order written).
@@ -360,6 +465,12 @@ type ListProductsParams struct {
 	Tag *string `form:"tag,omitempty" json:"tag,omitempty"`
 }
 
+// DeleteProductBuildConnectionParams defines parameters for DeleteProductBuildConnection.
+type DeleteProductBuildConnectionParams struct {
+	// Actor The person removing the connection, recorded with the removal.
+	Actor string `form:"actor" json:"actor"`
+}
+
 // ListProjectsOfProductParams defines parameters for ListProjectsOfProduct.
 type ListProjectsOfProductParams struct {
 	// Name Exact project name.
@@ -409,6 +520,9 @@ type RegisterDeploymentJSONRequestBody = RegisterDeploymentRequest
 // RegisterProductJSONRequestBody defines body for RegisterProduct for application/json ContentType.
 type RegisterProductJSONRequestBody = RegisterProductRequest
 
+// PutProductBuildConnectionJSONRequestBody defines body for PutProductBuildConnection for application/json ContentType.
+type PutProductBuildConnectionJSONRequestBody = BuildConnectionPut
+
 // RegisterMicroserviceJSONRequestBody defines body for RegisterMicroservice for application/json ContentType.
 type RegisterMicroserviceJSONRequestBody = RegisterMicroserviceRequest
 
@@ -444,6 +558,9 @@ type PutReleaseTagsJSONRequestBody = TagsPut
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// The build connection in force of every product that has one (EDR-REBUILD-01 D47). This is what a build connector reads: it takes the entries whose server is its own.
+	// (GET /build-connections)
+	ListBuildConnections(w http.ResponseWriter, r *http.Request)
 	// Register a customer; returns a stable Customer ID.
 	// (POST /customers)
 	RegisterCustomer(w http.ResponseWriter, r *http.Request)
@@ -459,6 +576,15 @@ type ServerInterface interface {
 	// Get a product by ID (the top of the name chain).
 	// (GET /products/{id})
 	GetProduct(w http.ResponseWriter, r *http.Request, id string)
+	// Remove this product's build connection. The removal is kept in the history with its actor. A build connector then starts no build for the product. Admin, or a key scoped to the product. 404 when the product has none.
+	// (DELETE /products/{id}/build-connection)
+	DeleteProductBuildConnection(w http.ResponseWriter, r *http.Request, id string, params DeleteProductBuildConnectionParams)
+	// A product's build connection - the current value and every earlier one, newest first (EDR-REBUILD-01 D47). `current` is absent when the product has none.
+	// (GET /products/{id}/build-connection)
+	GetProductBuildConnection(w http.ResponseWriter, r *http.Request, id string)
+	// Store a new build connection for this product, as its next revision. Admin, or a key scoped to the product. One product has one build server. The connection holds no secret: the credential of the build server stays with the build connector.
+	// (PUT /products/{id}/build-connection)
+	PutProductBuildConnection(w http.ResponseWriter, r *http.Request, id string)
 	// Register a microservice under a product; returns a stable Microservice ID.
 	// (POST /products/{id}/microservices)
 	RegisterMicroservice(w http.ResponseWriter, r *http.Request, id string)
@@ -555,6 +681,12 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// The build connection in force of every product that has one (EDR-REBUILD-01 D47). This is what a build connector reads: it takes the entries whose server is its own.
+// (GET /build-connections)
+func (_ Unimplemented) ListBuildConnections(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Register a customer; returns a stable Customer ID.
 // (POST /customers)
 func (_ Unimplemented) RegisterCustomer(w http.ResponseWriter, r *http.Request) {
@@ -582,6 +714,24 @@ func (_ Unimplemented) RegisterProduct(w http.ResponseWriter, r *http.Request) {
 // Get a product by ID (the top of the name chain).
 // (GET /products/{id})
 func (_ Unimplemented) GetProduct(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove this product's build connection. The removal is kept in the history with its actor. A build connector then starts no build for the product. Admin, or a key scoped to the product. 404 when the product has none.
+// (DELETE /products/{id}/build-connection)
+func (_ Unimplemented) DeleteProductBuildConnection(w http.ResponseWriter, r *http.Request, id string, params DeleteProductBuildConnectionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A product's build connection - the current value and every earlier one, newest first (EDR-REBUILD-01 D47). `current` is absent when the product has none.
+// (GET /products/{id}/build-connection)
+func (_ Unimplemented) GetProductBuildConnection(w http.ResponseWriter, r *http.Request, id string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Store a new build connection for this product, as its next revision. Admin, or a key scoped to the product. One product has one build server. The connection holds no secret: the credential of the build server stays with the build connector.
+// (PUT /products/{id}/build-connection)
+func (_ Unimplemented) PutProductBuildConnection(w http.ResponseWriter, r *http.Request, id string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -774,6 +924,20 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// ListBuildConnections operation middleware
+func (siw *ServerInterfaceWrapper) ListBuildConnections(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBuildConnections(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RegisterCustomer operation middleware
 func (siw *ServerInterfaceWrapper) RegisterCustomer(w http.ResponseWriter, r *http.Request) {
 
@@ -891,6 +1055,100 @@ func (siw *ServerInterfaceWrapper) GetProduct(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProduct(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProductBuildConnection operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProductBuildConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteProductBuildConnectionParams
+
+	// ------------- Required query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "actor", r.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProductBuildConnection(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProductBuildConnection operation middleware
+func (siw *ServerInterfaceWrapper) GetProductBuildConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProductBuildConnection(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutProductBuildConnection operation middleware
+func (siw *ServerInterfaceWrapper) PutProductBuildConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutProductBuildConnection(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1874,6 +2132,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/build-connections", wrapper.ListBuildConnections)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/customers", wrapper.RegisterCustomer)
 	})
 	r.Group(func(r chi.Router) {
@@ -1887,6 +2148,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/products/{id}", wrapper.GetProduct)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/products/{id}/build-connection", wrapper.DeleteProductBuildConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/products/{id}/build-connection", wrapper.GetProductBuildConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/products/{id}/build-connection", wrapper.PutProductBuildConnection)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/products/{id}/microservices", wrapper.RegisterMicroservice)
@@ -1987,83 +2257,95 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

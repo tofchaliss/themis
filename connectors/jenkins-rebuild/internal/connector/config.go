@@ -69,6 +69,13 @@ type Config struct {
 	Themis           struct {
 		CallbackURL string `json:"callback_url"`
 		APIKeyEnv   string `json:"api_key_env"`
+		// ConnectionsURL is where the connector reads its rules from Themis (D47): the address
+		// of GET /build-connections of the Registry. When it is set, `allow` and `jobs` stay
+		// empty in this file: a person sets them in the GUI, per Product.
+		ConnectionsURL string `json:"connections_url"`
+		// ConnectionsKeyEnv names the variable with the key for that read, when it is not the
+		// key of the status call. It needs no more than read.
+		ConnectionsKeyEnv string `json:"connections_key_env"`
 	} `json:"themis"`
 	Jenkins struct {
 		URL      string `json:"url"`
@@ -83,6 +90,8 @@ type Config struct {
 	ClaimTTL         Duration `json:"claim_ttl"`
 	CallTimeout      Duration `json:"call_timeout"`
 	RecoveryInterval Duration `json:"recovery_interval"`
+	// ConnectionsRefresh is how often the rules are read again from Themis (D47).
+	ConnectionsRefresh Duration `json:"connections_refresh"`
 	// Retention is how long a reported record is kept. It must be longer than MaxEventAge, so
 	// that a repeated event is still recognised while it would still be accepted.
 	Retention Duration `json:"retention"`
@@ -99,6 +108,8 @@ type Secrets struct {
 	Signing      string
 	ThemisAPIKey string
 	JenkinsToken string
+	// ConnectionsKey reads the rules from Themis; the status key when no own one is named.
+	ConnectionsKey string
 }
 
 // Defaults of the timing values. The call to the build system is always shorter than the claim
@@ -109,6 +120,9 @@ const (
 	DefaultCallTimeout      = 30 * time.Second
 	DefaultRecoveryInterval = 30 * time.Second
 	DefaultRetention        = 30 * 24 * time.Hour
+	// A change made in the GUI reaches the connector within this time.
+	DefaultConnectionsRefresh = time.Minute
+	minConnectionsRefresh     = 10 * time.Second
 )
 
 // LoadConfig reads and checks the configuration file.
@@ -144,6 +158,9 @@ func ParseConfig(raw []byte) (Config, error) {
 	if cfg.Retention == 0 {
 		cfg.Retention = Duration(DefaultRetention)
 	}
+	if cfg.ConnectionsRefresh == 0 {
+		cfg.ConnectionsRefresh = Duration(DefaultConnectionsRefresh)
+	}
 	if cfg.Listen == "" {
 		cfg.Listen = "127.0.0.1:8090"
 	}
@@ -175,8 +192,21 @@ func (c Config) validate() error {
 	if err := secureURL("jenkins.url", c.Jenkins.URL); err != nil {
 		return err
 	}
+	if c.Themis.ConnectionsURL != "" {
+		// D47: the rules come from Themis. Two sources at once would leave open which one wins.
+		switch {
+		case len(c.Allow) > 0 || len(c.Jobs) > 0:
+			return errors.New("configuration: with themis.connections_url set, allow and jobs must be empty: the rules are set in the Themis GUI")
+		case time.Duration(c.ConnectionsRefresh) < minConnectionsRefresh:
+			return fmt.Errorf("configuration: connections_refresh must be at least %s", minConnectionsRefresh)
+		}
+		return secureURL("themis.connections_url", c.Themis.ConnectionsURL)
+	}
+	if c.Themis.ConnectionsKeyEnv != "" {
+		return errors.New("configuration: themis.connections_key_env is set without themis.connections_url")
+	}
 	if len(c.Allow) == 0 {
-		return errors.New("configuration: allow is empty; the connector does not start without an allow-list of jobs (D18 item 1)")
+		return errors.New("configuration: allow is empty; the connector does not start without an allow-list of jobs (D18 item 1), or without themis.connections_url to read it from Themis (D47)")
 	}
 	for i, a := range c.Allow {
 		if a.ProductID == "" || a.ProjectID == "" || len(a.Jobs) == 0 {
@@ -225,6 +255,12 @@ func (c Config) LoadSecrets(getenv func(string) string) (Secrets, error) {
 	for name, v := range map[string]string{c.SigningSecretEnv: s.Signing, c.Themis.APIKeyEnv: s.ThemisAPIKey, c.Jenkins.TokenEnv: s.JenkinsToken} {
 		if v == "" {
 			return Secrets{}, fmt.Errorf("the environment variable %s is empty", name)
+		}
+	}
+	s.ConnectionsKey = s.ThemisAPIKey
+	if c.Themis.ConnectionsKeyEnv != "" {
+		if s.ConnectionsKey = getenv(c.Themis.ConnectionsKeyEnv); s.ConnectionsKey == "" {
+			return Secrets{}, fmt.Errorf("the environment variable %s is empty", c.Themis.ConnectionsKeyEnv)
 		}
 	}
 	return s, nil
