@@ -35,7 +35,7 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 2.4 VM check PASSED 2026-11-28: a Product policy and a Release policy, the in-force read
   for two releases at each stage, the list, both removals, the history. Result in the EDR,
   "Step R1a as built".
-- [ ] 2.5 GUI page for the policies (`GUI-REBUILD-POLICY-1`), on the owner's go.
+- [x] 2.5 GUI page for the policies (`GUI-REBUILD-POLICY-1`): built 2026-11-30, see group 10.
 
 ## Group 3 — R2 part 1: the judgement as a read (owner go for R2 2026-11-28)
 
@@ -128,7 +128,9 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 6.7 `communication.rebuild_cycle_closed.v1` and Governance trigger type `cycle_closed`
   (Governance migration 31, second bus cursor) (D21).
 - [x] 6.8 `make vet-tags`, lint, clean-arch, arch-test, unit and store tests green.
-- [ ] 6.9 VM check: part of R6.
+- [x] 6.9 VM check PASS 2026-11-30 for: switch `decision`, join of an open cycle, stop, closure
+  to Governance, a cycle opened from a decision with one request. Still open under 9.1: signed
+  webhook route, status call, refusal, uncertain and settle.
 
 ## Group 7 — R4 mode ask: the standing recommendation and "start rebuild" (same owner go)
 
@@ -144,7 +146,8 @@ Every step waits for the owner's go and lands as its own PR.
 - [x] 7.6 React GUI: "Rebuild recommendation" card with "Start rebuild" on the Release page;
   component tests, `npm run check`, bundle rebuilt.
 - [x] 7.7 `make vet-tags`, lint, clean-arch, arch-test, unit and store tests green.
-- [ ] 7.8 VM check: part of R6.
+- [x] 7.8 VM check PASS 2026-11-30: standing, `unchanged`, approval with its record, hold ends
+  at the closure, new recommendation after it. The GUI card by eye is under 9.1.
 
 ## Group 8 — R5 reference build connector (same owner go)
 
@@ -164,6 +167,16 @@ Every step waits for the owner's go and lands as its own PR.
 
 ## Group 9 — R6 VM check (handed to the owner 2026-11-28)
 
-- [ ] 9.1 The seven steps of "Step R6" in the EDR, on the test VM. Closes 6.9 and 7.8.
+- [ ] 9.1 VM check. PASS 2026-11-30: migrations, switch, recommendation, approval, join, stop,
+  closure, decision cycle, the GUI card by eye, cleanup (EDR "Step R6"). Still open:
+  connector on the VM with a signed route and its status call, a real Jenkins build with SBOM
+  and comparison, refusal and settle, "Start rebuild" pressed in the GUI.
 - [ ] 9.2 After a pass: move the default of `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM` to
   `decision` (`COMM-REBUILD-OPEN-FROM-1`).
+
+## Group 10 — The rebuild policy in the GUI (owner go 2026-11-30, `GUI-REBUILD-POLICY-1`)
+
+- [x] 10.1 Page "Rebuild policy": list of all policies in force, installation form, history.
+- [x] 10.2 Estate: the form for a product and for a release, with remove and "in force".
+- [x] 10.3 Component tests, `npm run check`, bundle rebuilt.
+- [ ] 10.4 The owner's look on the VM (`GUI-REBUILD-POLICY-CHECK-1`).

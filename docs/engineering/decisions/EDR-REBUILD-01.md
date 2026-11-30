@@ -1844,24 +1844,86 @@ for the whole run and is named here so it can be taken out again.
 
 **Checked.** `go vet`, `go test` and `go test -race` of the module; `make connector-check`.
 
-### Step R6: the VM check (handed to the owner 2026-11-28, result pending)
+### Step R6: the VM check (2026-11-30, Themis side PASS; connector and real build open)
 
-The check runs on the test VM by the owner's hand. It covers, in this order:
+Run by the owner on the test VM after the merge of R3, R4 and R5. Every trigger in this
+check was a test note written by hand into `rebuild_triggers` (source `vm-check`); the real
+`fix_available` and `new_sbom` triggers are still `GOV-REBUILD-TRIGGER-LIVE-1`.
 
-1. Migrations: Governance at 32, Communication at 12 (`scripts/vm-verify.sh`).
-2. Communication with `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM=decision` and a signed
-   `rebuild_requested` route to a local connector.
-3. One Release tagged `rebuild:ask` with a build profile.
-4. A trigger for that Release, then the standing recommendation on
-   `GET /releases/{id}/rebuild-recommendation` and on the Release page of the GUI.
-5. Approval ("Start rebuild"), then the cycle and its request on
-   `GET /releases/{id}/rebuild-cycle`.
-6. The connector's record and the status call back to Themis.
-7. With a real Jenkins: one build, one new SBOM, one comparison.
+**What was seen.**
 
-Steps 1 to 6 need no Jenkins job to succeed: with no reachable Jenkins the connector refuses
-to start (D33), which is itself one thing to see. Step 7 needs a Jenkins the owner picks.
-Results go here and into tasks 6.9, 7.8 and 9.1.
+1. **Migrations.** Governance at 32, Communication at 12, both clean. All nodes active.
+2. **The switch.** `THEMIS_COMMUNICATION_REBUILD_OPEN_FROM=decision` set on the Communication
+   node. The real Jenkins sender is off on the VM, so no build could start.
+3. **Standing recommendation.** One Release tagged `rebuild:ask`, with a build profile on its
+   Project. A first note gave `recommend`: state `standing`, `can_approve` true, 48 counted
+   components, expiry 7 days later.
+4. **The same ask again.** A second note gave outcome `unchanged`. One standing
+   recommendation stayed (D41, D44).
+5. **Approval.** `POST /rebuild-recommendations/{id}/approve` answered 200 `approved`. The
+   recommendation shows the approval: actor, key name, key scope `admin`, policy version 4 of
+   the installation, tag `rebuild:ask` at release level, and the time the tags were read.
+6. **Join (D20), not planned and correct.** The Release still had an open cycle of origin
+   `evaluation` from an earlier test. The approved decision joined it: its id appeared in
+   `joined_decision_ids` and no second request went out.
+7. **Stop and closure (D21).** A person stopped that cycle through the API (`stopped`, with
+   actor and note). Communication published the closure; Governance stored one trigger of type
+   `cycle_closed` from source `communication` within about 20 seconds.
+8. **The hold ends at the closure.** The approved recommendation got `cycle_closed` true, and
+   the closure trigger gave a new `standing` recommendation with the same 48 components.
+9. **A cycle from a decision.** The new recommendation was approved. Communication opened a
+   new cycle with origin `decision` and that decision id, attempt 1, and one request:
+   attempt 1, try 1, channel `jenkins`, state `submitted` (the built-in sender, here the fake
+   one that only logs; D43).
+10. No ERROR line in Governance or Communication during the check.
+11. **The GUI card.** The Release page showed "Rebuild recommendation" with the badge
+    "approved, rebuild requested", 48 components and 30 CVEs, the time of the recommendation,
+    who started it with which key, and "The rebuild cycle is open". It matched the API.
+12. **Closing a cycle nobody waits for.** With the tag removed, the cycle opened from the
+    decision was stopped by a person. Governance heard the closure (the approved
+    recommendation shows `cycle_closed` true) and stored no trigger, because no decision had
+    joined the cycle and none was kept back. No new recommendation appeared. This is the
+    narrowed D21 rule of step R4.
+13. The test tag and the test build profile were removed after the check. The switch stays
+    on `decision` on the VM.
+
+**Not seen yet.**
+
+1. The connector on the VM, the signed webhook route, and the status call from a connector.
+2. A real Jenkins build, the new SBOM and the comparison (`CONN-REBUILD-REAL-JENKINS-1`).
+3. A real trigger event (`GOV-REBUILD-TRIGGER-LIVE-1`).
+4. Refusal, `uncertain` and settle on the VM.
+5. "Start rebuild" pressed in the GUI (the approvals of this check went through the API).
+
+**One finding.** With the fake sender a request reads `submitted` although nothing was
+submitted anywhere. That is the M2-6 behaviour for a sender that is switched off, and it is
+harmless on a test VM, but a reader of the cycle cannot tell it from a real submission
+(`COMM-REBUILD-FAKE-SUBMITTED-1`).
+
+### The rebuild policy in the GUI (2026-11-30, `GUI-REBUILD-POLICY-1`)
+
+Owner go 2026-11-30: the page is needed for testing. React GUI only; no API changed.
+
+1. **Page "Rebuild policy"** (`#/rebuild-policy`, an entry in the left rail). It lists every
+   policy in force (`GET /rebuild-policies`), with the product name where one is known, and
+   holds the form of the installation policy with its history.
+2. **Estate.** A picked product or release shows the same form for its own policy. A level
+   that stores none says which level it takes, and the form then shows the shipped defaults.
+   "Remove policy" is offered only where one is stored, and asks first.
+3. **For a release** the form also reads the policy in force: its level and version, the
+   highest mode the policies allow and which one set it, and the mode after the tags. A
+   release with no rebuild tag reads "takes no part".
+4. **The form** has the seven fields of D2. The cool-down is typed in hours and sent in
+   seconds. Every save sends all fields and the signed-in user as `updated_by`. Mode `auto`
+   asks for a yes before it is saved.
+5. **Refusals are Governance's.** The form checks only the cool-down. A key without the right
+   scope, or any other refusal, is shown with the text Governance gave.
+
+Known limits: a release in the list is shown by a short id (`GUI-REBUILD-POLICY-NAMES-1`);
+the dashboard gate does not compare `updated_by` with the signed-in user
+(`GUI-ACTOR-GATE-1`, unchanged). Not yet seen on the VM (`GUI-REBUILD-POLICY-CHECK-1`).
+
+Checked: 13 component tests, `npm run check` (172 tests, coverage gate), bundle rebuilt.
 
 ## Honest limits
 

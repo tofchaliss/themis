@@ -1,10 +1,12 @@
 // The estate cascade: products → projects → releases, with the tag filter and the tag editor
 // (EDR-REMEDIATION-01 D7: tags are filters only) and, for a project or a release, the build
-// profile editor (EDR-REBUILD-01 D10). A release opens its posture. An admin can correct a
-// project's name (EDR-KERNEL-01 D5): only the name changes, everything keyed to it stays.
+// profile editor (EDR-REBUILD-01 D10) and, for a product or a release, the rebuild policy (D11). A release opens its posture.
+// An admin can correct a project's name (EDR-KERNEL-01 D5): only the name changes, everything
+// keyed to it stays.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BuildProfileEditor } from "@/components/build-profile";
+import { RebuildPolicyEditor } from "@/components/rebuild-policy";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -323,7 +325,7 @@ export function Estate() {
                   className="text-xs text-ink-2 hover:text-accent"
                   onClick={() => setTarget({ kind: "release", id: r.id ?? "", name: `v${r.version}` })}
                 >
-                  tags, build profile…
+                  tags, build profile, rebuild policy…
                 </button>
                 <span className="ml-auto font-mono text-[11px] text-muted">{(r.id ?? "").slice(0, 8)}</span>
               </div>
@@ -336,6 +338,16 @@ export function Estate() {
       {target && target.kind !== "product" && (
         <BuildProfileEditor
           key={`bp:${target.kind}:${target.id}`}
+          kind={target.kind}
+          id={target.id}
+          name={target.name}
+          actor={who.data?.user ?? "operator"}
+          canWrite={who.data?.can_write !== false}
+        />
+      )}
+      {target && target.kind !== "project" && (
+        <RebuildPolicyEditor
+          key={`rp:${target.kind}:${target.id}`}
           kind={target.kind}
           id={target.id}
           name={target.name}
