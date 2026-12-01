@@ -1,12 +1,14 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-01, revision 4 the same day.** Design only, nothing is built. The
-owner answered the four framing questions (section 3). Revisions 1, 2 and 3 were each reviewed
-and each sent back to revise before approval — the first two on the owner's side, the third by
-the independent design review. Revision 2 took in the first review and five policy answers
-(section 3.1), revision 3 took in the second review and two more answers (section 3.2), and
-**revision 4 takes in the third review (section 3.3), which brought no new owner answers but two
-new owner choices, O7 and O8.** Each step in section 6 waits for the owner's go.
+Status: **PROPOSED — 2026-12-01, revision 5 the same day.** Design only, nothing is built. The
+owner answered the four framing questions (section 3). Revisions 1 to 4 were each reviewed and
+each sent back to revise before approval — the first two on the owner's side, the third and
+fourth by the independent design review. Revision 2 took in the first review and five policy
+answers (section 3.1), revision 3 took in the second review and two more answers (section 3.2),
+revision 4 took in the third review and raised two new owner choices, O7 and O8 (section 3.3),
+and **revision 5 takes in the fourth review (section 3.4): the event payload casing was wrong
+and is corrected; five findings about the current system are not taken, with the evidence.**
+No new owner choices. Each step in section 6 waits for the owner's go.
 Date: 2026-12-01
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
@@ -165,6 +167,47 @@ document or the code that already governs it:
 | Communication's dedup for the new route (D9) | `uq_delivery_intents_origin_event_type` on `(origin_event_id, type)` (`000007_delivery_intents_origin_per_type`) |
 | Spec-first surfaces and migration homes (D2, D3, D7, D8) | CLAUDE.md (spec-first; handlers are generated), CONVENTIONS.md R2 |
 
+### 3.4 The review of revision 4 (2026-12-01)
+
+Revision 4 went to the independent design review. Disposition: **REJECT**, on six findings: one
+about a convention, and five stating that the record cites artifacts that do not exist in the
+greenfield tree. **The convention finding is right and is taken. The five are not**: every path
+the review doubted is tracked in the greenfield tree today, and the evidence is in the table.
+Recording this is the point of a review round — a finding that the design is wrong about the
+current system is the most important kind, and so is showing that it is not.
+
+**Taken.**
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| **The payload casing is wrong.** Revision 4 specified PascalCase keys and justified it as "like every other Knowledge event". Recent events use snake_case | **Corrected to snake_case**, with the rationale replaced. The review is right twice over: the claim was factually false (`knowledge.release_correlation_completed.v1` and `governance.release_evaluated.v1` are snake_case) and normatively backwards — snake_case is the convention of record, and PascalCase on the older events is an artifact, not a precedent. `occurred_at` now rides in the body as well as on the envelope, for the reason M2a-1 gives | D9 |
+| The single `processed_events` inbox across two streams relies on envelope ids being globally unique; the design should say so rather than leave a reader to assume it | Stated, with the two facts it rests on: the table is keyed on `envelope_id` alone, and the ids are uuids | D9 |
+
+**Not taken — five findings about the current system, each contradicted by the tree.** All five
+say a cited artifact is absent from the greenfield tree or belongs to the frozen monolith. Each
+exists in the greenfield tree and is tracked by git; none of the cited paths is under the frozen
+`internal/{domain,usecase,adapter,infrastructure}` layout at all:
+
+| Review comment | Why it is not taken | Verification |
+| --- | --- | --- |
+| "There is no greenfield Knowledge migration named `000007_match_verdict`; the reference is from the legacy monolith" | It is a greenfield Knowledge migration. It adds `verdict_state`, `verdict_grade`, `verdict_reason` and `verdict_card_version` to `faultline_matches` and cites EDR-VERDICT-01 D2/D6 in its own header | `internal/knowledge/adapters/store/migrations/000007_match_verdict.{up,down}.sql` — tracked. The context also has `000009_match_verdict_generation` and `000012_match_verdict_behind` |
+| "No Knowledge store file exists today in the greenfield tree; the `schemaRefByEventType` pattern exists in Communication's store" | The map is in the Knowledge store, and it is what stamps the outbox `schema_ref` | `internal/knowledge/adapters/store/store.go` — tracked; `schemaRefByEventType` pins nine Knowledge event types against the nine checked-in schemas, and `schemaRefFor` is called at both outbox writes |
+| "`GET /psirt/alerts` with `operationId: getPSIRTAlerts` needs verifying or marking as to-be-added" | Both are in the spec today | `api/knowledge.openapi.yaml` — `/psirt/alerts` at line 115, `operationId: getPSIRTAlerts` at line 117 |
+| "`internal/knowledge/app/psirt.go` and its sort behaviour appear to belong to the legacy monolith" | It is the greenfield Knowledge app ring. The monolith has no `internal/{usecase,adapter}` PSIRT file to confuse it with | `internal/knowledge/app/psirt.go` — tracked, 454 lines, `fillFromCVEOrg` with the score-descending sort D3.7 quotes |
+| "Legacy bleed-through where the greenfield is authoritative" (the general form of the four above) | This record cites **no** frozen-tree path, in any section. Every code path it names is under `internal/<context>/{domain,app,adapters}` or `api/`, and `nvdPublishedPageSize` in section 1 — the only identifier that might read as old, because the measurement it records is from 2026-10-21 — is greenfield too | `internal/knowledge/adapters/feed/nvd_client.go` — tracked |
+
+**Where the confusion most likely came from, and the one change made because of it.** Two
+different contexts each own a migration numbered `000012`: Knowledge's is
+`000012_match_verdict_behind`, Governance's is `000012_component_verdict`. Revision 4 cited
+Knowledge's `000007` and Governance's `000012` in adjacent rows of one table, which reads as a
+single sequence if the context prefix is skipped. Migration numbers are **per context** and are
+only ever unique within one — so every migration citation in this record now carries its full
+path, not its number. That is the whole change: no decision moved.
+
+**No new owner choices in this revision.** The casing correction is a convention already fixed
+by EDR-DELIVERY-01 M2-2, not a choice; the dedup clarification states a property of the existing
+schema. O7 and O8 stand as raised in revision 4, unanswered. O1-O6 are untouched.
+
 ## 4. Decisions
 
 ### D1 — Four responsibilities, four owners
@@ -296,11 +339,13 @@ Retention: open choices O1 and O5.
    `PSIRTLookupBudget` in `internal/knowledge/app/psirt.go`).
 
    **"Highest first" needs a rule for a row that has no score, and this is it** (third review).
-   Today's read sorts the lookup list by score descending only
-   (`psirt.go` `fillFromCVEOrg`); it is deterministic solely because the list it sorts was
-   already ordered, and it puts the **unscored last** — so the 200-cap falls on exactly the rows
-   the lookup exists to fill, which is finding F again. A stored queue has no pre-sorted input,
-   so the order is stated in full. The key, top to bottom:
+   Today's read sorts the lookup list by score descending only — `fillFromCVEOrg` in
+   `internal/knowledge/app/psirt.go`, which is the **greenfield** Knowledge app ring and the
+   code this design replaces, not a frozen-monolith reference (fourth review; the monolith holds
+   no PSIRT file for it to be confused with). That sort is deterministic solely because the list
+   it sorts was already ordered, and it puts the **unscored last** — so the 200-cap falls on
+   exactly the rows the lookup exists to fill, which is finding F again. A stored queue has no
+   pre-sorted input, so the order is stated in full. The key, top to bottom:
 
    | | Key | Direction |
    | --- | --- | --- |
@@ -382,13 +427,25 @@ Today a name match is shown and nothing follows. New:
    **What "cannot tell" is, in the columns that exist** (third review). It is not a new Finding
    state and needs no new table:
 
+   Migration numbers are **per context** and unique only within one, so each row below carries
+   its full path: Knowledge and Governance each own a `000012`, and citing the bare numbers side
+   by side in revision 4 read as one sequence (fourth review).
+
    | | Today's construct | Value |
    | --- | --- | --- |
-   | The occurrence, in Knowledge | `faultline_matches.verdict_state` (`000007_match_verdict`) | `open` — and `open` is what every value other than `cleared_vendor_fix` already means, which is the fail-safe direction `VerdictState.IsOpen` encodes (`internal/knowledge/domain/verdict.go`) |
-   | Its evidence strength | `verdict_grade` | `''` — there is no clearance to grade |
-   | Why | `verdict_reason` | the premise, in words: no range for this component's world, or a version the comparator cannot read |
-   | The mirror, in Governance | `finding_components.verdict_state` / `_grade` / `_reason` (`000012_component_verdict`) | the same three values, mirrored by `OnComponentMatched`, never re-derived (EDR-VERDICT-01 D5) |
-   | The Finding | `findings` | open and undecided, with priority and deadline as any open Finding. No Position, so nothing counts it as affected |
+   | The occurrence, in Knowledge | `faultline_matches.verdict_state`, added by `internal/knowledge/adapters/store/migrations/000007_match_verdict.up.sql` | `open` — and `open` is what every value other than `cleared_vendor_fix` already means, which is the fail-safe direction `VerdictState.IsOpen` encodes (`internal/knowledge/domain/verdict.go`) |
+   | Its evidence strength | `faultline_matches.verdict_grade`, same migration | `''` — there is no clearance to grade |
+   | Why | `faultline_matches.verdict_reason`, same migration | the premise, in words: no range for this component's world, or a version the comparator cannot read |
+   | The mirror, in Governance | `finding_components.verdict_state` / `_grade` / `_reason`, added by `internal/governance/adapters/store/migrations/000012_component_verdict.up.sql` | the same three values, mirrored by `OnComponentMatched`, never re-derived (EDR-VERDICT-01 D5) |
+   | The Finding | `findings` (Governance) | open and undecided, with priority and deadline as any open Finding. No Position, so nothing counts it as affected |
+
+   Both sides are **greenfield** tables in their contexts' own stores, built for EDR-VERDICT-01
+   (KN-VERDICT-1); neither is a frozen-monolith reference. Knowledge is the authority on the
+   occurrence verdict — "these files already carry the vendor's fix" is a fact about software,
+   computed where the card's fixes and the comparators live — and Governance mirrors it so queue
+   membership and priority derive without a cross-context read. That is the division
+   `000007_match_verdict` and `000012_component_verdict` state in their own headers, and this
+   design adds nothing to it.
 
    So the **state** is already expressible and nothing in the domain model has to change for it.
    What does not exist is a **stable token to label and filter on**: `verdict_reason` is
@@ -532,11 +589,14 @@ The PSIRT view reads stored rows only. It triggers no source call.
 - The default list stays Critical and High. Every other row is one filter away.
 - The bulletin register of EDR-PSIRT-01 revision 3 is unchanged and joins the rows as today.
 
-The view reads `GET /psirt/alerts`, which **already exists** in `api/knowledge.openapi.yaml`
-(`operationId: getPSIRTAlerts`, EDR-PSIRT-01 P2). What changes is what it reads — stored rows
-instead of a live page walk — and the counters, filters and health fields it gains. Every one of
-those fields is added to the spec first and the handler regenerated with
-`make generate-api-knowledge`; the generated handlers are never hand-edited (third review).
+The view reads `GET /psirt/alerts`, which **already exists** in `api/knowledge.openapi.yaml`:
+the path is declared at line 115 and `operationId: getPSIRTAlerts` at line 117, with a summary
+citing EDR-PSIRT-01 P2 and describing today's behaviour — "Read LIVE from NVD, gaps filled from
+CVE.org". That summary is the fault of section 1 written down in the spec, and replacing it is
+part of I1. What changes is what the endpoint reads — stored rows instead of a live page walk —
+and the counters, filters and health fields it gains. Every one of those fields goes into the
+spec first and the handler is regenerated with `make generate-api-knowledge`; the generated
+handlers are never hand-edited (third review; the fourth review asked for the exact citation).
 
 ### D9 — Notification: one event, named and bounded (third review)
 
@@ -548,29 +608,58 @@ It is written out here, against the event-bus rules that already govern every ot
 
 **The event.** `knowledge.psirt_associated.v1` — a Knowledge-owned integration contract, so the
 name follows the existing `knowledge.<fact>.v1` form, the schema is a checked-in file under
-`internal/knowledge/adapters/store/schemas/`, it is pinned in `schemaRefByEventType`
-(`internal/knowledge/adapters/store/store.go`), and the contract test guards the wire shape so a
-later refactor fails the build instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046).
+`internal/knowledge/adapters/store/schemas/` beside the nine that are there, and it is pinned
+in the Knowledge store's own schema registry: the `schemaRefByEventType` map in
+`internal/knowledge/adapters/store/store.go`, which `schemaRefFor` reads to stamp every outbox
+row's `schema_ref`. The contract test guards the wire shape, so a later refactor fails the build
+instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046). Both the file and the map exist today —
+the fourth review doubted this; the map pins nine event types as of this revision, one per
+checked-in schema, and an unmapped type falls back to the raw type with the contract test
+forbidding that gap.
 
-**The payload.** PascalCase keys, additive and `omitempty`, like every other Knowledge event:
+**The payload: snake_case keys**, additive and `omitempty`, ids carried verbatim as TEXT and
+never parsed. Revision 4 said PascalCase "like every other Knowledge event" and was wrong on
+both halves (fourth review):
+
+- It is **not** every Knowledge event. `knowledge.release_correlation_completed.v1` is
+  snake_case, as are `governance.release_evaluated.v1`, the three `governance.rebuild_*` events,
+  `communication.rebuild_cycle_closed.v1` and `evidence.registered.v1`.
+- snake_case is **the convention of record**, not the exception: EDR-DELIVERY-01 M2-2 states
+  "field names are **snake_case** and counts are **integers** — the kernel envelope's body
+  convention, and the one shape a JSON consumer never has to guess at."
+
+The PascalCase on `component_matched`, `faultline_*` and the `finding_*`/`position_*` family is
+an **artifact of the M5 freeze**, not a precedent to follow: EDR-EVENTBUS-01 D9 froze the
+then-current payload shapes as integration-contract v1, and those shapes were Go structs
+marshalled with their field names — which is exactly how M2a-1 describes them, "Knowledge's own
+Go-field-name wire", a divergence the newer events left behind on purpose. D9's stated
+architectural target is **explicit integration DTOs**. A new event is a new DTO, written to the
+target rather than copied from the freeze, so it is snake_case. Following the older shape would
+be choosing a legacy wire for a contract that has no legacy.
 
 | Field | What it holds |
 | --- | --- |
-| `ReleaseID` | the release the association is about. **Required** |
-| `FaultlineID` | the card, when there is one (rung 1 always; rungs 2-3 after D5 gathered one). Empty on a candidate with no card yet |
-| `CVE` | the CVE id the index row is keyed by. **Required** — an issue with no CVE does not reach this event before I9 |
-| `AssociationState` | `match` or `candidate`. **Required**; a closed set, so a consumer switches on it |
-| `Rung` | `1` for a match, `2`-`4` for the candidate rungs of D4. **Required** |
-| `Evidence` | the short summary of what matched on what: the component identity and purl, and for a candidate the source name it matched. This is the first line of the message, and it is produced by Knowledge because only Knowledge knows it |
-| `VersionStatus` | `affected` · `not_affected` · `cannot_tell` for a match; `unknown` for a candidate. The engine's word (D5), never the notification's own |
-| `FirstAssociatedAt` | the stored `first_associated_at` of D5 — the association date, never `published` |
-| `OccurredAt` | when the fact was published, as every Knowledge event carries |
+| `release_id` | the release the association is about. **Required** |
+| `faultline_id` | the card, when there is one (rung 1 always; rungs 2-3 after D5 gathered one). Omitted on a candidate with no card yet |
+| `cve` | the CVE id the index row is keyed by. **Required** — an issue with no CVE does not reach this event before I9 |
+| `association_state` | `match` or `candidate`. **Required**; a closed set, so a consumer switches on it |
+| `rung` | integer `1` for a match, `2`-`4` for the candidate rungs of D4. **Required** |
+| `evidence` | the short summary of what matched on what: the component identity and purl, and for a candidate the source name it matched. This is the first line of the message, and it is produced by Knowledge because only Knowledge knows it |
+| `version_status` | `affected` · `not_affected` · `cannot_tell` for a match; `unknown` for a candidate. A closed set. The engine's word (D5), never the notification's own |
+| `first_associated_at` | the stored `first_associated_at` of D5 — the association date, never `published` |
+| `occurred_at` | when the fact happened. It rides **in the body as well as on the envelope**, for M2a-1's reason: a stored fact that cannot say when it happened without its transport metadata is incomplete |
 
 **No product or project id in the payload.** Communication resolves those from the release over
 its own Registry read seam (`Client.ReleaseIdentity` in
 `internal/communication/adapters/registry/client.go`), which is how it already resolves the
 audience for a release evaluation. Putting them on the wire would duplicate Registry's answer
-into a frozen contract and let the two drift.
+into a frozen contract and let the two drift. This is the same call M2a-1 made for the sibling
+event, for a reason that has since changed: Knowledge **did** hold no Registry seam then, and
+now holds one (`ReleaseProducts` in `internal/knowledge/adapters/registry/client.go`, added for
+the PSIRT alert's product matching). So Knowledge *could* state the two ids today — the reason
+not to is non-duplication, not inability, and it is the weaker of the two reasons. If the owner
+later wants them on the wire, that is an additive change to a v1 contract, which this payload is
+already shaped for.
 
 **Subject and ordering.** `Envelope.Subject` is the `FaultlineID` when there is one — the same
 subject Knowledge stamps on `component_matched` and `faultline_enriched`, so the association
@@ -589,7 +678,13 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   change on an existing row is not a first association and publishes no second event.
 - *Consuming* dedups on the envelope id, in Communication's own `processed_events` inbox —
   exactly-once **application** over an at-least-once transport (EDR-EVENTBUS-01 D5). A
-  redelivery is a no-op.
+  redelivery is a no-op. **One inbox serves both of Communication's streams, and that is safe
+  because envelope ids are globally unique** (fourth review, stated rather than left to be
+  assumed): the table is `envelope_id TEXT PRIMARY KEY` with no stream or consumer column
+  (`000003_communication_inbox`), and every producer stamps the id with `uuid.NewString()` — so
+  a governance envelope and a knowledge envelope can never collide in it, and the key needs no
+  stream to stay correct. Were ids ever scoped per stream instead, this table would need a
+  column; nothing in this design changes that, it only depends on it.
 - *Delivering* dedups on `(origin_event_id, type)`, the existing unique index
   `uq_delivery_intents_origin_event_type` (`000007_delivery_intents_origin_per_type`). One event
   may therefore raise at most one intent **per intent type** — one mail and one webhook, never
@@ -722,10 +817,12 @@ Discovery, candidate association and case creation are three separate transition
 
 The owner said "ok" to this record on 2026-12-01 without changing a row, so the proposals
 below stand until the owner says otherwise. Each is confirmed again at the step that uses it.
-**O1-O6 are unchanged and unanswered here.** **O7 and O8 are new in revision 4**, raised by the
+**O1-O6 are unchanged and unanswered here.** **O7 and O8 were new in revision 4**, raised by the
 third review; that "ok" predates them, so they carry a recommendation and no answer. Both are
 questions this record must not decide for the owner: O7 is a policy about how much noise the
-estate accepts, and O8 is a change to a domain model.
+estate accepts, and O8 is a change to a domain model. **Revision 5 adds no new owner choice**:
+the fourth review's one accepted finding was a wire convention already fixed by EDR-DELIVERY-01
+M2-2, which is a rule to follow, not a choice to offer.
 
 | # | Choice | Proposal |
 | --- | --- | --- |
