@@ -1,14 +1,19 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-01, revision 3 the same day.** Design only, nothing is built. The
-owner answered the four framing questions (section 3). Revisions 1 and 2 were each reviewed on
-the owner's side with the result "revise before approval"; revision 2 took in the first review
-and five policy answers (section 3.1), revision 3 takes in the second review and two more
-answers (section 3.2). Each step in section 6 waits for the owner's go.
+Status: **PROPOSED — 2026-12-01, revision 4 the same day.** Design only, nothing is built. The
+owner answered the four framing questions (section 3). Revisions 1, 2 and 3 were each reviewed
+and each sent back to revise before approval — the first two on the owner's side, the third by
+the independent design review. Revision 2 took in the first review and five policy answers
+(section 3.1), revision 3 took in the second review and two more answers (section 3.2), and
+**revision 4 takes in the third review (section 3.3), which brought no new owner answers but two
+new owner choices, O7 and O8.** Each step in section 6 waits for the owner's go.
 Date: 2026-12-01
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
-EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01.
+EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01 (D5, the Finding seam). Revision 4 adds the
+contracts it has to name: EDR-EVENTBUS-01 (D5-D7, D9), EDR-VERDICT-01 (D2, D5, D7),
+EDR-SECURITY-01 (F1), EDR-DELIVERY-01 (N-M0), EDR-EVIDENCE-01 (D3), EDR-SCORING-01 (7.1),
+EDR-CORRELATION-01 (D3).
 
 ## 1. Why this record exists
 
@@ -51,7 +56,8 @@ A second copy would give two systems that disagree, so this design **reuses** th
 | KEV, EPSS, OSV, vendor feeds | Existing feeds and sweeps | Unchanged |
 | NotificationRecord | Communication (mail, Teams, tickets) | Gains one route (D9) |
 
-**The real gaps are four:**
+**The real gaps are five** (it said four through revision 3, while already listing five — the
+fifth arrived with D11 in revision 2 and the count was not corrected; third review):
 
 1. Discovery runs only on a page view and stores nothing (A, E, F).
 2. A candidate is only shown; it never becomes a card the engine can judge (D).
@@ -116,6 +122,49 @@ The owner's two answers:
 | P-6 | Which severity the automatic case-opening rule uses | **The owner-set severity when there is one, otherwise the original source score, with its source named.** Known exploited is a trigger of its own |
 | P-7 | Who joins source records into one issue (asked again, replaces P-3) | **A person for PSIRT, automatic for cards.** The engine keeps joining stated aliases for its CVE cards as today; joining records into a PSIRT Security Issue always needs a person |
 
+### 3.3 The review of revision 3 (2026-12-01)
+
+Revision 3 went to the independent design review. Disposition: **REJECT — revise before
+approval**; the architecture is right, it is aligned with the prior ADRs and EDRs, and no
+decision is reopened. What the review asks for is **buildability**:
+the record decided *what* happens and left an implementer to guess *against which existing
+column, event and scope*. Every comment is settled by naming the construct that already exists.
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| The new notification has no event name, no payload and no stated overlap with the existing routes | One event `knowledge.psirt_associated.v1`, its fields, its subject, its dedup key, and the stream binding Communication needs for it | D9 |
+| "Idempotent by (source, source-id) and its version" — "version" was undefined | A version is the SHA-256 digest of the record's normalized stored fields. The digest is the identity of a statement; `modified` is what the source called it | D3.3 |
+| "Cannot tell" was not tied to a field that exists | `verdict_state = 'open'` (migration `000012_component_verdict`, where anything but `cleared_vendor_fix` reads as open) with the premise in `verdict_reason`. The *label* needs a stable token, which does not exist — owner choice O8 | D5 |
+| Unclear whether Knowledge opens the Finding or the existing event path does | The existing path, restated: Knowledge publishes `knowledge.component_matched`, Governance's consumer opens or updates the Finding. Knowledge never writes Governance | D5 |
+| Spec-first and migration ownership were implied by the steps, not stated at the decisions | Named at each new read/write surface | D2, D3, D7 |
+| The alias approval is "admin-only" without naming the scope | `admin` on Knowledge's edge. A product-scoped key may not write an alias, and `RequireWriteScope` alone would let it | D6 |
+| The enrichment queue is "newest and highest first" with no rule for an unscored row | A five-part ordering key, total, with the unscored in their own bucket — and today's read is shown to skip exactly the unscored, which is the point of the queue | D3.7 |
+| D7 is a new Governance record and the record did not say so | Marked as needing the owner's approval, at the decision and at the step | D7, I5 |
+| The association event may double-notify beside `finding_opened` | They do not overlap: there is no `finding_opened` route. Which rungs notify at all is owner choice O7 | D9 |
+| Four gaps, five items | Corrected to five | §2 |
+| `GET /psirt/alerts` named without its spec path | Named; the endpoint already exists in the spec | D8, I1 |
+| Backfill and reconcile have no operational knobs | Named, in the convention the other feeds use | D3.5 |
+| What if an advisory names a CVE before NVD does (info) | The index row is created from the advisory's CVE id string; the later records join it | D2 |
+| Show the two approval paths visually (info, optional) | A diagram under D6 | D6 |
+
+**No new owner policy answers.** The owner was not asked anything between revision 3 and this
+one, so this revision records no P-8 and no P-9: every statement below comes from the review
+just quoted or from the repository. Two questions the review raises are the owner's and are
+**not** answered here — they are O7 and O8 in section 5.
+
+**Traceability for what revision 4 adds.** Nothing new is invented; each addition names the
+document or the code that already governs it:
+
+| Addition | Governed by |
+| --- | --- |
+| Event name, schema file, subject, dedup key, stream binding (D9) | EDR-EVENTBUS-01 D9 (`schema_ref`'d contract, the producer owns the mapping), D5 (envelope id is the dedup key), D6 (`Subject` is the ordering grain), D7 (a consumer subscribes to a stream, filtered by an interest set) |
+| Finding opens from `component_matched`, not from Knowledge (D5) | EDR-GOVERNANCE-01 D5; `internal/governance/adapters/inbound/consumer.go` → `Coordinator.OnComponentMatched` → `OpenOrUpdateFinding` |
+| "Cannot tell" = open with a reason (D5) | EDR-VERDICT-01 D2/D5/D7; `internal/knowledge/domain/verdict.go` (`VerdictState.IsOpen` — anything but `cleared_vendor_fix` is open); EDR-KNOWLEDGE-01 D13-D14; EDR-CORRELATION-01 D3 |
+| Source-record version as a content digest (D3) | EDR-EVIDENCE-01 D3 (content addressing); the "one in force, history kept" index shape of `000027_owner_severity` |
+| Alias write floor and audit fields (D6) | EDR-SECURITY-01 F1 (the inbound-edge switch) and D10 (`actorProvenance`, the `key:` / `dev:` prefixes); EDR-DELIVERY-01 N-M0 (the closed scope vocabulary `admin` · `read` · `product:<id>` · `delivery:callback` in `internal/platform/auth/auth.go`) |
+| Communication's dedup for the new route (D9) | `uq_delivery_intents_origin_event_type` on `(origin_event_id, type)` (`000007_delivery_intents_origin_per_type`) |
+| Spec-first surfaces and migration homes (D2, D3, D7, D8) | CLAUDE.md (spec-first; handlers are generated), CONVENTIONS.md R2 |
+
 ## 4. Decisions
 
 ### D1 — Four responsibilities, four owners
@@ -179,6 +228,17 @@ or two small records each. A note goes into EDR-KNOWLEDGE-01 D5 when step I1 is 
 - A rejected or withdrawn record keeps its row and its history.
 - Which source records are one Security Issue is a separate, recorded statement (D12). Two
   records that name the same CVE are listed on one index line; that is a listing, not a join.
+- **An advisory may name a CVE before NVD or CVE.org has one** (third review). The index still
+  creates the CVE-index row, keyed by the CVE id string the advisory states; when NVD or
+  CVE.org publish later, their source records join that existing index row. The line then shows
+  each new score beside its own source, and the index was never re-keyed.
+
+**Where this lives** (third review; CLAUDE.md spec-first rule, CONVENTIONS.md R2). The source
+records, their history and the index are Knowledge tables: migrations go under
+`internal/knowledge/adapters/store/migrations/` with up/down reversibility as a task gate, and
+each new package is registered in `scripts/check-coverage.sh`. The read surface over them is
+spec-first in `api/knowledge.openapi.yaml` with handlers generated by
+`make generate-api-knowledge` — never hand-edited.
 
 Retention: open choices O1 and O5.
 
@@ -189,21 +249,73 @@ Retention: open choices O1 and O5.
    pages until the source says the slice is done. There is no page budget that drops rows.
 2. **A checkpoint per source.** It moves forward only after a slice is stored. A failed slice
    is retried with backoff and is never skipped.
-3. **Writes are idempotent** by the source record's key (source + the source's own id) and
-   its version, so a retry makes nothing twice and never touches another source's record.
+3. **Writes are idempotent**, and "version" is a defined thing (third review). A **statement's
+   version is the SHA-256 digest of the record's normalized stored fields** — the fields listed
+   in D2, serialized in a fixed order. Content addressing is how Themis already identifies an
+   immutable document (EDR-EVIDENCE-01 D3), and here it is the only identity that cannot
+   disagree with the thing it identifies, because Themis computes it over what Themis stored.
+   `modified` is the source's own bookkeeping about its record: it is **recorded as what the
+   source called it** (D2) and never used as the version, so a source that moves `modified`
+   without changing anything costs nothing, and one that changes a field without moving
+   `modified` is still seen.
+   - **Uniqueness.** The history table is append-only on its own key. The *current* statement is
+     a partial unique index — one row per `(source, source_id)` where `superseded_at IS NULL` —
+     the same "one in force, every earlier one kept" shape as
+     `idx_finding_owner_severities_current` (`000027_owner_severity`).
+   - **Current vs history.** Current is the newest statement by the source's `modified`, with
+     Themis's read time breaking a tie. A record that arrives stating an **older** `modified`
+     than the current row is stored as history and does **not** become current, so "current is
+     the newest statement" stays true whichever order the slices land in.
+   - **Retry vs revision.** The worker computes the digest before writing. Digest equal to the
+     **current** row's ⇒ this is a retry or an unchanged re-read: `last_seen_at` moves, no
+     history row, no event. Digest different ⇒ a new statement: the current row gets
+     `superseded_at`, the new row becomes current, and the index line is rebuilt. A digest that
+     matches some *earlier* history row but not the current one is a revert, which is a new
+     statement and is recorded as one.
+   - A write never touches another source's record: the key carries the source.
 4. **Two walks:** by publish date (new CVEs) and by modified date (a score or names that
    arrived later, a rejection). Whether the existing NVD watch pass can feed the index from the
    pages it already fetches is checked in I1; if it can, there is one NVD walk, not two.
 5. **Backfill** on first start: the last 30 days (open choice O2). **Reconcile** once a day:
-   re-walk the last few days to catch a late change.
+   re-walk the last few days to catch a late change. The knobs, in the convention the other
+   feeds already use (`THEMIS_<FEED>_ENABLED` / `_URL` / `_POLL_INTERVAL`, as
+   `cmd/knowledge/main.go` reads them for NVD and the re-discovery sweep), named here for I1 and
+   I2 and not built now (third review): **`THEMIS_PSIRT_BACKFILL_DAYS`** (default 30, O2),
+   **`THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS`** (default 3 — "the last few days" above),
+   **`THEMIS_PSIRT_POLL_INTERVAL`** (default 12h, as every other feed), and
+   **`THEMIS_PSIRT_ENRICH_LIMIT`** (the enrichment queue's per-pass bound, item 7). Each is
+   documented inline in `deploy/node.env.example` when its step lands (CONVENTIONS.md R2).
 6. **Health is stated, per source.** Each source has its own checkpoint, its own status and
    its own "covered up to <time>". A current NVD walk says nothing about CVE.org enrichment or
    a vendor feed. When a worker is behind or a source is down, every read says so, and names
    the source. A list is never presented as complete when it is not, and "not covered" is
    never shown as "no match".
 7. **CVE.org enrichment is a queue**, not a lookup on a page view. Rows with no score or no
-   names wait in it, newest and highest first, paced to the source's limit, retried on error.
-   The queue length is visible. The cap of 200 per read and the 20-second budget go away.
+   names wait in it, paced to the source's limit, retried on error. The queue length is visible.
+   The cap of 200 per read and the 20-second budget go away (`PSIRTMaxCVEOrgLookups`,
+   `PSIRTLookupBudget` in `internal/knowledge/app/psirt.go`).
+
+   **"Highest first" needs a rule for a row that has no score, and this is it** (third review).
+   Today's read sorts the lookup list by score descending only
+   (`psirt.go` `fillFromCVEOrg`); it is deterministic solely because the list it sorts was
+   already ordered, and it puts the **unscored last** — so the 200-cap falls on exactly the rows
+   the lookup exists to fill, which is finding F again. A stored queue has no pre-sorted input,
+   so the order is stated in full. The key, top to bottom:
+
+   | | Key | Direction |
+   | --- | --- | --- |
+   | 1 | **Bucket**: scored rows before unscored rows | scored first |
+   | 2 | The score the index already selected as this row's original, **with its source named** (EDR-SCORING-01) — never a fresh maximum across sources, because D2 forbids merging them | descending |
+   | 3 | `published` as the source states it | descending |
+   | 4 | `modified` as the source states it | descending |
+   | 5 | The CVE id | ascending |
+
+   Key 5 makes the order **total**, so two workers and two reads agree and a re-run is
+   reproducible. The unscored bucket is therefore ordered newest-published first, which is the
+   intent today's comment states and the code does not reach. Known-exploited is **not** in this
+   key: the queue exists to fill a score and the affected names from CVE.org, while the exploit
+   signals come from the EPSS/KEV sweep, which is relevance-bounded to existing cards
+   (EDR-KNOWLEDGE-01 D5) and so says nothing about an index row that is not ours yet.
 8. **Opt-in, like every outbound feed** (`THEMIS_PSIRT_INGEST_ENABLED`, off by default): no
    silent outbound calls. Without it the PSIRT view says it is not fed.
 9. **Vendor advisories (Q1)** enter the same index as another source: an advisory lists its
@@ -255,6 +367,35 @@ Today a name match is shown and nothing follows. New:
    The third row keeps the standing rule that a gap in evidence must never hide a live
    vulnerability (EDR-KNOWLEDGE-01 D13-D14: an undecidable range is never cleared;
    EDR-CORRELATION-01 D3: an unknown claim class acts as carrier).
+
+   **Who opens the Finding: Governance, over the path that already exists** (third review).
+   Nothing here is a new write seam, and **Knowledge never writes Governance** — there are no
+   cross-context writes (CLAUDE.md; EDR-EVENTBUS-01 D11). Knowledge publishes
+   `knowledge.component_matched` as it does for every correlation; Governance's inbound consumer
+   dispatches it to `Coordinator.OnComponentMatched`, which find-or-creates the (Release,
+   Faultline) Finding (EDR-GOVERNANCE-01 D5;
+   `internal/governance/adapters/inbound/consumer.go`, `internal/governance/app/coordinator.go`).
+   That is already idempotent, so a redelivered match adds nothing. What a candidate changes is
+   only **which cards exist to be correlated** — not how a Finding is born. The association
+   event of D9 is a notification fact and opens nothing.
+
+   **What "cannot tell" is, in the columns that exist** (third review). It is not a new Finding
+   state and needs no new table:
+
+   | | Today's construct | Value |
+   | --- | --- | --- |
+   | The occurrence, in Knowledge | `faultline_matches.verdict_state` (`000007_match_verdict`) | `open` — and `open` is what every value other than `cleared_vendor_fix` already means, which is the fail-safe direction `VerdictState.IsOpen` encodes (`internal/knowledge/domain/verdict.go`) |
+   | Its evidence strength | `verdict_grade` | `''` — there is no clearance to grade |
+   | Why | `verdict_reason` | the premise, in words: no range for this component's world, or a version the comparator cannot read |
+   | The mirror, in Governance | `finding_components.verdict_state` / `_grade` / `_reason` (`000012_component_verdict`) | the same three values, mirrored by `OnComponentMatched`, never re-derived (EDR-VERDICT-01 D5) |
+   | The Finding | `findings` | open and undecided, with priority and deadline as any open Finding. No Position, so nothing counts it as affected |
+
+   So the **state** is already expressible and nothing in the domain model has to change for it.
+   What does not exist is a **stable token to label and filter on**: `verdict_reason` is
+   documented as prose rendered verbatim by the drawer
+   (`knowledge.component_matched.v1.schema.json`), and an Overview filter cannot key on prose.
+   Adding a closed reason code beside the verdict is a domain-model change, so it is the owner's
+   to approve — **open choice O8**, asked at I4 with D7's record at I5.
 4. **A new SBOM re-opens the question.** When a release's correlation completes, its inventory
    is checked against the index, so an old CVE that only now meets a component becomes a
    candidate with today's association date.
@@ -269,17 +410,69 @@ our component identity on the other, with a state: `proposed`, `confirmed`, `rej
 - `confirmed` raises every present and later match of that pair to rung 3.
 - `rejected` removes that pair from the name rung for good. This is how a known false alarm
   stops coming back.
-- Who, when and why are recorded; there is a history. Writing is admin-only.
 - The list is about names, not about one CVE, so it is reused across all releases and products.
 - **A component alias is not an issue correlation.** An alias answers "which of our components
   does this source name mean". Correlation answers "which source records are the same issue"
   (D12). They are two records with two approvals and two histories, and confirming one never
-  does the other.
+  does the other — the diagram at the end of this decision says it in one picture.
+
+**Who may write it, in the scope vocabulary that exists** (third review). An alias write
+requires an **`admin`** key on Knowledge's `/api/v1` edge. The vocabulary is closed —
+`admin` · `read` · `product:<id>` · `delivery:callback` (`internal/platform/auth/auth.go`,
+EDR-DELIVERY-01 N-M0) — and the floor must be stated as `admin` explicitly, because the
+mount-time method guard is not enough: `RequireWriteScope` passes any write-capable key, and a
+**product-scoped key is write-capable** (`internal/platform/auth/middleware.go`). A
+product-scoped key writing an alias would change matching for every other product, which is
+precisely what that scope exists to prevent. So the route is mounted behind
+`RequireScope(ScopeAdmin)`, which admin satisfies and a product grant does not. With auth off
+for single-context dev (`THEMIS_AUTH_DATABASE_DSN` unset, EDR-SECURITY-01 F1) there is no
+principal; the audit row then records that, and is marked as unauthenticated rather than dressed
+up as an identity.
+
+Audit fields per alias statement, as the owner-set severity already records them
+(`000027_owner_severity`):
+
+| Field | What it holds |
+| --- | --- |
+| `actor_id` | the authenticated principal's key id, resolved server-side and never taken from the request body, carrying the provenance prefix `key:` (authenticated) or `dev:` (caller-declared, auth off) — the `actorProvenance` rule of EDR-SECURITY-01 D10 (`internal/governance/adapters/http/handler.go`; it exists because until 2026-09-21 the recorded actor was whatever string the caller sent, and 138 rejections landed recorded as decided by an example address) |
+| `set_at` | when the statement was made |
+| `reason` | why, in the writer's words; required, also for a rejection |
+| `ended_at` / `ended_by` / `end_cause` | how a statement stopped being in force; the row itself is never rewritten or deleted |
+
+One row per pair is in force (a partial unique index where `ended_at IS NULL`); the history
+stays. The read and write surface is spec-first in `api/knowledge.openapi.yaml`.
+
+**The two approval paths, side by side** (third review, optional suggestion taken — an operator
+who confirms one of these believing it does the other is the error worth a picture):
+
+```
+   alias approval (D6)                        issue correlation (D12, owner P-7)
+   "this source name means our component"     "these source records are one issue"
+            |                                              |
+   raises the pair to rung 3 (D4)              shows the records together
+   for every release, every product            under one Security Issue id
+            |                                              |
+   decides nothing about any CVE               decides nothing about any version
+   opens no Finding, opens no case             opens no Finding, opens no case
+            |                                              |
+   reversible: `rejected` ends the pair        reversible: a split restores both records
+
+   Confirming one NEVER performs the other. Two records, two approvals, two histories.
+```
 
 ### D7 — The PSIRT Case, and the five things kept apart (Q4, review P1)
 
 Revision 1 said "the case is the Finding". That is withdrawn: a Finding is one CVE on one
 release, and a case must hold one issue across products.
+
+> **Needs the owner's approval at I5 — this is a domain-model change** (third review). The Case,
+> the workstream, the release exposure and the triage state are new Governance records, and a new
+> domain model is on the repository's "must ask" list, with the why, the alternatives, the impact
+> and the files affected (CLAUDE.md). **No such approval is on record**: the owner's "ok" of
+> 2026-12-01 was given to this record as a design, which is not approval of the model. The tables
+> go under `internal/governance/adapters/store/migrations/` with up/down reversibility as a task
+> gate, and the read and write surface is spec-first in `api/governance.openapi.yaml` with
+> handlers generated by `make generate-api-governance`.
 
 **The PSIRT Case** is a new record in Governance:
 
@@ -339,11 +532,96 @@ The PSIRT view reads stored rows only. It triggers no source call.
 - The default list stays Critical and High. Every other row is one filter away.
 - The bulletin register of EDR-PSIRT-01 revision 3 is unchanged and joins the rows as today.
 
-### D9 — Notification
+The view reads `GET /psirt/alerts`, which **already exists** in `api/knowledge.openapi.yaml`
+(`operationId: getPSIRTAlerts`, EDR-PSIRT-01 P2). What changes is what it reads — stored rows
+instead of a live page walk — and the counters, filters and health fields it gains. Every one of
+those fields is added to the spec first and the handler regenerated with
+`make generate-api-knowledge`; the generated handlers are never hand-edited (third review).
 
-Knowledge publishes an event when a candidate or a match is first associated with a product.
-Communication routes it like the existing alerts. The message names the state (candidate or
-match) in its first line.
+### D9 — Notification: one event, named and bounded (third review)
+
+Knowledge publishes an event when a candidate or a match is **first** associated with a product.
+Communication routes it like the existing alerts, and the message names the state (candidate or
+match) in its first line. Revision 3 stopped there, which left the contract to an implementer.
+It is written out here, against the event-bus rules that already govern every other event
+(EDR-EVENTBUS-01 D5, D6, D7, D9).
+
+**The event.** `knowledge.psirt_associated.v1` — a Knowledge-owned integration contract, so the
+name follows the existing `knowledge.<fact>.v1` form, the schema is a checked-in file under
+`internal/knowledge/adapters/store/schemas/`, it is pinned in `schemaRefByEventType`
+(`internal/knowledge/adapters/store/store.go`), and the contract test guards the wire shape so a
+later refactor fails the build instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046).
+
+**The payload.** PascalCase keys, additive and `omitempty`, like every other Knowledge event:
+
+| Field | What it holds |
+| --- | --- |
+| `ReleaseID` | the release the association is about. **Required** |
+| `FaultlineID` | the card, when there is one (rung 1 always; rungs 2-3 after D5 gathered one). Empty on a candidate with no card yet |
+| `CVE` | the CVE id the index row is keyed by. **Required** — an issue with no CVE does not reach this event before I9 |
+| `AssociationState` | `match` or `candidate`. **Required**; a closed set, so a consumer switches on it |
+| `Rung` | `1` for a match, `2`-`4` for the candidate rungs of D4. **Required** |
+| `Evidence` | the short summary of what matched on what: the component identity and purl, and for a candidate the source name it matched. This is the first line of the message, and it is produced by Knowledge because only Knowledge knows it |
+| `VersionStatus` | `affected` · `not_affected` · `cannot_tell` for a match; `unknown` for a candidate. The engine's word (D5), never the notification's own |
+| `FirstAssociatedAt` | the stored `first_associated_at` of D5 — the association date, never `published` |
+| `OccurredAt` | when the fact was published, as every Knowledge event carries |
+
+**No product or project id in the payload.** Communication resolves those from the release over
+its own Registry read seam (`Client.ReleaseIdentity` in
+`internal/communication/adapters/registry/client.go`), which is how it already resolves the
+audience for a release evaluation. Putting them on the wire would duplicate Registry's answer
+into a frozen contract and let the two drift.
+
+**Subject and ordering.** `Envelope.Subject` is the `FaultlineID` when there is one — the same
+subject Knowledge stamps on `component_matched` and `faultline_enriched`, so the association
+orders correctly against them (EDR-EVENTBUS-01 D6: the ordering grain is the producer's
+aggregate). With no card, the subject is the candidate row's own id. Because that same
+EDR-EVENTBUS-01 D6 promises **no** ordering across *different* subjects, nothing may assume this
+event arrives before or after the `component_matched` of another card — and a consumer that would
+need it to must be written to be indifferent, as Knowledge's own reconciliation already is.
+
+**Idempotence, at both ends.**
+
+- *Publishing* is "first associated" and is enforced by a key, not by a check-then-write: the
+  candidate row is unique on `(index row, release, component)`, and the outbox note is written
+  **in the same transaction as the insert that created it** (EDR-EVENTBUS-01 D2). So exactly the
+  insert that won publishes, and a re-run that stores nothing publishes nothing. A later rung
+  change on an existing row is not a first association and publishes no second event.
+- *Consuming* dedups on the envelope id, in Communication's own `processed_events` inbox —
+  exactly-once **application** over an at-least-once transport (EDR-EVENTBUS-01 D5). A
+  redelivery is a no-op.
+- *Delivering* dedups on `(origin_event_id, type)`, the existing unique index
+  `uq_delivery_intents_origin_event_type` (`000007_delivery_intents_origin_per_type`). One event
+  may therefore raise at most one intent **per intent type** — one mail and one webhook, never
+  two mails — and a redelivery adds none. No new dedup mechanism is introduced anywhere.
+
+**How Communication receives it, and why that is not a new pattern.** Communication subscribes
+today to **one** stream, `governance` (`internal/communication/adapters/inbound/consumer.go`), so
+a Knowledge event does not reach it as things stand. It gains a **second subscription** —
+`{Consumer: "communication", Stream: "knowledge", Interest: ["knowledge.psirt_associated"]}` —
+and a second reader in `cmd/communication`. This is an instance of a shape already in the tree,
+not a new one: Governance holds two (`knowledge` and `communication`, both under the consumer
+name `governance`) and Intelligence holds two (`governance` and `knowledge`). The consumer name
+may stay `communication` because the read position is keyed `(consumer, source_context)` —
+`stream_cursor`'s primary key (`internal/platform/eventbus/migrations/000002_bus.up.sql`) — so
+the second stream gets its own cursor row and neither can rewind the other. The one inbox
+(`processed_events`, keyed by envelope id) serves both streams. The interest set stays narrow,
+and narrowing or widening an interest set can never affect ordering (EDR-EVENTBUS-01 D7).
+
+**It duplicates no existing notification.** The route is new because nothing today tells anyone
+that a release became *associated* with a world CVE:
+
+| Existing route | What it says | Overlap |
+| --- | --- | --- |
+| `governance.finding_opened.v1` | a Finding was opened | **None — it is not routed.** Governance publishes it, and Communication's interest set does not contain it (`consumer.go`). There is no mail and no webhook on a Finding opening |
+| `governance.release_evaluated.v1` | a release was re-evaluated after a new SBOM | Different fact, different moment: that one is about *our* document arriving, this one about the *world* publishing |
+| `governance.disposition_stale.v1`, `review_due_soon`, `sla_breached`, `fix_available` | a decision we already took needs looking at again | Later in the life of a Finding; all presuppose one |
+
+So there is nothing to suppress. **Which associations are worth telling anyone about is the
+owner's call, not this record's** — a rung-4 name candidate on a common package name could notify
+on hundreds of rows a day, and that is a policy about noise, not a technical limit. It is **open
+choice O7**; until the owner answers, the Overview (D8) shows every association and the event
+carries the rung so any routing rule can be expressed without changing the contract.
 
 ### D10 — What this design refuses
 
@@ -444,6 +722,10 @@ Discovery, candidate association and case creation are three separate transition
 
 The owner said "ok" to this record on 2026-12-01 without changing a row, so the proposals
 below stand until the owner says otherwise. Each is confirmed again at the step that uses it.
+**O1-O6 are unchanged and unanswered here.** **O7 and O8 are new in revision 4**, raised by the
+third review; that "ok" predates them, so they carry a recommendation and no answer. Both are
+questions this record must not decide for the owner: O7 is a policy about how much noise the
+estate accepts, and O8 is a change to a domain model.
 
 | # | Choice | Proposal |
 | --- | --- | --- |
@@ -453,24 +735,28 @@ below stand until the owner says otherwise. Each is confirmed again at the step 
 | O4 | An NVD API key | Needed in practice: without one NVD allows 5 calls in 30 seconds, and the first backfill is slow. An operations setting, not a model decision |
 | O5 | How long the change history of an index row and audit evidence are kept (review) | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned |
 | O6 | A historical backfill beyond the first 30 days (review) | A separate, operator-started run; decided at I1 |
+| O7 | **New in revision 4.** Which associations are told to anyone, and which audience (D9) | Notify on a **match** (rung 1) and on a **person-confirmed alias** candidate (rung 3); rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. The audience is the one the release already resolves to, as a release evaluation does; no new audience is introduced. The event carries the rung either way, so the answer is a routing rule and never a contract change |
+| O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
 | Step | Scope | Result |
 | --- | --- | --- |
 | I0 | This record | The design is agreed |
-| I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
+| I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index (**owner approval required** — new tables + API). Migrations under `internal/knowledge/adapters/store/migrations/`; the endpoint exists already and its new fields are spec-first in `api/knowledge.openapi.yaml`, handlers generated by `make generate-api-knowledge` | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
-| I3 | Knowledge: the alias list, stored candidates, the ladder | Matches say how strong they are; a false alarm can be rejected for good |
-| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM | Version verdicts; "newly associated" |
-| I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14) | An issue has one case across products, with owners |
+| I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
+| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated" |
+| I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
 | I6 | GUI: the Overview as in D8 | The view shows action, and says what it could not check |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
-| I8 | Communication: the association event and its route | The team is told |
+| I8 | Communication: the association event and its route (D9) — `knowledge.psirt_associated.v1` with its checked-in schema and contract test, the second subscription on the `knowledge` stream, a second reader in `cmd/communication`, and O7's routing rule once the owner has answered it | The team is told, and only about what the owner chose to be told about |
 | I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, customer report intake (D11, D12, D15) | Reports and non-CVE issues enter the same lifecycle |
 
 The domain model of section 4 is settled before the sequence, not by it. I1 and I2 come first
 because they are the base and fix the reported fault, and they are built so that D11 and D12
 fit later: source records are keyed by the source and its own id and keep their history from
-the first row (D2). I1, I3, I5 and I9 each add tables or change a domain model and an API, so each is
-asked again before it is built.
+the first row (D2). I1, I3, I4, I5 and I9 each add tables or change a domain model and an API,
+so **each is asked again, with its why, alternatives, impact and files, before it is built**
+(CLAUDE.md "must ask"). The order of the sequence is not what makes that approval unnecessary:
+the design being agreed at I0 is agreement about shape, never about a table.
