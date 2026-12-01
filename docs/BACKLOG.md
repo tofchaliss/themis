@@ -589,6 +589,29 @@ three angles, and two of them proposed fixes that would not have worked.
   (EDR-PSIRT-01 revision 3, design #248): B1 (Knowledge table, history, API) and B2 (Bulletins
   tab, Bulletin column, admin form) built 2026-11-24. Next: B3 VM check.
 
+- [ ] **The PSIRT alert reads only the newest part of its window** (id `PSIRT-WINDOW-1`, found
+  2026-11-30 on the test VM by the owner, S2: an alert that looks wider than it is). A CVE
+  published 11 days before, with a High source score, was not in the alert table. On the
+  30-day window the read answered `older_not_read: 14457`: the world published about 16,500
+  CVEs in that window and the read's budget is 10 pages of 200, so only the newest 2,000 are
+  read, about the last 3 to 4 days. The 7-day window is cut the same way, and the default
+  7-day window could not hold that CVE at all. The card states the skipped count, but the 7
+  and 30 day buttons still promise more than is read. Fix idea: ask NVD for pages of 2,000
+  (its limit), so the same 10 calls cover 20,000 CVEs; keep `older_not_read` for a busier
+  window. **Not taken (owner, 2026-12-01):** a bigger page only moves the limit, and the page
+  is 200 because wide windows at the full size were reset by the source. The fix is step I1 of
+  EDR-PSIRT-02 (a stored world index filled by a background worker). See EDR-PSIRT-01, P4
+  second round, cause 1.
+
+- [ ] **PSIRT intelligence and triage** (id `PSIRT-INTEL-1`, owner 2026-12-01, feature). The
+  alert does discovery, matching and showing in one page read, stores nothing and matches by
+  name only. Design in EDR-PSIRT-02 (PROPOSED 2026-12-01): a slim stored index of every
+  published CVE filled by a background worker with checkpoints, an enrichment queue, a
+  matching ladder where only the engine gives a version verdict, candidates that become
+  cards, a person-confirmed alias list, an owner and a triage state on the Finding, and the
+  Overview as a projection. Owner answers Q1-Q4 recorded there; open choices O1-O4. Steps I0
+  (this record) to I8, each on the owner's go.
+
 - [ ] **Bulletin history names the dashboard key, not the GUI user** (id
   `PSIRT-BULLETIN-ACTOR-1`, 2026-11-24). A bulletin changed in the GUI is recorded with the
   dashboard's node key as its actor, like every GUI write (EDR-GUI-01 D4). Fix with key
