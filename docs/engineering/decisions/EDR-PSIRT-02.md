@@ -1,9 +1,10 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-01, revision 2 the same day.** Design only, nothing is built. The
-owner answered the four framing questions (section 3). Revision 1 was reviewed on the owner's
-side with the result "revise before approval"; revision 2 takes in that review and the owner's
-five policy answers (section 3.1). Each step in section 6 waits for the owner's go.
+Status: **PROPOSED — 2026-12-01, revision 3 the same day.** Design only, nothing is built. The
+owner answered the four framing questions (section 3). Revisions 1 and 2 were each reviewed on
+the owner's side with the result "revise before approval"; revision 2 took in the first review
+and five policy answers (section 3.1), revision 3 takes in the second review and two more
+answers (section 3.2). Each step in section 6 waits for the owner's go.
 Date: 2026-12-01
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
@@ -89,9 +90,31 @@ The owner's five policy answers:
 | --- | --- | --- |
 | P-1 | What opens a PSIRT Case | **A person, plus a rule the owner sets.** Default rule: an engine-confirmed match that is Critical, High or known exploited |
 | P-2 | The engine cannot tell the version | **An open Finding, labelled "cannot tell"**, never shown as affected |
-| P-3 | Who joins source records into one issue | **A link the source itself states is joined automatically; any other join waits for a person.** Every join can be undone |
+| P-3 | Who joins source records into one issue | ~~A link the source itself states is joined automatically; any other join waits for a person.~~ **Replaced by P-7 (section 3.2).** Every join can be undone |
 | P-4 | When a case can be closed | **The case owner closes it, with a guard:** refused while a linked Finding is undecided or an affected one has no ticket linked. Open tickets do not block |
 | P-5 | A customer report with no CVE | **The issue and its case are created in one step** when a person files it. A later CVE or advisory is joined to it |
+
+### 3.2 The review of revision 2 and two more answers (2026-12-01)
+
+Revision 2 was reviewed on the owner's side. Disposition again: **revise before approval**;
+keep the architecture, no broad redesign. Each comment and how it is settled:
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| P1: D12 let a source-stated link join automatically, against the owner's human authority | A person approves every join into a Security Issue. The engine's alias handling for its CVE cards is a different thing and stays (P-7) | D12 |
+| P1: the index was at once "one row per CVE" and "keyed by the source record" | Three identities, three records: source record, world CVE index, Security Issue | D2, D11 |
+| P1: the opening rule did not say which score it reads | Owner-set severity if present, else the selected original score with its source named; the trigger is recorded; a later change never closes or downgrades (P-6) | D13 |
+| P2: a workstream was "per affected product", but a case can open on a candidate | The workstream is per **associated** product and confirms nothing | D7 |
+| P2: the closure guard says nothing about a case with no Finding or with all not affected | Every close carries a recorded reason and evidence | D14 |
+| P2: can a workstream finish while the case is open | Yes. Workstream states are progress, never a Position | D7 |
+| P2: report intake can make duplicate issues | Possible duplicates are shown first; a person decides; nothing merges by itself | D15 |
+
+The owner's two answers:
+
+| # | Question | Answer |
+| --- | --- | --- |
+| P-6 | Which severity the automatic case-opening rule uses | **The owner-set severity when there is one, otherwise the original source score, with its source named.** Known exploited is a trigger of its own |
+| P-7 | Who joins source records into one issue (asked again, replaces P-3) | **A person for PSIRT, automatic for cards.** The engine keeps joining stated aliases for its CVE cards as today; joining records into a PSIRT Security Issue always needs a person |
 
 ## 4. Decisions
 
@@ -111,48 +134,63 @@ match, case and decision are different states, and every screen and event names 
 is. Each is its own transition: a discovered CVE is not a candidate, a candidate is not a
 match, and neither is a case, whatever its score.
 
-### D2 — The world index: one slim stored row per published CVE
+### D2 — Source records, and the world index built from them
 
-A new Knowledge table, the **world index**. One row per CVE the sources published, whatever its
-severity, scored or not (finding F).
+Three identities are kept apart (second review, P1). None stands in for another:
 
-It holds only what is needed to list, sort, match and prove coverage:
+| Identity | What it is | Key |
+| --- | --- | --- |
+| **Source record** | What one source published about one of its own identifiers, with every earlier version | the source and the source's own id (`nvd` + a CVE id, `cve.org` + the same CVE id, a vendor + its advisory id) |
+| **World CVE index** | A listing view for discovery: one line per published CVE, put together from the source records that name that CVE | the CVE id |
+| **Security Issue** | The canonical issue that source records are joined to, by a person (D11, D12) | its own id |
 
-- the CVE id; `published`, `modified` (as the source states them);
+So the NVD record and the CVE.org record of one CVE are **two source records** with two
+histories. The world index shows them as one line, each score beside its source. The index is
+a view for listing; it is not the store of the source records and it is not the issue
+registry. The first build may hold the source records in a compact form, but the three keys
+above are fixed from the first row, so nothing is re-keyed when advisories and reports come.
+
+The stored source records are **slim**, whatever the severity, scored or not (finding F). They
+hold only what is needed to list, sort, match and prove coverage:
+
+- the source, the source's own id, and the CVE id it names when it names one;
+- `published`, `modified` (as the source states them);
 - `first_seen_at` and `last_seen_at` (when Themis read it; never the same thing as published);
-- the source status (a rejected or withdrawn CVE keeps its row and says so);
+- the source status (a rejected or withdrawn record keeps its row and says so);
 - a short summary;
-- **each source's score beside its source** (`nvd`, `cve.org`), never one merged score;
-- the CWE ids; the affected vendor, product and package names, each with the source that gave it;
+- **that source's own score**; the index shows the scores side by side and never merges them;
+- the CWE ids; the affected vendor, product and package names that source gave;
 - the enrichment state (D3).
 
-It is **not a card**: no Proposals, no reconciliation, no version ranges, no references, no
-lifecycle. Nothing in Governance reads it. It answers "what was published and did we read all
-of it", not "what does it mean for us".
+A source record is **not a card**: no Proposals, no reconciliation, no version ranges, no
+references, no lifecycle. Nothing in Governance reads it. It answers "what was published and
+did we read all of it", not "what does it mean for us".
 
 **This amends EDR-KNOWLEDGE-01 D5 in one point, by the owner's answer Q3.** D5 says cards are
-bounded by relevance and the feed is never mirrored. That stays true for **cards**. The index
-is a list of what exists, about 16,500 small rows a month at today's rate. A note goes into
-EDR-KNOWLEDGE-01 D5 when step I1 is built.
+bounded by relevance and the feed is never mirrored. That stays true for **cards**. The slim
+source records are a list of what exists: about 16,500 CVEs a month at today's rate, with one
+or two small records each. A note goes into EDR-KNOWLEDGE-01 D5 when step I1 is built.
 
-**The contract of the index (review, P2):**
+**The contract (first review, P2):**
 
-- A source's update **adds a history row**; it does not overwrite what that source said before.
-  The current row is the newest statement per source, the history is every earlier one.
-- A rejected or withdrawn CVE keeps its row and its history.
-- The index is keyed by the source record's own identifier. Which records are one issue is a
-  separate, recorded statement (D12).
+- A source's update **adds a history row** to that source record; it does not overwrite what
+  the source said before. The current row is the newest statement, the history is every
+  earlier one.
+- A rejected or withdrawn record keeps its row and its history.
+- Which source records are one Security Issue is a separate, recorded statement (D12). Two
+  records that name the same CVE are listed on one index line; that is a listing, not a join.
 
 Retention: open choices O1 and O5.
 
 ### D3 — Ingestion is a background job with a checkpoint, never a page view
 
-1. **A worker fills the index.** It walks NVD by **one-day slices**, the shape that is already
+1. **A worker stores the source records** the index is built from. It walks NVD by **one-day slices**, the shape that is already
    proven for the NVD watch (a one-day span at the full page size does not reset). Per slice it
    pages until the source says the slice is done. There is no page budget that drops rows.
 2. **A checkpoint per source.** It moves forward only after a slice is stored. A failed slice
    is retried with backoff and is never skipped.
-3. **Writes are idempotent** (upsert by CVE id), so a retry makes nothing twice.
+3. **Writes are idempotent** by the source record's key (source + the source's own id) and
+   its version, so a retry makes nothing twice and never touches another source's record.
 4. **Two walks:** by publish date (new CVEs) and by modified date (a score or names that
    arrived later, a rejection). Whether the existing NVD watch pass can feed the index from the
    pages it already fetches is checked in I1; if it can, there is one NVD walk, not two.
@@ -247,7 +285,7 @@ release, and a case must hold one issue across products.
 
 ```
 PSIRT Case            one per issue: owner, lifecycle, history
-  Product workstream  one per affected product: its own owner and progress
+  Product workstream  one per associated product: its own owner and progress
     Release exposure  one per release of that product: the component and the evidence
       Finding         the existing Governance record for that CVE on that release
         Position      the authorised decision
@@ -258,7 +296,7 @@ Five things, each with its own state, none a copy of another:
 | Thing | It says | States |
 | --- | --- | --- |
 | Case lifecycle | Where the investigation of the issue stands | `intake`, `investigation`, `assessment`, `remediation_coordination`, `closed`; a closed case can be reopened |
-| Product workstream | Who handles it for one product, and how far | owner; `open`, `assessed`, `remediation_linked`, `done` |
+| Product workstream | Who handles it for one associated product, and how far | owner; `open`, `assessed`, `remediation_linked`, `done` |
 | Release exposure | Which component of which release, on what evidence | match or candidate rung; version status |
 | Position | The decision on one Finding | as today (`affected`, `not_affected`, `accepted_risk`, ...) |
 | Triage state | Whether a person has picked the item up | `awaiting_triage`, `under_investigation`, `triaged` |
@@ -268,6 +306,14 @@ Rules:
 - The Finding and the Position are **unchanged**. A case links to Findings; it never holds a
   decision of its own about applicability.
 - A Finding does not need a case. Most Findings are handled as today, without one (D13).
+- **A workstream is for an associated product, and it confirms nothing.** A product enters a
+  case through an engine match, a candidate, or a person's report. How it entered, the
+  evidence and the version status are on the release exposure. Only a Position says a release
+  is affected.
+- **A workstream can finish alone.** One product's workstream may reach `done` while the case
+  stays open for another product. The case closes only under D14.
+- **Workstream states are progress, never a decision.** `assessed`, `remediation_linked` and
+  `done` say how far the work is; they never stand in for a Finding's Position.
 - New evidence re-opens the question the way it does today (the disposition watcher), and a
   new release that carries the issue adds a release exposure to the open or reopened case.
 - Remediation work, validation and delivery stay in the ticket system and are linked from the
@@ -315,32 +361,50 @@ match) in its first line.
   stated it.
 - An issue can exist with no CVE. A CVE that arrives later is joined to it (D12); nothing is
   re-keyed and no history is lost.
+- A Security Issue is the third identity of D2: it is neither a source record nor an index
+  line. Source records are joined to it under D12.
 - The build order of Q1 stays: CVEs and vendor advisories first. What changes is the model: it
   must take a report or a non-CVE issue without a redesign.
 - **Not settled here:** how the Faultline card, which today is made from a canonical CVE,
   carries an issue that has none. That is designed and asked at step I9, before any table.
 
-### D12 — Issue correlation is a recorded, reversible act (review P1, owner P-3)
+### D12 — Joining source records into an issue is a person's act (owner P-7)
+
+Revision 2 let a link the source itself states join automatically. That is withdrawn.
 
 - Every source record keeps its own identifier and provenance, whatever it is joined to.
-- **A link the source itself states** (an advisory that names its CVE, a record that lists its
-  aliases) is joined automatically, and the join records which source stated it.
-- **Any other join** is only a suggestion. A person approves it. A model may suggest; it never
-  approves.
+- **Every join of a source record into a Security Issue is approved by a person.** There is no
+  automatic join, also not when an advisory names its CVE.
+- **A source-stated link is evidence.** It is recorded as that source's assertion and raises a
+  *proposed* join, shown first in the queue with the statement it rests on. A deterministic
+  identifier or a model may propose and sort; neither approves.
 - **Merge and split are both possible and both audited:** who, when, why, and what was joined
   or separated. A split restores the records as they were; identifiers and history survive
   both directions.
 - A join changes which records are shown together. It never changes what any source said, and
   it never changes a Position.
+- **The engine's alias handling for CVE cards is a different thing and is unchanged.** When a
+  source record lists its aliases, the engine files that record under the CVE's card as it
+  does today. That decides where the engine keeps facts about one CVE. It creates no Security
+  Issue, joins nothing into one, and opens no case.
 
-### D13 — What opens a case (owner P-1)
+### D13 — What opens a case (owner P-1, P-6)
 
 Discovery, candidate association and case creation are three separate transitions.
 
 - **A person opens a case** from the investigation queue, on a match or on a candidate.
-- **A rule the owner sets may open one by itself.** Default: an engine-confirmed match whose
-  source score is Critical or High, or that is known exploited. The rule is configuration, is
-  recorded on the case as its opener, and can be switched off.
+- **A rule the owner sets may open one by itself**, only for an **engine-confirmed** match.
+  The rule is configuration, can be switched off, and has two independent triggers:
+  1. **Severity is Critical or High.** The value read is the **owner-set severity** of the
+     Finding when a person has set one (EDR-SCORING-01 section 7.1); otherwise the **original
+     score** as Themis already selects it among the sources, with that source named
+     (EDR-SCORING-01). Scores of different sources are never merged and the highest is never
+     taken silently.
+  2. **Known exploited.** This triggers by itself, whatever the score.
+- **The case records what opened it:** the rule, the trigger, the value and the source record
+  or owner-set severity it was read from, and the time.
+- **A later change never closes or downgrades a case.** If the source revises its score or a
+  person changes the severity, the case stays as it is; the change is shown on it.
 - **Nothing else opens a case.** A discovered CVE never does, whatever its score. A candidate
   never does by itself.
 - One issue has one case. A further product or release joins the existing case as a
@@ -352,10 +416,22 @@ Discovery, candidate association and case creation are three separate transition
 - Themis **refuses** while a linked Finding has no decision, or a Finding decided `affected`
   has no ticket linked.
 - Open tickets do not block: remediation lives in the ticket system (Q4).
+- **Every close carries a reason and its evidence**, written by the case owner. The guard above
+  is the minimum; it does not replace the reason. This also covers a case that has no Finding
+  (opened on a candidate) or whose Findings are all not affected. Reasons:
+  - `no_exposure_confirmed`: the investigation found no product exposed;
+  - `all_not_affected`: every release exposure was assessed as not affected;
+  - `remediation_in_tickets`: the remaining work is in the linked tickets;
+  - `duplicate`: the same issue as another case, with a link to the case that stays.
 - A closed case keeps everything. New evidence or a new exposure reopens it.
 
 ### D15 — A customer report with no CVE (owner P-5)
 
+- **Before anything is created, Themis shows possible duplicates:** existing issues and cases
+  that may be the same report. A person decides whether this is a new issue or belongs to an
+  existing one, under D12. Nothing is merged by itself.
+- The report always keeps its own identity and provenance as a source record, also when it is
+  joined to an existing issue.
 - A person files it. Themis creates the **issue** (own id, the report as its first source
   record) and **opens its case in the same step**: there are no version ranges for the engine,
   so a person must investigate from the first minute.
@@ -383,7 +459,7 @@ below stand until the owner says otherwise. Each is confirmed again at the step 
 | Step | Scope | Result |
 | --- | --- | --- |
 | I0 | This record | The design is agreed |
-| I1 | Knowledge: the world index, the worker with checkpoints, health; `GET /psirt/alerts` reads the index | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
+| I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
 | I3 | Knowledge: the alias list, stored candidates, the ladder | Matches say how strong they are; a false alarm can be rejected for good |
 | I4 | Knowledge: candidate to card to engine; re-check on a new SBOM | Version verdicts; "newly associated" |
@@ -395,6 +471,6 @@ below stand until the owner says otherwise. Each is confirmed again at the step 
 
 The domain model of section 4 is settled before the sequence, not by it. I1 and I2 come first
 because they are the base and fix the reported fault, and they are built so that D11 and D12
-fit later: the index is keyed by the source record's own id and keeps source history from the
-first row. I1, I3, I5 and I9 each add tables or change a domain model and an API, so each is
+fit later: source records are keyed by the source and its own id and keep their history from
+the first row (D2). I1, I3, I5 and I9 each add tables or change a domain model and an API, so each is
 asked again before it is built.
