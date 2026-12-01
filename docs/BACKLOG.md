@@ -612,7 +612,11 @@ three angles, and two of them proposed fixes that would not have worked.
   Overview as a projection. Owner answers Q1-Q4 recorded there. **Revision 2 (2026-12-01)**
   after the owner's review: a PSIRT Case of its own (one per issue, a workstream per product,
   linked to Findings), issue identity without a CVE, recorded and reversible correlation of
-  source records, and the owner's policy answers P-1 to P-5. Open choices O1-O6. Steps I0
+  source records, and the owner's policy answers P-1 to P-5. **Revision 3 (2026-12-01)**
+  after a second review: every join into a Security Issue needs a person (the engine's alias
+  handling for cards is unchanged), three identities (source record, world CVE index,
+  Security Issue), the severity the opening rule reads, workstreams per associated product,
+  a reason on every close, a duplicate check at report intake (P-6, P-7). Open choices O1-O6. Steps I0
   (this record) to I9, each on the owner's go.
 
 - [ ] **Bulletin history names the dashboard key, not the GUI user** (id
