@@ -1,14 +1,25 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-01, revision 5 the same day.** Design only, nothing is built. The
-owner answered the four framing questions (section 3). Revisions 1 to 4 were each reviewed and
-each sent back to revise before approval — the first two on the owner's side, the third and
-fourth by the independent design review. Revision 2 took in the first review and five policy
-answers (section 3.1), revision 3 took in the second review and two more answers (section 3.2),
+Status: **PROPOSED — 2026-12-01, revision 6 the same day.** Design only, nothing is built. The
+owner answered the four framing questions (section 3). Revisions 1 to 5 were each reviewed and
+each sent back to revise before approval — the first two on the owner's side, the rest by the
+independent design review. Revision 2 took in the first review and five policy answers
+(section 3.1), revision 3 took in the second review and two more answers (section 3.2),
 revision 4 took in the third review and raised two new owner choices, O7 and O8 (section 3.3),
-and **revision 5 takes in the fourth review (section 3.4): the event payload casing was wrong
-and is corrected; five findings about the current system are not taken, with the evidence.**
-No new owner choices. Each step in section 6 waits for the owner's go.
+revision 5 took in the fourth review and corrected the event payload casing (section 3.4), and
+**revision 6 takes in the fifth review (section 3.5), which repeated the fourth's claim that
+this record cites Knowledge paths that do not exist. They exist, in committed `HEAD` and
+identically on `main`; section 3.5 carries the commands that show it and the trap that most
+likely caused the misreading.** No new owner choices. Each step in section 6 waits for the
+owner's go.
+
+**On the revision number** (fifth review, a fair editorial point). The task of each round asks
+for "revision 4". This is **revision 6** because there have been three review rounds since
+revision 3, not one: revision 4 took in the third review, 5 the fourth, 6 the fifth. The number
+counts revisions of this document, which is what sections 3.1 to 3.5 are a record of; renumbering
+each round back to 4 would overwrite two rounds of settled findings and leave the §3.x sections
+unable to say which review they answered. The alternative — one section per review, numbered by
+review — is what sections 3.1 to 3.5 already are.
 Date: 2026-12-01
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
@@ -26,7 +37,9 @@ read keeps only the newest 2,000 (10 pages of 200). The same read skipped 660 CV
 Backlog `PSIRT-WINDOW-1`.
 
 **Why a bigger page is not the fix.** The page is 200 on purpose: a wide window at NVD's full
-page size came back as a stream reset (measured 2026-10-21, see `nvdPublishedPageSize`). And
+page size came back as a stream reset (measured 2026-10-21; `nvdPublishedPageSize` in
+`internal/knowledge/adapters/feed/nvd_client.go`, the greenfield feed client — **not** the frozen
+`internal/adapter/nvd/`, which the fifth review mistook it for; section 3.5). And
 the owner's review of 2026-12-01 names the real fault: the alert does **discovery, product
 matching, assessment and showing in one page read**. A larger limit moves the failure further
 out. It does not remove it.
@@ -184,29 +197,86 @@ current system is the most important kind, and so is showing that it is not.
 | The single `processed_events` inbox across two streams relies on envelope ids being globally unique; the design should say so rather than leave a reader to assume it | Stated, with the two facts it rests on: the table is keyed on `envelope_id` alone, and the ids are uuids | D9 |
 
 **Not taken — five findings about the current system, each contradicted by the tree.** All five
-say a cited artifact is absent from the greenfield tree or belongs to the frozen monolith. Each
-exists in the greenfield tree and is tracked by git; none of the cited paths is under the frozen
-`internal/{domain,usecase,adapter,infrastructure}` layout at all:
+said a cited artifact is absent from the greenfield tree or belongs to the frozen monolith. Each
+exists. The fifth review repeated the same claim, so the evidence for all of them is consolidated
+once in **section 3.5** rather than kept in two tables that would drift apart.
 
-| Review comment | Why it is not taken | Verification |
-| --- | --- | --- |
-| "There is no greenfield Knowledge migration named `000007_match_verdict`; the reference is from the legacy monolith" | It is a greenfield Knowledge migration. It adds `verdict_state`, `verdict_grade`, `verdict_reason` and `verdict_card_version` to `faultline_matches` and cites EDR-VERDICT-01 D2/D6 in its own header | `internal/knowledge/adapters/store/migrations/000007_match_verdict.{up,down}.sql` — tracked. The context also has `000009_match_verdict_generation` and `000012_match_verdict_behind` |
-| "No Knowledge store file exists today in the greenfield tree; the `schemaRefByEventType` pattern exists in Communication's store" | The map is in the Knowledge store, and it is what stamps the outbox `schema_ref` | `internal/knowledge/adapters/store/store.go` — tracked; `schemaRefByEventType` pins nine Knowledge event types against the nine checked-in schemas, and `schemaRefFor` is called at both outbox writes |
-| "`GET /psirt/alerts` with `operationId: getPSIRTAlerts` needs verifying or marking as to-be-added" | Both are in the spec today | `api/knowledge.openapi.yaml` — `/psirt/alerts` at line 115, `operationId: getPSIRTAlerts` at line 117 |
-| "`internal/knowledge/app/psirt.go` and its sort behaviour appear to belong to the legacy monolith" | It is the greenfield Knowledge app ring. The monolith has no `internal/{usecase,adapter}` PSIRT file to confuse it with | `internal/knowledge/app/psirt.go` — tracked, 454 lines, `fillFromCVEOrg` with the score-descending sort D3.7 quotes |
-| "Legacy bleed-through where the greenfield is authoritative" (the general form of the four above) | This record cites **no** frozen-tree path, in any section. Every code path it names is under `internal/<context>/{domain,app,adapters}` or `api/`, and `nvdPublishedPageSize` in section 1 — the only identifier that might read as old, because the measurement it records is from 2026-10-21 — is greenfield too | `internal/knowledge/adapters/feed/nvd_client.go` — tracked |
-
-**Where the confusion most likely came from, and the one change made because of it.** Two
-different contexts each own a migration numbered `000012`: Knowledge's is
-`000012_match_verdict_behind`, Governance's is `000012_component_verdict`. Revision 4 cited
-Knowledge's `000007` and Governance's `000012` in adjacent rows of one table, which reads as a
-single sequence if the context prefix is skipped. Migration numbers are **per context** and are
-only ever unique within one — so every migration citation in this record now carries its full
-path, not its number. That is the whole change: no decision moved.
+**The one change made because of it.** Two different contexts each own a migration numbered
+`000012`: Knowledge's is `000012_match_verdict_behind`, Governance's is `000012_component_verdict`.
+Revision 4 cited Knowledge's `000007` and Governance's `000012` in adjacent rows of one table,
+which reads as a single sequence if the context prefix is skipped. Migration numbers are **per
+context** and are only ever unique within one — so every migration citation in this record now
+carries its full path, not its number. No decision moved.
 
 **No new owner choices in this revision.** The casing correction is a convention already fixed
 by EDR-DELIVERY-01 M2-2, not a choice; the dedup clarification states a property of the existing
 schema. O7 and O8 stand as raised in revision 4, unanswered. O1-O6 are untouched.
+
+### 3.5 The review of revision 5, and the Knowledge-paths question settled (2026-12-01)
+
+Revision 5 went to the independent design review. Disposition: **REJECT**, on five findings that
+are one finding: that this record cites greenfield Knowledge artifacts — migrations, the store's
+schema map, app code, the feed client, the domain verdict — which "are not present in this
+repository", the strongest form being "there is no `internal/knowledge/app/` directory or
+`psirt.go` in the repository" and "no Knowledge store migrations directory is present".
+
+**They are present, in committed `HEAD`, and identical on `main`.** `internal/knowledge` holds
+**242 tracked files** on both. This is the second round the finding has been raised and the
+second time the tree contradicts it, so it is settled here with commands a reader runs instead of
+a claim a reader trusts. At `HEAD` = `572c8bc0`, branch
+`agent/next-review-round-of-edr-psirt-02-revisi-37d7d9`:
+
+```sh
+# Every path this record cites, as COMMITTED — not working-tree, not another branch.
+git ls-tree -r --name-only HEAD -- internal/knowledge/app/psirt.go \
+  internal/knowledge/adapters/store/store.go \
+  internal/knowledge/adapters/store/migrations/000007_match_verdict.up.sql \
+  internal/knowledge/adapters/feed/nvd_client.go \
+  internal/knowledge/domain/verdict.go \
+  internal/knowledge/adapters/store/schemas
+# And the whole context on main, to rule out "it lives only on a branch":
+git ls-tree -r --name-only main -- internal/knowledge | wc -l    # 242, same as HEAD
+```
+
+| Doubted in the fourth or fifth review | Exists at | Evidence beyond existence |
+| --- | --- | --- |
+| A Knowledge store **migrations directory** | `internal/knowledge/adapters/store/migrations/` | 14 migrations, `000001`-`000014`. `000007_match_verdict.up.sql` adds `verdict_state`, `verdict_grade`, `verdict_reason`, `verdict_card_version` to `faultline_matches`, citing EDR-VERDICT-01 D2/D6 in its own header; the context also owns `000009_match_verdict_generation` and `000012_match_verdict_behind` |
+| A Knowledge **store package** with `schemaRefByEventType` | `internal/knowledge/adapters/store/store.go` | The map pins nine event types; `schemaRefFor` reads it to stamp `schema_ref` at both outbox writes (the writes also stamp `uuid.NewString()` as the envelope id, which is what D9's dedup paragraph rests on) |
+| A Knowledge **event-schema directory** | `internal/knowledge/adapters/store/schemas/` | Nine checked-in `knowledge.*.v1.schema.json` files, one per mapped type — `component_matched`, `component_retired`, `component_verdict_changed`, `faultline_{created,enriched,matured,superseded}`, `fix_published`, `release_correlation_completed` |
+| A Knowledge **app ring** with `psirt.go` | `internal/knowledge/app/psirt.go` | 454 lines; `fillFromCVEOrg` holds the score-descending sort D3.7 quotes, and `PSIRTMaxCVEOrgLookups` / `PSIRTLookupBudget` are the 200-cap and 20-second budget section 1 reports |
+| A Knowledge **domain** `verdict.go` | `internal/knowledge/domain/verdict.go` | `VerdictState` with `VerdictOpen` / `VerdictClearedVendorFix`, and `IsOpen()` returning true for everything but `cleared_vendor_fix` — the fail-safe D5 maps "cannot tell" onto |
+| A greenfield **NVD client** | `internal/knowledge/adapters/feed/nvd_client.go` | `const nvdPublishedPageSize = 200` at line 561 — the identifier section 1 cites, defined **only** here |
+
+**The trap, named so the next reader does not fall into it.** The fifth review's NVD finding says
+"the only visible NVD client is under the frozen monolith path `internal/adapter/nvd/`". Both
+clients exist, and that is exactly the hazard CLAUDE.md opens with — *two code trees at once,
+know which one you are in*:
+
+| Tree | NVD client | Standing |
+| --- | --- | --- |
+| Frozen PoC (v0.3.x) | `internal/adapter/nvd/client.go` + `ratelimit.go` | Reference only. Never modified (its one sanctioned exception is the CVSS-4.0 fix) |
+| Greenfield (go-forward) | `internal/knowledge/adapters/feed/nvd_client.go` + `nvd.go` | What this record designs against |
+
+Finding the frozen one and concluding the greenfield one is absent turns on one letter in the
+ring name — `internal/adapter/…` is the frozen tree, `internal/knowledge/adapters/…` the
+greenfield one — and it reverses the authority CLAUDE.md sets, because the frozen tree is the one
+that may **not** be built on. A near-collision of the same kind explains the rest: Governance and Communication do own `adapters/store/schemas/`
+directories, as the fifth review says, and so does Knowledge; a search that stopped at the first
+two would report the third missing.
+
+**Nothing in the document changes for these five findings**, because nothing in it was wrong.
+Two things are added as insurance: this section's commands, and the citation convention below.
+
+**Citation convention, from here on.** Every path this record names is a **full path from the
+repository root**, and every migration is cited by full path rather than by number (the change
+revision 5 already made). A path under `internal/<context>/{domain,app,adapters}` is greenfield
+and current; the frozen tree is never cited for a go-forward statement, and if it ever is, it is
+labelled frozen in the same sentence. A reader checking a citation should use
+`git ls-tree -r --name-only HEAD -- <path>` rather than a directory listing or an editor's file
+tree, both of which can be stale or scoped.
+
+**No new owner choices in this revision**, and no decision is touched. O7 and O8 stand as raised
+in revision 4, unanswered; O1-O6 are untouched.
 
 ## 4. Decisions
 
@@ -341,8 +411,9 @@ Retention: open choices O1 and O5.
    **"Highest first" needs a rule for a row that has no score, and this is it** (third review).
    Today's read sorts the lookup list by score descending only — `fillFromCVEOrg` in
    `internal/knowledge/app/psirt.go`, which is the **greenfield** Knowledge app ring and the
-   code this design replaces, not a frozen-monolith reference (fourth review; the monolith holds
-   no PSIRT file for it to be confused with). That sort is deterministic solely because the list
+   code this design replaces, not a frozen-monolith reference (fourth and fifth reviews both
+   doubted the path; verified in section 3.5, and the monolith holds no PSIRT file for it to be
+   confused with). That sort is deterministic solely because the list
    it sorts was already ordered, and it puts the **unscored last** — so the 200-cap falls on
    exactly the rows the lookup exists to fill, which is finding F again. A stored queue has no
    pre-sorted input, so the order is stated in full. The key, top to bottom:
@@ -440,7 +511,9 @@ Today a name match is shown and nothing follows. New:
    | The Finding | `findings` (Governance) | open and undecided, with priority and deadline as any open Finding. No Position, so nothing counts it as affected |
 
    Both sides are **greenfield** tables in their contexts' own stores, built for EDR-VERDICT-01
-   (KN-VERDICT-1); neither is a frozen-monolith reference. Knowledge is the authority on the
+   (KN-VERDICT-1); neither is a frozen-monolith reference, and both — with
+   `internal/knowledge/domain/verdict.go` — are verified in section 3.5, which two review rounds
+   have now asked for. Knowledge is the authority on the
    occurrence verdict — "these files already carry the vendor's fix" is a fact about software,
    computed where the card's fixes and the comparators live — and Governance mirrors it so queue
    membership and priority derive without a cross-context read. That is the division
@@ -612,10 +685,11 @@ name follows the existing `knowledge.<fact>.v1` form, the schema is a checked-in
 in the Knowledge store's own schema registry: the `schemaRefByEventType` map in
 `internal/knowledge/adapters/store/store.go`, which `schemaRefFor` reads to stamp every outbox
 row's `schema_ref`. The contract test guards the wire shape, so a later refactor fails the build
-instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046). Both the file and the map exist today —
-the fourth review doubted this; the map pins nine event types as of this revision, one per
-checked-in schema, and an unmapped type falls back to the raw type with the contract test
-forbidding that gap.
+instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046). The store file, the map and the schemas
+directory all exist today — the fourth and fifth reviews each doubted it, and section 3.5 carries
+the evidence. The map pins nine event types as of this revision, one per checked-in schema, and
+an unmapped type falls back to the raw type with the contract test forbidding that gap. This
+event makes ten.
 
 **The payload: snake_case keys**, additive and `omitempty`, ids carried verbatim as TEXT and
 never parsed. Revision 4 said PascalCase "like every other Knowledge event" and was wrong on
