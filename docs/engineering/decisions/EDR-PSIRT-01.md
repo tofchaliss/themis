@@ -4,6 +4,8 @@ Status: **PROPOSED — 2026-11-23, revision 2; revision 3 (bulletin register) pr
 The same day the owner approved the Knowledge change, a new read API and this design PR ("let us
 see how it performs, if not we will revert"). Revision 2 follows the owner's reframing at 15:43Z
 (below). Q1 answered 2026-11-24: (a) name match. P1, P2 and P3 built and the P4 VM check run 2026-11-24 (see Realization notes).
+Superseded in part 2026-12-01: EDR-PSIRT-02 (PROPOSED) replaces the live read-time model of P1-P3 with a
+stored index, candidates and triage. The bulletin register (revision 3) is unchanged.
 Date: 2026-11-23
 Author: the design discussion of 2026-11-23 (thread "Add PSIRT product severity view").
 
