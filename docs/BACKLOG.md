@@ -609,8 +609,11 @@ three angles, and two of them proposed fixes that would not have worked.
   published CVE filled by a background worker with checkpoints, an enrichment queue, a
   matching ladder where only the engine gives a version verdict, candidates that become
   cards, a person-confirmed alias list, an owner and a triage state on the Finding, and the
-  Overview as a projection. Owner answers Q1-Q4 recorded there; open choices O1-O4. Steps I0
-  (this record) to I8, each on the owner's go.
+  Overview as a projection. Owner answers Q1-Q4 recorded there. **Revision 2 (2026-12-01)**
+  after the owner's review: a PSIRT Case of its own (one per issue, a workstream per product,
+  linked to Findings), issue identity without a CVE, recorded and reversible correlation of
+  source records, and the owner's policy answers P-1 to P-5. Open choices O1-O6. Steps I0
+  (this record) to I9, each on the owner's go.
 
 - [ ] **Bulletin history names the dashboard key, not the GUI user** (id
   `PSIRT-BULLETIN-ACTOR-1`, 2026-11-24). A bulletin changed in the GUI is recorded with the
