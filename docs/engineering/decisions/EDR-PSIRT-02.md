@@ -12,7 +12,8 @@ replace it: the owner's review of revision 16 kept revision 16 as the baseline a
 changes. The fence introduced in revision 16 had the **read-then-act race it was meant to close** —
 a process could advance it from a comparison made before taking the lock, letting a newer
 generation be overwritten by an older one — so the advance is now a **compare-and-advance under the
-lock** that can only raise the value, with the seed race settled by the row key. And the I0 wording,
+row lock** — `SELECT … FOR UPDATE`, re-read, advance only if strictly greater — with the seed race
+settled by the row key and the same comparison applied to its loser. And the I0 wording,
 stale since O11 was answered, now records the acceptance instead of asking the question. Both land
 inside **F4**'s existing gate; neither changes the baseline's shape.
 
@@ -193,7 +194,7 @@ three narratives).
 | 13 | owner | **Architecture retained; F1-F3 resolved, F4 partly.** One P1: locking the occurrence row serialized the writes but did not establish that the verdict being committed was computed from inputs still current, so an older assessment could overwrite a newer inventory's. Corrected with a post-lock currency revalidation against monotonic input stamps, plus a concurrency regression. No new owner choice | D9, §6 |
 | 14 | owner | **Architecture retained.** One P1: the currency check was a post-lock *read*, so an authoritative input could advance between the check and the commit — the occurrence lock serializes assessment writers but says nothing to input writers. Corrected with a shared/exclusive locking protocol that holds the input stamps through the commit, a fixed lock order, a bounded-wait fallback that discards rather than commits, and a two-race regression. No new owner choice | D9, §6 |
 | 15 | owner | **Architecture retained; the row-backed currency protocol accepted.** One P1: the rolling-deploy window was documented rather than enforced, so a superseded binary could still commit an assessment and send an irreversible notification. Plus two P2s: the input writer needed an explicit one-transaction contract for content plus stamp, and the regression needed to verify real locking rather than mock it. Corrected by moving the logic generation into an `active_verdict_generation` **fence row** — lockable, so uniform with the other two stamps — with startup and commit-time checks. No new owner choice | D9, §6 |
-| 16 | owner | **Baseline accepted conditionally (O11 answered); architecture retained.** One P1: the fence's own advance compared against a pre-lock read, so two concurrent deployments could **regress** it — generation 12 advances, generation 11 then writes 11 — recreating the obsolete worker the fence exists to stop. Corrected to a compare-and-advance under the lock that can only raise the value, with the seed race settled on the row key. Plus a P2: I0 still asked O11 after it was answered. No new owner choice | D9, §6 |
+| 16 | owner | **Baseline accepted conditionally (O11 answered); architecture retained.** One P1: the fence's own advance compared against a pre-lock read, so two concurrent deployments could **regress** it — generation 12 advances, generation 11 then writes 11 — recreating the obsolete worker the fence exists to stop. Corrected to a compare-and-advance under the row lock — `SELECT … FOR UPDATE`, re-read, advance only if strictly greater — with the seed race settled on the row key and its loser re-reading under the lock. Plus a P2: I0 still asked O11 after it was answered. No new owner choice | D9, §6 |
 
 A round is numbered by the revision it reviewed, and each produced the next revision. **There is
 no round 8:** revision 8 was not reviewed — revision 9 followed it as a dependency disclosure
@@ -1365,39 +1366,63 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   worker the fence exists to stop. **The startup read decides nothing**; it is at most a hint for
   logging. The decision is taken from the row's state at the moment of deciding:
 
-  **Compare-and-advance, one statement, no window:**
+  **Compare-and-advance, under the row lock.** One transaction, and the comparison reads the fence
+  *after* the lock is held:
 
   ```sql
-  -- advances only if this binary is strictly newer; affects 0 rows otherwise
-  UPDATE active_verdict_generation SET generation = $implemented, advanced_at = now()
-   WHERE generation < $implemented;
-  -- then read what is actually there, in the same transaction, and branch on that
-  SELECT generation FROM active_verdict_generation;
+  BEGIN;
+  -- 1. take the fence row exclusively; concurrent starters serialize here
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;
+  -- 2. decide from `current` — the value read UNDER the lock, never the startup read
+  --      current <  implemented  -> advance, then assess
+  --      current == implemented  -> advance nothing, assess
+  --      current >  implemented  -> advance nothing, REFUSE to assess
+  UPDATE active_verdict_generation
+     SET generation = $implemented, advanced_at = now()
+   WHERE generation < $implemented;          -- strictly greater, belt and braces
+  COMMIT;
   ```
 
-  | The value read back | The process | Because |
+  | `current` under the lock | The process | Because |
   | --- | --- | --- |
-  | **equal** to implemented | **assesses** | either it advanced the fence (this *is* the deployment transition) or it was already there |
-  | **greater** than implemented | **refuses to assess**, loudly: starts, serves reads, runs no assessment worker | the estate has moved past this binary — step 5 above now lands here instead of regressing |
-  | **less** than implemented | impossible — the `UPDATE` would have raised it | — |
+  | **less** than implemented | **advances the fence, then assesses** | this *is* the deployment transition, and it is the only thing that advances it |
+  | **equal** | **assesses**, writing nothing | the estate is already on this generation |
+  | **greater** | **refuses to assess**, loudly: starts, serves reads, runs no assessment worker | the estate has moved past this binary — step 5 above now lands here instead of regressing |
 
-  The conditional `WHERE generation < $implemented` is the compare-and-set: PostgreSQL evaluates it
-  under the row lock it takes for the update, so the comparison and the write cannot be separated.
-  `SELECT … FOR UPDATE` followed by a re-read and a comparison is the equivalent longer form and is
-  equally acceptable; what is **not** acceptable is comparing against anything read before the lock.
+  Step 1 is what makes step 2 sound: generation 11 **blocks** at the `FOR UPDATE` until generation
+  12's transaction commits, then reads **12**, and refuses. Its startup read of 10 never enters the
+  decision. The `WHERE generation < $implemented` on the update is redundant given the branch and is
+  kept deliberately — it makes a regression impossible even if the branch is ever coded wrongly, so
+  the predicate and the branch would both have to be wrong for the fence to go backwards. A single
+  conditional `UPDATE … WHERE generation < $implemented` followed by a read-back is an acceptable
+  equivalent, since PostgreSQL evaluates that predicate under the row lock the update itself takes;
+  what is **never** acceptable is comparing against anything read before the lock.
 
   **The startup path has no branch that lowers the fence.** There is no `UPDATE` in it whose
   predicate can decrease the value — the one above can only raise it — so a rollback cannot regress
   the fence even by accident. Lowering it remains the `admin`-scoped audited act below, and that is
   the only code path in the system that can.
 
-  **Seeding races the same way, and is settled the same way.** The fence is a single-row table — one
-  fixed primary key, with a constraint admitting exactly one row — so two processes finding it empty
-  both attempt the insert and **one wins on the key**. The loser does not retry and does not
-  overwrite: it `INSERT … ON CONFLICT DO NOTHING`, then **reads the winning row and applies the table
-  above**. So a process that loses the seed to a newer generation refuses to assess, and one that
-  loses to an older generation advances it — the same two outcomes, reached by the same comparison,
-  with no special case for an empty fence.
+  **Seeding races the same way, and is settled by the same rule.** The fence is a single-row
+  table — one fixed primary key, with a constraint admitting exactly one row — so two processes
+  finding it empty both attempt the insert and **one wins on the key**. The loser does not retry
+  and does not overwrite:
+
+  ```sql
+  BEGIN;
+  INSERT INTO active_verdict_generation (id, generation, advanced_at)
+  VALUES (1, $implemented, now()) ON CONFLICT (id) DO NOTHING;
+  -- inserted or not, now take the row under the lock and apply the SAME comparison
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;
+  -- … the three-way branch above, unchanged
+  COMMIT;
+  ```
+
+  So the seed path has **no separate logic**: whether it inserted or lost, it ends up reading the
+  row under `FOR UPDATE` and taking the same three-way decision. A process that loses the seed to a
+  **newer** generation refuses to assess; one that loses to an **older** generation advances it.
+  There is no special case for an empty fence and no window in which two seeds both look like
+  winners.
 
   **Commit-time fencing.** The fence row joins the shared locks of step 4 and the revalidation of
   step 5: an assessment takes it **shared** and rechecks that `active_verdict_generation` still
@@ -1438,8 +1463,8 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   | 4 | the same, with an assessment already in flight | the assessment **discards and retries against the new snapshot**, and the verdict it finally commits is the one the new input implies |
   | 5 | a **fence advance** while an old-generation assessment is in flight (the revision-15 P1) | the old assessment discards; **no** verdict stamped at the superseded generation is committed and **no notification is emitted** for it |
   | 6 | a process whose implemented generation is **below** the fence | it starts, serves reads, and **runs no assessment worker** |
-  | 6b | **two processes of different generations racing to advance the fence** (the revision-16 P1), including the case where the **newer wins first** | the fence **never regresses**: the older process reads the newer value back and refuses to assess, and no ordinary startup path lowers it |
-  | 6c | two processes racing to **seed an empty fence** | one wins on the key; the loser re-reads the winning row and applies the same comparison, so it refuses or advances but never overwrites |
+  | 6b | **two processes of different generations racing to advance the fence** (the revision-16 P1), with the **newer winning first** — and, as a control, the older winning first | the loser **blocks at `FOR UPDATE`**, reads the committed value, and takes its decision from that: the fence **never regresses**, the older process refuses to assess, and no ordinary startup path lowers it |
+  | 6c | two processes racing to **seed an empty fence** | one wins on the key; the loser re-reads the winning row **under the lock** and applies the same three-way comparison, so it refuses or advances but never overwrites |
   | 7 | all of the above | **no stale generation is minted** — a discarded assessment leaves the counter where it was — and **no stale notification** reaches the outbox |
   | 8 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
 
@@ -2536,7 +2561,7 @@ protocol, the atomic content-and-stamp contract or the bounded retry. **Two find
 
 | | Owner finding | Settled as | Where |
 | --- | --- | --- | --- |
-| P1 | **Concurrent deployments can regress the fence.** Revision 16 said a greater generation "advances the fence — one transaction, exclusive lock on the fence row" without binding the *comparison* to the value read **under** that lock. So: generation 11 starts and reads 10; generation 12 starts and reads 10; 12 takes the lock and advances to 12; 11 then takes the lock and, acting on its startup read, writes **11**. Generation 11 may now assess although 12 is authoritative — the obsolete worker the fence was introduced to eliminate, reintroduced by the fence | **Compare-and-advance, one statement, no window:** `UPDATE … SET generation = $implemented WHERE generation < $implemented`, then read back **in the same transaction** and branch on what is actually there — equal ⇒ assess, greater ⇒ refuse loudly, less ⇒ impossible. The conditional `WHERE` *is* the compare-and-set, evaluated under the row lock the update takes, so comparison and write cannot be separated; `SELECT … FOR UPDATE` plus a re-read is the equivalent longer form. **The startup read decides nothing** — at most it is a log line. **No startup path can lower the fence**, because the only `UPDATE` in it can only raise; lowering stays the `admin`-scoped audited act. The **seed race** is settled the same way: a single-row table, one winner on the key, and the loser re-reads the winning row and applies the same comparison rather than retrying or overwriting | D9 |
+| P1 | **Concurrent deployments can regress the fence.** Revision 16 said a greater generation "advances the fence — one transaction, exclusive lock on the fence row" without binding the *comparison* to the value read **under** that lock. So: generation 11 starts and reads 10; generation 12 starts and reads 10; 12 takes the lock and advances to 12; 11 then takes the lock and, acting on its startup read, writes **11**. Generation 11 may now assess although 12 is authoritative — the obsolete worker the fence was introduced to eliminate, reintroduced by the fence | **Compare-and-advance under the row lock:** `SELECT … FOR UPDATE` the fence row, **re-read** the value under that lock, and branch — less ⇒ advance then assess, equal ⇒ assess, greater ⇒ refuse loudly. The loser of a race **blocks at the `FOR UPDATE`** and so reads the committed value rather than its startup read. The advance also carries `WHERE generation < $implemented`, redundant given the branch and kept deliberately so a regression needs both the predicate and the branch to be wrong; a single conditional `UPDATE` plus a read-back is an acceptable equivalent. **The startup read decides nothing** — at most it is a log line. **No startup path can lower the fence**, because the only `UPDATE` in it can only raise; lowering stays the `admin`-scoped audited act. The **seed race** is settled the same way: a single-row table, one winner on the key, and the loser re-reads the winning row and applies the same comparison rather than retrying or overwriting | D9 |
 | P2 | **I0 still asked O11 after it was answered**, and the F1-F4 gate table still framed the condition as a question put at I0 | I0 now **records** the owner's conditional acceptance and identifies the F1-F4 gates; the gate table says F1-F4 **are** mandatory gates on the steps rather than a proposal about how approval might be framed. The historical discussion stays in this appendix | §6 |
 
 **The same defect, a third time, and what that says.** The fence was added in revision 16 to close
