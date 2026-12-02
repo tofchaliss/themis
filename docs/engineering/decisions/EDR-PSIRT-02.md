@@ -1,17 +1,22 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-02, revision 16.** Design only, nothing is built. The owner's review
-of revision 15 retains the architecture and accepted the row-backed currency protocol; it found
-**one** remaining defect — the rolling-deploy window was documented rather than controlled —
-corrected here, with the logic generation moved into a lockable fence row. The expected next disposition is **design-baseline
-approval**, conditional on the recorded F1-F4 implementation gates and on the owner's explicit
-answers to O1-O11, none of which this record decides.
+Status: **ACCEPTED as the CONDITIONAL DESIGN BASELINE — owner decision, 2026-12-02, on revision
+16.** Design only; **nothing is built and no implementation is authorised.** The owner answered
+**O11** that day: revision 16 is the conditional design baseline, the condition being the recorded
+**F1-F4** implementation gates — F1, F2 and F3 settled at **I9**'s domain-model approval, F4 at
+**I4** and **I8** (section 6). **O1 to O10 stay open** until their gates, and baseline acceptance
+answers none of them.
+
+Revision 16 itself took in the owner's review of revision 15, which retained the architecture and
+accepted the row-backed currency protocol while finding one remaining defect — the rolling-deploy
+window was documented rather than controlled — corrected by moving the logic generation into a
+lockable fence row.
 
 **What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
 that become cards the engine judges, and a PSIRT Case that holds one issue across products.
 **Section 4 is the contract** — D1 to D15, and it is the only place to read the current design
-from. Section 5 holds eleven **open** owner choices, section 6 the implementation sequence, each step
-gated separately.
+from. Section 5 holds the owner choices — **ten still open**, O11 answered — and section 6 the
+implementation sequence, each step gated separately.
 
 **Where it stands.** Sixteen revisions, fourteen review rounds. The architecture has been accepted
 across the last five rounds and is not reopened here: the responsibility boundaries, the matching
@@ -29,10 +34,12 @@ stamp; and extends the I4 regression to real database locking over all three rac
 engine establishes technical evidence; Governance owns authorised decisions.* An engine verdict
 may move a view and must never become an enterprise Position.
 
-**The approval gate.** With these corrections the expected disposition is approval of the
-**design baseline only**: the domain-model approvals at I1, I3, I4, I5 and I9 stay separate
-gates, **implementation is unauthorised** until its step is explicitly approved, and release
-readiness remains conditional on O9 and on the two inherited defects of section 2.
+**The approval gate, now exercised.** What the owner accepted on 2026-12-02 is the **design
+baseline only**: the domain-model approvals at I1, I3, I4, I5 and I9 remain separate gates,
+**implementation is unauthorised** until its step is explicitly approved, and release readiness
+remains conditional on O9 and on the two inherited defects of section 2. Acceptance of the
+baseline is not permission to proceed on F1-F4 — that was the whole point of asking O11 rather
+than assuming it.
 
 **Review history is in section 3.2, per-round detail in Appendix A.2** — moved out of the
 decisions on the owner's editorial note, so the contract is read from section 4 rather than
@@ -1910,15 +1917,19 @@ case for an issue that already has one.
 
 ## 5. Open choices for the owner
 
-**All eleven are open, and none is resolved by being written down here** (the owner's note, every
-round since revision 7). A proposal below is what this record recommends and what an
-implementation will assume **if nothing is said** — never a decision, and none of it becomes one
-by having survived sixteen revisions. Each is confirmed, changed or refused by the owner at its
+**O11 is answered; O1 to O10 remain open.** The owner accepted revision 16 as the **conditional
+design baseline** on 2026-12-02 (status line, and O11's row below) and left the other ten to their
+gates — baseline acceptance resolves none of them.
+
+**Nothing below is resolved by being written down here** (the owner's note, every round since
+revision 7). A proposal in the table is what this record recommends and what an implementation
+will assume **if nothing is said** — never a decision, and none of it becomes one by having
+survived sixteen revisions. Each open choice is confirmed, changed or refused by the owner at its
 step:
 
 | Confirmed at | Choices |
 | --- | --- |
-| I0 | O11 — whether the baseline approval itself is conditional on F1-F4 |
+| I0 | ~~O11~~ — **answered 2026-12-02**: conditional on the F1-F4 gates |
 | I1 | O2, O4, O5, O6 — and O1 for index rows |
 | I4 | O3, O8 |
 | I6 | O9 |
@@ -1928,12 +1939,16 @@ step:
 **Revision 16 adds no new owner choice.** Its corrections are a fence row, a writer-side
 transaction contract and a test — engineering, deciding nothing that belongs to the owner. The
 owner had offered to accept the deploy window as a bounded governance risk *or* to take an
-enforceable control; the control is provided, so there is nothing to accept and no O to raise. Design approval of this record is approval of the
-**shape** — not of these eleven and not of any table. The domain-model gates at I1, I3, I4, I5 and I9 stay separate. Where the owner's reviews
-said what a proposal must *cover*, the proposal was sharpened rather than answered: O1 and O5 on
-what retention may never prune, O7 on notification eligibility, O9 on what an acceptance must
-name. **O3 is a special case** — the owner's revision-6 P1 restated its proposal as the required
-behaviour and D5 is written to match, but it stays open and is confirmed at I4 like the rest.
+enforceable control; the control is provided, so there is nothing to accept and no O to raise.
+
+**Design approval of this record is approval of the shape** — which the owner has now given,
+conditionally. It remains **not** approval of the ten open choices and not of any table: the
+domain-model gates at I1, I3, I4, I5 and I9 stay separate, exactly as they did before the baseline
+was accepted. Where the owner's reviews said what a proposal must *cover*, the proposal was
+sharpened rather than answered: O1 and O5 on what retention may never prune, O7 on notification
+eligibility, O9 on what an acceptance must name. **O3 is a special case** — the owner's
+revision-6 P1 restated its proposal as the required behaviour and D5 is written to match, but it
+stays open and is confirmed at I4 like the rest.
 
 **O7 carries six independent dimensions and each needs its own answer** (owner, revisions 11 and
 12, which both singled it out): which **association states** are eligible, which **verdict
@@ -1955,7 +1970,7 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
 | O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
 | O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
-| O11 | **New in revision 13; still open — a recommendation is not a confirmation** (owner, revision 13). Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately (owner's closing check, revision 12) | **Conditional, and recorded as conditional.** F1 (the Case-event contract) and F2/F3 (the disposition vocabulary, the completion audit) are settled at **I9**'s domain-model approval; F4 (the atomic write set and the occurrence lock) at **I8**, and at **I4** where the verdict path is built. Reason: the owner's own concern is the failure mode — an unconditional baseline lets four clarifications be read as permission to proceed, which is the one reading that converts 'approved design' into 'approved implementation'. Recording the condition costs nothing and removes the ambiguity; the alternative needs F1-F4 tracked somewhere outside this record, and this record is where they are. **This choice is about the approval, not about the four contracts** — those are written into section 4 either way |
+| **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
