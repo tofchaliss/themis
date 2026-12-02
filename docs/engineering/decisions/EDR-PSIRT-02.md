@@ -1313,29 +1313,6 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   it stale by its stamps and judge it against whatever is current then. An occurrence whose inputs
   are churning faster than it can be judged is a sweep's problem, not a spin loop's.
 
-  **The gate is a test, not a reading of this paragraph.** I4 ships a concurrency regression
-  driving **both** races and asserting four things:
-
-  | | The test drives | It asserts |
-  | --- | --- | --- |
-  | 1 | a newer assessment commits **before** the older worker takes the occurrence lock (the revision-13 race) | the newer verdict survives |
-  | 2 | an input stamp is advanced **after** the older worker's currency check and **before** its commit (the revision-14 race) | the advance blocks until the assessment ends, and the stale verdict never becomes authoritative |
-  | 3 | an input writer changing content and stamp (the revision-15 contract) | it holds the **exclusive lock before** touching authoritative content; content and stamp **commit together**; and a concurrent assessment can never read a **partially updated** input |
-  | 4 | the same, with an assessment already in flight | the assessment **discards and retries against the new snapshot**, and the verdict it finally commits is the one the new input implies |
-  | 5 | a **fence advance** while an old-generation assessment is in flight (the revision-15 P1) | the old assessment discards; **no** verdict stamped at the superseded generation is committed and **no notification is emitted** for it |
-  | 6 | a process whose implemented generation is **below** the fence | it starts, serves reads, and **runs no assessment worker** |
-  | 7 | all of the above | **no stale generation is minted** — a discarded assessment leaves the counter where it was — and **no stale notification** reaches the outbox |
-  | 8 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
-
-  **The test exercises real database locking, not stubbed lock calls** (owner, revision 15): it is
-  an integration test against the embedded PostgreSQL the repository already uses for this
-  (`make test-integration`, `-tags=integration`), driving two concurrent transactions on one
-  database. A test that mocks the lock proves only that the code calls what the test expects; the
-  property under test here is a property of the database, so the database has to be in it.
-
-  Different occurrences never contend, and an input writer contends only with assessments of
-  occurrences that actually read it, so this costs nothing in throughput on unrelated work.
-
   **Logic-generation fencing: the deploy window is closed by a control, not a caveat** (owner P1,
   revision 15). Revision 15 recorded the rolling deploy as a bounded limitation — two binaries on
   different logic generations can both judge one occurrence, the sweep converges the row, and the
@@ -1349,8 +1326,13 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
 
   | | |
   | --- | --- |
-  | `active_verdict_generation` | the generation currently authoritative for this estate — **a row**, therefore lockable, therefore uniform with the card and inventory stamps above |
+  | `active_verdict_generation` | the generation currently authoritative for this estate — **a row**, therefore lockable, therefore uniform with the card and inventory stamps above. A single-row table in Knowledge, migration under `internal/knowledge/adapters/store/migrations/`, like every other table this record adds |
   | the binary's **implemented** generation | still a compiled constant, but now a *claim* a process makes rather than the authority it acts on |
+
+  **The first process to meet an empty fence seeds it with its own implemented generation**, in one
+  transaction, so a fresh database and a single-context dev node need no setup step and no
+  operator action. Seeding is not a transition: there is no older generation to fence out, and
+  nothing discards.
 
   **Startup is the fence.** A process compares the two before it starts assessing:
 
@@ -1387,6 +1369,30 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   invariant now holds for every input: *an assessment may commit only if the input snapshot it
   evaluated — card, inventory **and logic** — is still the current authoritative snapshot at commit
   time.*
+
+  **The gate is a test, not a reading of this paragraph.** I4 ships one concurrency regression
+  covering **all three races** and the input-writer contract — eight scenarios:
+
+  | | The test drives | It asserts |
+  | --- | --- | --- |
+  | 1 | a newer assessment commits **before** the older worker takes the occurrence lock (the revision-13 race) | the newer verdict survives |
+  | 2 | an input stamp is advanced **after** the older worker's currency check and **before** its commit (the revision-14 race) | the advance blocks until the assessment ends, and the stale verdict never becomes authoritative |
+  | 3 | an input writer changing content and stamp (the revision-15 contract) | it holds the **exclusive lock before** touching authoritative content; content and stamp **commit together**; and a concurrent assessment can never read a **partially updated** input |
+  | 4 | the same, with an assessment already in flight | the assessment **discards and retries against the new snapshot**, and the verdict it finally commits is the one the new input implies |
+  | 5 | a **fence advance** while an old-generation assessment is in flight (the revision-15 P1) | the old assessment discards; **no** verdict stamped at the superseded generation is committed and **no notification is emitted** for it |
+  | 6 | a process whose implemented generation is **below** the fence | it starts, serves reads, and **runs no assessment worker** |
+  | 7 | all of the above | **no stale generation is minted** — a discarded assessment leaves the counter where it was — and **no stale notification** reaches the outbox |
+  | 8 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
+
+  **The test exercises real database locking, not stubbed lock calls** (owner, revision 15): it is
+  an integration test against the embedded PostgreSQL the repository already uses for this
+  (`make test-integration`, `-tags=integration`), driving two concurrent transactions on one
+  database. A test that mocks the lock proves only that the code calls what the test expects; the
+  property under test here is a property of the database, so the database has to be in it.
+
+  Different occurrences never contend, and an input writer contends only with assessments of
+  occurrences that actually read it, so this costs nothing in throughput on unrelated work.
+
   - **Which transitions are eligible** is O7's, like every other notification policy. Proposal:
     the ones that **establish or worsen** applicability — into `affected`, and `cleared → open` —
     because those are the ones somebody must act on. De-escalations (`affected → not_affected`,
