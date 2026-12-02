@@ -7,15 +7,18 @@ Status: **ACCEPTED as the CONDITIONAL DESIGN BASELINE — owner decision, 2026-1
 **I4** and **I8** (section 6). **O1 to O10 stay open** until their gates, and baseline acceptance
 answers none of them.
 
-**Revision 17 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
-replace it: the owner's review of revision 16 kept revision 16 as the baseline and asked for two
-changes. The fence introduced in revision 16 had the **read-then-act race it was meant to close** —
-a process could advance it from a comparison made before taking the lock, letting a newer
-generation be overwritten by an older one — so the advance is now a **compare-and-advance under the
-row lock** — `SELECT … FOR UPDATE`, re-read, advance only if strictly greater — with the seed race
-settled by the row key and the same comparison applied to its loser. And the I0 wording,
-stale since O11 was answered, now records the acceptance instead of asking the question. Both land
-inside **F4**'s existing gate; neither changes the baseline's shape.
+**Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
+replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
+review of revision 17 found the **lowering** side unspecified, and undoable by the generation it
+fences out — an operator rolls back from 12 to 11, a generation-12 process restarts, the ordinary
+*greater ⇒ advance* rule takes it straight back to 12. The fence now records **whether its value
+was chosen deliberately** (`pinned`), so a pinned fence denies a higher generation both advancement
+and assessment; and the lowering itself is specified — exclusive lock, expected-generation check,
+fence change and audit row in one transaction. Both land inside **F4**'s existing gate, and only
+D9 and the I4/F4 test contract changed.
+
+Revisions 16 and 17 preceded it: 16 took in the review of revision 15, moving the logic generation
+into a lockable fence row; 17 made the fence advance a compare-and-advance under the row lock.
 
 **What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
 that become cards the engine judges, and a PSIRT Case that holds one issue across products.
@@ -23,7 +26,7 @@ that become cards the engine judges, and a PSIRT Case that holds one issue acros
 from. Section 5 holds the owner choices — **ten still open**, O11 answered — and section 6 the
 implementation sequence, each step gated separately.
 
-**Where it stands.** Seventeen revisions, fifteen review rounds. The architecture has been accepted
+**Where it stands.** Eighteen revisions, sixteen review rounds. The architecture has been accepted
 across the last five rounds and is not reopened here: the responsibility boundaries, the matching
 ladder, human authority over issue correlation, the Case/workstream/exposure model and the
 engine-verdict/Position separation are settled. **Revision 16 finishes one contract** — D9's
@@ -49,7 +52,7 @@ than assuming it.
 **Review history is in section 3.2, per-round detail in Appendix A.2** — moved out of the
 decisions on the owner's editorial note, so the contract is read from section 4 rather than
 reconstructed from the history. **On the revision number:** each round's task asks for
-"revision 4"; this is revision 17 because fifteen review rounds and one dependency disclosure
+"revision 4"; this is revision 18 because sixteen review rounds and one dependency disclosure
 have followed revision 3, and the number counts revisions of this document.
 Date: 2026-12-01, last revised 2026-12-02
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
@@ -195,6 +198,7 @@ three narratives).
 | 14 | owner | **Architecture retained.** One P1: the currency check was a post-lock *read*, so an authoritative input could advance between the check and the commit — the occurrence lock serializes assessment writers but says nothing to input writers. Corrected with a shared/exclusive locking protocol that holds the input stamps through the commit, a fixed lock order, a bounded-wait fallback that discards rather than commits, and a two-race regression. No new owner choice | D9, §6 |
 | 15 | owner | **Architecture retained; the row-backed currency protocol accepted.** One P1: the rolling-deploy window was documented rather than enforced, so a superseded binary could still commit an assessment and send an irreversible notification. Plus two P2s: the input writer needed an explicit one-transaction contract for content plus stamp, and the regression needed to verify real locking rather than mock it. Corrected by moving the logic generation into an `active_verdict_generation` **fence row** — lockable, so uniform with the other two stamps — with startup and commit-time checks. No new owner choice | D9, §6 |
 | 16 | owner | **Baseline accepted conditionally (O11 answered); architecture retained.** One P1: the fence's own advance compared against a pre-lock read, so two concurrent deployments could **regress** it — generation 12 advances, generation 11 then writes 11 — recreating the obsolete worker the fence exists to stop. Corrected to a compare-and-advance under the row lock — `SELECT … FOR UPDATE`, re-read, advance only if strictly greater — with the seed race settled on the row key and its loser re-reading under the lock. Plus a P2: I0 still asked O11 after it was answered. No new owner choice | D9, §6 |
+| 17 | owner | **Baseline unchanged; one P2.** The fence's *advance* side was now sound but its **administrative lowering** was not specified, and was undoable by the generation it fences out: lower 12 to 11, a generation-12 process restarts, *greater ⇒ advance* returns the fence to 12. Corrected by recording whether the value was chosen deliberately (`pinned` — a pinned fence denies a higher generation both advancement and assessment) and by specifying the lowering: exclusive lock, expected-generation check, fence change and audit row in one transaction. No new owner choice | D9, §6 |
 
 A round is numbered by the revision it reviewed, and each produced the next revision. **There is
 no round 8:** revision 8 was not reviewed — revision 9 followed it as a dependency disclosure
@@ -1374,7 +1378,7 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   -- 1. take the fence row exclusively; concurrent starters serialize here
   SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;
   -- 2. decide from `current` — the value read UNDER the lock, never the startup read
-  --      current <  implemented  -> advance, then assess
+  --      current <  implemented  -> advance, then assess   (unless pinned: REFUSE)
   --      current == implemented  -> advance nothing, assess
   --      current >  implemented  -> advance nothing, REFUSE to assess
   UPDATE active_verdict_generation
@@ -1385,7 +1389,7 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
 
   | `current` under the lock | The process | Because |
   | --- | --- | --- |
-  | **less** than implemented | **advances the fence, then assesses** | this *is* the deployment transition, and it is the only thing that advances it |
+  | **less** than implemented | **advances the fence, then assesses** — unless the fence is **pinned**, in which case it refuses (administrative lowering, below) | this *is* the deployment transition, and it is the only thing that advances it |
   | **equal** | **assesses**, writing nothing | the estate is already on this generation |
   | **greater** | **refuses to assess**, loudly: starts, serves reads, runs no assessment worker | the estate has moved past this binary — step 5 above now lands here instead of regressing |
 
@@ -1442,10 +1446,84 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
     leaves it below the fence, so it will not assess — surprising unless it is written down, which
     is why it is. Lowering the fence is an **`admin`**-scoped, audited act with a required reason,
     the same shape as D9's explicit re-announce: deciding to re-run superseded judging logic is a
-    decision, not a deployment side effect.
+    decision, not a deployment side effect. **Its protocol is specified below**, because an
+    operator's act needs the same rigour as a process's.
   - **Replicas on one generation never contend.** Many Knowledge processes at the same implemented
     generation all match the fence, so the shared lock is uncontended between them; only the
     transition takes it exclusively, once.
+
+  **Administrative lowering, specified** (owner P2, revision 17). Revision 17 named the act and left
+  its protocol loose, which leaves the rollback it exists to perform undoable by the thing it is
+  fencing out:
+
+  | Step | Event | Fence |
+  | --- | --- | --- |
+  | 1 | generation 12 is authoritative | 12 |
+  | 2 | an operator lowers the fence to roll back to 11 | **11** |
+  | 3 | a generation-12 process is still running, or restarts | 11 |
+  | 4 | by the ordinary startup rule its implemented 12 **exceeds** 11, so it advances | **12 — the rollback is undone** |
+
+  The ordinary advance rule is exactly wrong after a deliberate lowering: *greater ⇒ advance* is
+  right for a deployment and wrong for a rollback, and the fence as a bare number cannot tell the
+  two apart. **So the fence records not just a value but whether that value was chosen
+  deliberately:**
+
+  | Column | Meaning |
+  | --- | --- |
+  | `generation` | the authoritative generation, as before |
+  | `pinned` | **true** when an operator set this value deliberately. While pinned, the estate is *held* at the generation rather than having merely *reached* it |
+  | `pinned_by`, `pinned_at`, `pinned_reason` | who, when and why — the `actorProvenance` rule of D6, reason required |
+
+  **While pinned, only an exact match may assess, and nothing may advance:**
+
+  | Implemented vs `generation` (pinned) | The process |
+  | --- | --- |
+  | **equal** | assesses normally |
+  | **greater** | **refuses to assess, and does not advance.** Step 4 above now lands here: the estate is deliberately held below this binary, and overriding that is not a startup's decision |
+  | **less** | refuses, as always |
+
+  So a deploy of generation 13 onto a fence pinned at 11 **refuses to assess** rather than silently
+  un-doing the operator's rollback — the fail-safe direction, and the same choice as the transition
+  gap above. Resuming roll-forward is a second, separate audited act that clears the pin; a
+  rollback is therefore two deliberate decisions, never one plus a side effect.
+
+  **The lowering transaction** mirrors the startup protocol, and the audit is inside it:
+
+  ```sql
+  BEGIN;
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;  -- 1. lock
+  -- 2. re-read under the lock and check the operator's EXPECTED current value
+  --    current <> $expected      -> refuse: the fence moved since the operator looked
+  --    $new    >  current        -> refuse: this operation only lowers
+  UPDATE active_verdict_generation
+     SET generation = $new, pinned = true,
+         pinned_by = $actor, pinned_at = now(), pinned_reason = $reason
+   WHERE generation = $expected;                       -- compare-and-set, belt and braces
+  INSERT INTO verdict_fence_audit (from_generation, to_generation, pinned,
+                                   actor_id, reason, at)
+  VALUES (current, $new, true, $actor, $reason, now());
+  COMMIT;                          -- 3. fence change and audit record commit together
+  ```
+
+  - **The expected-generation check is what makes a stale command safe.** An operator who read 12,
+    went away, and returns after someone else moved the fence is refused rather than silently
+    applying to a different starting point — the same compare-and-set discipline the processes are
+    held to, applied to the person.
+  - **The fence update and its audit row are one transaction.** There is no state in which the
+    fence moved and no record says who moved it, which is the only acceptable arrangement for an
+    act that re-enables superseded judging logic.
+  - **An in-flight higher-generation assessment is handled by machinery already specified.** The
+    operator's `FOR UPDATE` waits behind its shared lock; once the lowering commits, that
+    assessment's commit-time revalidation finds the fence no longer equal to its implemented
+    generation and **discards** (step 5 of the commit protocol). Nothing is committed and nothing
+    is notified from the generation being rolled back.
+
+  **The rollback procedure, and which part of it is load-bearing.** Operationally: lower-and-pin
+  first, then stop or drain the superseded processes. **The pin is the enforcement and the draining
+  is hygiene** — the design does not depend on the operator stopping anything, because a pinned
+  fence already denies a higher generation both advancement and assessment. That ordering matters:
+  pinning first means there is no window in which a restart re-advances the fence, whereas draining
+  first would leave one.
 
   **This closes the last place where the invariant was bounded rather than absolute.** The D9
   invariant now holds for every input: *an assessment may commit only if the input snapshot it
@@ -1453,7 +1531,7 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   time.*
 
   **The gate is a test, not a reading of this paragraph.** I4 ships one concurrency regression
-  covering **all three races**, the fence protocol and the input-writer contract — ten scenarios:
+  covering **all three races**, the fence protocol in both directions and the input-writer contract — thirteen scenarios:
 
   | | The test drives | It asserts |
   | --- | --- | --- |
@@ -1465,6 +1543,9 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   | 6 | a process whose implemented generation is **below** the fence | it starts, serves reads, and **runs no assessment worker** |
   | 6b | **two processes of different generations racing to advance the fence** (the revision-16 P1), with the **newer winning first** — and, as a control, the older winning first | the loser **blocks at `FOR UPDATE`**, reads the committed value, and takes its decision from that: the fence **never regresses**, the older process refuses to assess, and no ordinary startup path lowers it |
   | 6c | two processes racing to **seed an empty fence** | one wins on the key; the loser re-reads the winning row **under the lock** and applies the same three-way comparison, so it refuses or advances but never overwrites |
+  | 6d | an **administrative lowering** racing a higher-generation process at **startup** (the revision-17 P2) | the lowering and its audit row commit together; the higher-generation process then finds the fence **pinned** and **neither advances nor assesses**, so the rollback stands |
+  | 6e | an **administrative lowering** racing a higher-generation process **mid-assessment** | the operator waits behind the assessment's shared lock; once the lowering commits, that assessment **discards** at its commit-time revalidation — no verdict committed, **no notification emitted** from the generation being rolled back |
+  | 6f | a lowering whose `expected` generation is **stale**, and one that would **raise** | both are **refused**, the fence is unchanged, and **no audit row is written** — a refused operation leaves no trace of having applied |
   | 7 | all of the above | **no stale generation is minted** — a discarded assessment leaves the counter where it was — and **no stale notification** reaches the outbox |
   | 8 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
 
@@ -2013,9 +2094,9 @@ step:
 | I8 | O7 |
 | I9 | O10 — and O1 again, for correlation-referenced records |
 
-**Revisions 16 and 17 add no new owner choice.** Their corrections are a fence row and its
-compare-and-advance, a writer-side transaction contract and tests — engineering, deciding nothing
-that belongs to the owner. The
+**Revisions 16, 17 and 18 add no new owner choice.** Their corrections are a fence row, its
+compare-and-advance, the pinned administrative lowering, a writer-side transaction contract and
+tests — engineering, deciding nothing that belongs to the owner. The
 owner had offered to accept the deploy window as a bounded governance risk *or* to take an
 enforceable control; the control is provided, so there is nothing to accept and no O to raise.
 
@@ -2058,7 +2139,7 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index (**owner approval required** — new tables + API). Migrations under `internal/knowledge/adapters/store/migrations/`; the endpoint exists already and its new fields are spec-first in `api/knowledge.openapi.yaml`, handlers generated by `make generate-api-knowledge` | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
 | I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
-| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set, the occurrence lock, the **`inventory_version`** stamp, the **`active_verdict_generation` fence row** with its startup and commit-time checks, the **shared locks** on all three input rows and the **currency revalidation** under them (D9, **F4**); plus the **integration-level concurrency regression** covering all three races and the input-writer atomicity contract. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once, never on a recalculation, and **never from a stale inventory read** |
+| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set, the occurrence lock, the **`inventory_version`** stamp, the **`active_verdict_generation` fence row** with its startup, commit-time and **administrative-lowering** protocols (lock, expected-generation check, pin, in-transaction audit), the **shared locks** on all three input rows and the **currency revalidation** under them (D9, **F4**); plus the **integration-level concurrency regression** covering all three races and the input-writer atomicity contract. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once, never on a recalculation, and **never from a stale inventory read** |
 | I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
 | I6 | GUI: the Overview as in D8, including the completeness qualification of §2/D8. **O9 is asked here** — whether this ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, and if so that acceptance is recorded | The view shows action, and says both what it could not check and what it cannot vouch for |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
@@ -2082,7 +2163,7 @@ implementation contract of the step that builds them:
 | F1 | The Case-lifecycle event contract — payloads, actors, `case_version`, idempotency boundary, schema registration | **I9**, before implementation approval |
 | F2 | The workstream `disposition_code` vocabulary, as a governed set | **I9**'s domain-model approval |
 | F3 | The completion audit contract for an incomplete report exposure | **I9**'s domain-model approval |
-| F4 | The atomic write set; the occurrence-row lock; currency revalidation against monotonic input stamps; the shared/exclusive locking protocol holding those stamps from validation through commit; **the `active_verdict_generation` fence, with compare-and-advance under the lock so it can never regress**; and **the input writer's own one-transaction contract** for content plus stamp. Strengthened four times — revision 14 added the revalidation, 15 made it enforceable for the row-backed inputs, 16 closed the deploy window and the writer side, 17 closed the fence's own read-then-act race | **I4** where the verdict path is built, gated on the integration-level concurrency regression — which is the **acceptance evidence** for the fence protocol; **I8** for the notification side |
+| F4 | The atomic write set; the occurrence-row lock; currency revalidation against monotonic input stamps; the shared/exclusive locking protocol holding those stamps from validation through commit; **the `active_verdict_generation` fence, with compare-and-advance under the lock so it can never regress, and the pinned administrative lowering with its expected-generation check and in-transaction audit**; and **the input writer's own one-transaction contract** for content plus stamp. Strengthened five times — revision 14 added the revalidation, 15 made it enforceable for the row-backed inputs, 16 closed the deploy window and the writer side, 17 closed the fence's own read-then-act race, 18 specified the lowering so a rollback cannot be undone by the generation it fences out | **I4** where the verdict path is built, gated on the integration-level concurrency regression — which is the **acceptance evidence** for the fence protocol; **I8** for the notification side |
 
 **These four are the condition on the accepted baseline.** The owner answered O11 on 2026-12-02 —
 "I accept revision 16 as the conditional design baseline" — so F1-F4 are no longer a proposal about
@@ -2575,3 +2656,31 @@ carries a scenario for each instance so the fourth has somewhere to be caught.
 bookkeeping on a decision already taken. **O1 to O10 remain open** at their gates, and **O11 stays
 answered** — the baseline is revision 16 as accepted, and revision 17 lands inside F4's existing
 condition rather than changing what was accepted.
+
+#### Round 17 — the owner's review of revision 17 (2026-12-02)
+
+Disposition: **revision 17 stays the baseline; change only D9's administrative fence lowering and
+the I4/F4 test contract.** One P2, and it is the mirror of the advance-side race the two previous
+rounds closed — this time on the operator's path.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P2 | **Administrative lowering had no concurrency or deployment contract.** Revision 17 said ordinary startup cannot lower the fence and that rollback is an `admin`-scoped audited act, but specified neither. So: generation 12 is active, an operator lowers to 11 to roll back, a generation-12 process is still running or restarts, and the ordinary *greater ⇒ advance* rule takes the fence straight back to 12 — **the rollback undone by the very generation it was performed to fence out** | Two parts. **(1) The fence records whether its value was chosen deliberately:** a `pinned` flag with `pinned_by`, `pinned_at`, `pinned_reason`. While pinned, **only an exact match may assess and nothing may advance** — a deploy of generation 13 onto a fence pinned at 11 refuses rather than silently undoing the operator's decision, and resuming roll-forward is a second audited act that clears the pin. So a rollback is two deliberate decisions, never one plus a side effect. **(2) The lowering transaction is specified** to the same rigour as startup: `SELECT … FOR UPDATE`, **re-read under the lock**, an **expected-generation check** that refuses a stale command, a refusal if the operation would raise, and the fence change **and its audit row in one transaction** — no state exists in which the fence moved and nothing says who moved it. An in-flight higher-generation assessment needs no new machinery: the operator waits behind its shared lock, and its commit-time revalidation then discards | D9 |
+
+**Which part of the rollback procedure is load-bearing**, stated because the owner's requirement
+allows either stopping the superseded processes or preventing them from advancing: the procedure is
+**lower-and-pin first, then drain**, and **the pin is the enforcement while the draining is
+hygiene** — the design does not depend on the operator stopping anything, since a pinned fence
+already denies a higher generation both advancement and assessment. The ordering is not incidental:
+pinning first leaves no window in which a restart re-advances the fence, draining first would.
+
+**The I4 regression gains three scenarios** (thirteen in all): a lowering racing a
+higher-generation process at **startup**; one racing an assessment **in flight**, asserting the
+assessment discards with no verdict and **no notification** from the generation being rolled back;
+and a lowering with a **stale expected** generation or one that would **raise**, asserting both are
+refused with the fence unchanged and **no audit row written** — a refused operation leaves no trace
+of having applied.
+
+**No new owner choice**, and nothing outside D9 and the I4/F4 contract was touched. O1 to O10
+remain open at their gates; O11 stays answered; revision 17 remains the accepted conditional
+baseline and revision 18 lands inside F4's existing condition.
