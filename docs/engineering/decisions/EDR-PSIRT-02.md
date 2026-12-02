@@ -1,8 +1,8 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-02, revision 14.** Design only, nothing is built. The owner's review
-of revision 13 retains the architecture and found **one** remaining defect — a concurrency hole in
-F4's commit protocol, corrected here. The expected next disposition is **design-baseline
+Status: **PROPOSED — 2026-12-02, revision 15.** Design only, nothing is built. The owner's review
+of revision 14 retains the architecture and found **one** remaining defect — the currency check of
+F4 was sampled rather than held, corrected here. The expected next disposition is **design-baseline
 approval**, conditional on the recorded F1-F4 implementation gates and on the owner's explicit
 answers to O1-O11, none of which this record decides.
 
@@ -12,16 +12,16 @@ that become cards the engine judges, and a PSIRT Case that holds one issue acros
 from. Section 5 holds eleven **open** owner choices, section 6 the implementation sequence, each step
 gated separately.
 
-**Where it stands.** Fourteen revisions, twelve review rounds. The architecture has been accepted
-across the last three rounds and is not reopened here: the responsibility boundaries, the matching
+**Where it stands.** Fifteen revisions, thirteen review rounds. The architecture has been accepted
+across the last four rounds and is not reopened here: the responsibility boundaries, the matching
 ladder, human authority over issue correlation, the Case/workstream/exposure model and the
-engine-verdict/Position separation are settled. **Revision 14 is a single correction.** The
-owner's review of revision 13 accepted F1, F2 and F3 and found F4 only partly resolved: locking
-the occurrence row serialized the writes but did not establish that the verdict being written was
-computed from inputs that are **still current**, so an older assessment could overwrite a newer
-one. D9 now revalidates the captured input snapshot against monotonic input stamps **after**
-taking the lock, discards a stale assessment rather than committing it, and ships a concurrency
-regression as the gate.
+engine-verdict/Position separation are settled. **Revision 15 is a single correction**, the second
+on the same contract. Revision 14 added a currency check after the occurrence lock; the owner's
+review of revision 14 showed it was **sampled rather than held** — an input could advance between
+the check and the commit, so the stated invariant was not enforced. D9 now has assessment writers
+take **shared** locks on the card and inventory-version rows, which the writers that advance those
+stamps must take **exclusively**, so the snapshot holds from validation through commit; the I4
+regression now covers both races.
 
 **The architecture the owner has accepted**, and the line the whole record is built on: *the
 engine establishes technical evidence; Governance owns authorised decisions.* An engine verdict
@@ -35,8 +35,8 @@ readiness remains conditional on O9 and on the two inherited defects of section 
 **Review history is in section 3.2, per-round detail in Appendix A.2** — moved out of the
 decisions on the owner's editorial note, so the contract is read from section 4 rather than
 reconstructed from the history. **On the revision number:** each round's task asks for
-"revision 4"; this is revision 14 because twelve review rounds and one dependency disclosure have
-followed revision 3, and the number counts revisions of this document.
+"revision 4"; this is revision 15 because thirteen review rounds and one dependency disclosure
+have followed revision 3, and the number counts revisions of this document.
 Date: 2026-12-01, last revised 2026-12-02
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
@@ -178,6 +178,7 @@ three narratives).
 | 11 | owner | Whole-document review; eleven of twelve revision-10 corrections confirmed. **Five gaps, one P1:** the verdict-notification generation named only the card version, so a changed component inventory could suppress a genuine transition; reports and non-CVE issues had no notification contract; three report-intake input combinations were undefined; the workstream closure disposition had no lifecycle; a disproved report-sourced exposure had no outcome. Raised **O10** | D9, D14, D15, §5 |
 | 12 | owner | **No architectural defect found; design-baseline approval recommended.** All five revision-11 corrections assessed resolved and twelve cross-section consistency checks sound. Four final contract clarifications (**F1-F4**): the Case-event contract to the association event's precision; a controlled `disposition_code` vocabulary; the completion audit for an incomplete report exposure; the atomic write set and occurrence lock behind the assessment generation. Raised **O11** — is the baseline approval conditional on F1-F4 | D9, D14, D15, §5, §6 |
 | 13 | owner | **Architecture retained; F1-F3 resolved, F4 partly.** One P1: locking the occurrence row serialized the writes but did not establish that the verdict being committed was computed from inputs still current, so an older assessment could overwrite a newer inventory's. Corrected with a post-lock currency revalidation against monotonic input stamps, plus a concurrency regression. No new owner choice | D9, §6 |
+| 14 | owner | **Architecture retained.** One P1: the currency check was a post-lock *read*, so an authoritative input could advance between the check and the commit — the occurrence lock serializes assessment writers but says nothing to input writers. Corrected with a shared/exclusive locking protocol that holds the input stamps through the commit, a fixed lock order, a bounded-wait fallback that discards rather than commits, and a two-race regression. No new owner choice | D9, §6 |
 
 A round is numbered by the revision it reviewed, and each produced the next revision. **There is
 no round 8:** revision 8 was not reviewed — revision 9 followed it as a dependency disclosure
@@ -1206,6 +1207,41 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   makes "the stamp moved" equivalent to "my snapshot is stale", and it is why a stamp works where
   a digest cannot: stamps are **ordered**, so behind is distinguishable from merely different.
 
+  **A post-lock read is not enough: the stamps must be held, not sampled** (owner P1, revision
+  14). Revision 14 added the currency re-read and stopped there, which leaves a second race —
+  narrower than the first and just as wrong:
+
+  | | Worker A | Another transaction |
+  | --- | --- | --- |
+  | 1 | computes against `inventory_version = 10` | |
+  | 2 | locks the occurrence, re-reads the stamp: still 10 ✓ | |
+  | 3 | | makes `inventory_version = 11` authoritative, and commits |
+  | 4 | commits its version-10 verdict | |
+
+  **The occurrence lock serializes assessment writers; it says nothing to the writers that advance
+  the inputs.** A's re-read was true when it was taken and false when it committed, and under
+  `READ COMMITTED` nothing stands between the two. Raising the isolation level does not close it
+  either: under snapshot isolation A would simply not see version 11, and `SERIALIZABLE` detects a
+  cycle of read-write dependencies, which a single one — A reads what the other writes, and the
+  other reads nothing A writes — does not form. **So the guarantee has to be taken, not inferred
+  from an isolation level.**
+
+  **The locking protocol, shared between assessment writers and input writers.** The two stamps
+  that live in rows are locked; the third needs no lock, for a reason worth stating:
+
+  | Input | Assessment writer takes | Input writer takes | Why |
+  | --- | --- | --- | --- |
+  | The card row | **shared** (`FOR SHARE`) | **exclusive** (`FOR UPDATE`) before advancing `version` | a shared lock held to commit makes the advance wait; the advance's exclusive lock makes a new assessment wait |
+  | The release's inventory-version row | **shared** | **exclusive** before advancing `inventory_version` | the same, for the input the owner's race turns on |
+  | The verdict-logic generation | **nothing** | — | it is a build constant: it cannot move inside a running process, so within one binary there is nothing to race against — and **a constant cannot be locked**. The rolling-deploy case is a stated limitation below, not a lock this protocol omits |
+
+  **Lock order is fixed and input writers never reach the other way:** an assessment takes
+  *occurrence → card → inventory-version*, always in that order, and an input writer takes **only**
+  its own row and never an occurrence row. With no writer holding an input row while waiting for an
+  occurrence, there is no cycle, so no deadlock — and the locks are held only across the short
+  write phase, never across the judging, which keeps the EDR-EVENTBUS-01 D5 constraint above
+  intact.
+
   **The commit protocol, in order:**
 
   1. **Capture** the input identity: the three stamps, plus the component identity and version and
@@ -1213,30 +1249,66 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   2. **Compute** the verdict, outside any transaction.
   3. **Open** the transaction and **take the occurrence row for update**, so no second assessment
      of this occurrence can interleave from here on.
-  4. **Revalidate currency — the new step.** Re-read the three authoritative stamps. If **any has
-     advanced** past the captured snapshot, this assessment evaluated a world that no longer
-     exists: **discard the computed verdict, write nothing, and recompute from the latest inputs.**
-     In the table above, A discards at step 7 and `not_affected` stands.
-  5. **Only then check for change**, which is now a well-posed question: compare the captured
+  4. **Take the shared locks** on the card row and the release's inventory-version row, in that
+     order. From here the stamps **cannot advance** until this transaction ends: an input writer
+     wanting to advance either one blocks. If a shared lock cannot be had within a bounded wait,
+     **nothing is committed** — the assessment is discarded and retried, which is the owner's
+     "mark stale rather than commit" fallback.
+  5. **Revalidate currency**, now against stamps that are pinned. If **any has advanced** past the
+     captured snapshot, this assessment evaluated a world that no longer exists: **discard the
+     computed verdict, write nothing, and recompute from the latest inputs.** In the first race A
+     discards here and `not_affected` stands; in the second race the advance cannot occur at all,
+     because step 4 is holding it.
+  6. **Only then check for change**, which is now a well-posed question: compare the captured
      input digest with the occurrence's persisted `assessment_input_digest`. Equal and the status
      unchanged ⇒ nothing happens, the unchanged recalculation. Different ⇒ mint the next
      generation.
-  6. **Commit the six writes** of the write set above, atomically.
+  7. **Commit the six writes** of the write set above, atomically, releasing every lock.
 
   **The invariant, stated as the owner put it:** *an assessment may commit only if the input
-  snapshot it evaluated is still the current authoritative snapshot at commit time.* Step 4
-  enforces currency, step 5 enforces materiality, and conflating them is precisely what produced
-  the defect.
+  snapshot it evaluated is still the current authoritative snapshot at commit time.* Step 4 makes
+  the snapshot **hold** through the commit, step 5 enforces currency and step 6 enforces
+  materiality. Revision 14 had steps 5 and 6 and not step 4, which is why the invariant was stated
+  but not enforced.
 
   **The retry is bounded and cannot livelock.** A discarded assessment is recomputed, and after a
   small number of discards the occurrence is simply left to the re-judge sweep — which will find
   it stale by its stamps and judge it against whatever is current then. An occurrence whose inputs
   are churning faster than it can be judged is a sweep's problem, not a spin loop's.
 
-  **The gate is a test, not a reading of this paragraph.** I4 ships a concurrency regression that
-  drives exactly the interleaving above — an older inventory read committing after a newer one —
-  and asserts that the newer verdict survives and that **no second generation is minted** for the
-  discarded assessment. Different occurrences never contend, so this costs nothing in throughput.
+  **The gate is a test, not a reading of this paragraph.** I4 ships a concurrency regression
+  driving **both** races and asserting four things:
+
+  | | The test drives | It asserts |
+  | --- | --- | --- |
+  | 1 | a newer assessment commits **before** the older worker takes the occurrence lock (the revision-13 race) | the newer verdict survives |
+  | 2 | an input stamp is advanced **after** the older worker's currency check and **before** its commit (the revision-14 race) | the advance blocks until the assessment ends, and the stale verdict never becomes authoritative |
+  | 3 | both | **no stale generation is minted** — a discarded assessment leaves the generation counter where it was |
+  | 4 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
+
+  Different occurrences never contend, and an input writer contends only with assessments of
+  occurrences that actually read it, so this costs nothing in throughput on unrelated work.
+
+  **One residual window is stated rather than claimed closed: a rolling deploy.** Two binaries
+  holding different verdict-logic generations can both judge one occurrence, and no lock helps
+  because the differing input is a compiled constant, not a row. **What the sweep does and does
+  not fix** is the part worth being exact about, since it applies to any stale commit:
+
+  - **The row converges.** A verdict stamped at a superseded generation is behind the current
+    constant, so the re-judge sweep finds it stale and judges it again — the stored state ends up
+    right (`000009_match_verdict_generation` exists precisely so a logic change counts as
+    staleness).
+  - **The notification does not.** The stale commit has already minted a generation and published,
+    and **an event cannot be unsent**: the sweep's correction is a de-escalation, which O7's
+    proposal does not send at all, so the operator is left holding one alert that the estate no
+    longer agrees with.
+  - So "the sweep heals it" is true of the data and false of the people, which is why the two
+    row-backed stamps are **locked** rather than left to converge. For the constant the exposure is
+    bounded by the deploy window and accepted knowingly; the alternative — draining assessments
+    across a deploy — buys a rare false alarm at the cost of a standing operational constraint.
+
+  This is the one place in D9 where the invariant is **bounded rather than absolute**, and it is
+  recorded here so a later reader does not discover it as a surprise.
   - **Which transitions are eligible** is O7's, like every other notification policy. Proposal:
     the ones that **establish or worsen** applicability — into `affected`, and `cleared → open` —
     because those are the ones somebody must act on. De-escalations (`affected → not_affected`,
@@ -1757,7 +1829,7 @@ case for an issue that already has one.
 **All eleven are open, and none is resolved by being written down here** (the owner's note, every
 round since revision 7). A proposal below is what this record recommends and what an
 implementation will assume **if nothing is said** — never a decision, and none of it becomes one
-by having survived fourteen revisions. Each is confirmed, changed or refused by the owner at its
+by having survived fifteen revisions. Each is confirmed, changed or refused by the owner at its
 step:
 
 | Confirmed at | Choices |
@@ -1769,8 +1841,9 @@ step:
 | I8 | O7 |
 | I9 | O10 — and O1 again, for correlation-referenced records |
 
-**Revision 14 adds no new owner choice** — its one correction is a commit protocol and a test,
-which decide nothing that belongs to the owner. Design approval of this record is approval of the
+**Revision 15 adds no new owner choice** — its one correction is a locking protocol and a test,
+which decide nothing that belongs to the owner; the owner's own review records "New owner
+decisions: None". Design approval of this record is approval of the
 **shape** — not of these eleven and not of any table. The domain-model gates at I1, I3, I4, I5 and I9 stay separate. Where the owner's reviews
 said what a proposal must *cover*, the proposal was sharpened rather than answered: O1 and O5 on
 what retention may never prune, O7 on notification eligibility, O9 on what an acceptance must
@@ -1807,7 +1880,7 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index (**owner approval required** — new tables + API). Migrations under `internal/knowledge/adapters/store/migrations/`; the endpoint exists already and its new fields are spec-first in `api/knowledge.openapi.yaml`, handlers generated by `make generate-api-knowledge` | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
 | I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
-| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set, the occurrence lock, the **`inventory_version`** stamp and the **currency revalidation** after the lock (D9, **F4**); plus the **concurrency regression** that drives a stale-read commit and asserts the newer verdict survives. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once, never on a recalculation, and **never from a stale inventory read** |
+| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set, the occurrence lock, the **`inventory_version`** stamp, the **shared locks** on the card and inventory-version rows and the **currency revalidation** under them (D9, **F4**); plus the **concurrency regression** covering **both** races — a newer assessment committing first, and an input advancing between the currency check and the commit. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once, never on a recalculation, and **never from a stale inventory read** |
 | I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
 | I6 | GUI: the Overview as in D8, including the completeness qualification of §2/D8. **O9 is asked here** — whether this ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, and if so that acceptance is recorded | The view shows action, and says both what it could not check and what it cannot vouch for |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
@@ -1831,7 +1904,7 @@ implementation contract of the step that builds them:
 | F1 | The Case-lifecycle event contract — payloads, actors, `case_version`, idempotency boundary, schema registration | **I9**, before implementation approval |
 | F2 | The workstream `disposition_code` vocabulary, as a governed set | **I9**'s domain-model approval |
 | F3 | The completion audit contract for an incomplete report exposure | **I9**'s domain-model approval |
-| F4 | The atomic write set, the occurrence-row lock, **and the post-lock currency revalidation against monotonic input stamps** (strengthened in revision 14 — the lock alone allowed a stale assessment to overwrite a newer one) | **I4** where the verdict path is built, with its concurrency regression as the gate; **I8** for the notification side |
+| F4 | The atomic write set, the occurrence-row lock, the currency revalidation against monotonic input stamps, **and the shared/exclusive locking protocol that holds those stamps from validation through commit** (strengthened twice: revision 14 added the revalidation, revision 15 made it enforceable — sampling a stamp is not holding it) | **I4** where the verdict path is built, with its two-race concurrency regression as the gate; **I8** for the notification side |
 
 Whether baseline approval is **conditional** on these is **O11**, asked at I0 — because the owner's
 own closing check was that an unconditional approval could be read as permission to proceed.
@@ -2246,3 +2319,28 @@ time, and it is now stated in D9 so a fourth instance has somewhere to be caught
 decides nothing that belongs to the owner. O1 to O11 are untouched and unanswered. The owner's
 note that **O11 must remain open until explicitly confirmed**, notwithstanding this record's
 recommendation of conditional approval, is recorded in its row.
+
+#### Round 14 — the owner's review of revision 14 (2026-12-02)
+
+Disposition: **architecture retained; the correction directionally sound but not complete.** The
+owner accepted the currency-versus-change distinction as the right one — "a digest comparison
+alone cannot establish freshness" — and found **one** remaining P1 in the same contract.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **The currency check is sampled, not held.** Revision 14 re-read the input stamps after taking the occurrence lock, which is true at the moment of reading and may be false at the moment of committing: A computes against `inventory_version = 10`, locks, re-reads 10 ✓, another transaction makes 11 authoritative and commits, and A then commits its version-10 verdict. The occurrence lock serializes **assessment writers** and says nothing to the writers that **advance the inputs** | A **shared/exclusive locking protocol spanning both sides.** An assessment takes **shared** locks on the card row and the release's inventory-version row after the occurrence lock and holds them to commit; a writer advancing either stamp must take it **exclusively**, so it blocks. The protocol is written out with a **fixed lock order** (occurrence → card → inventory-version) and the rule that input writers never take occurrence locks, so no cycle and no deadlock; locks are held only across the short write phase, leaving the EDR-EVENTBUS-01 D5 read/write separation intact. A shared lock not obtainable within a bounded wait **discards and retries rather than committing** — the owner's "mark stale" fallback. The **verdict-logic generation needs no lock** because it is a build constant that cannot move inside a running process, and a constant cannot be locked; the rolling-deploy window is recorded as a **stated limitation** rather than claimed closed. That note carries a correction worth keeping: the sweep converges the stored row, but **an event cannot be unsent**, so a stale commit leaves one alert the estate no longer agrees with. "The sweep heals it" is true of the data and false of the people — which is the reason the two row-backed stamps are locked instead of left to converge | D9 |
+
+**Why raising the isolation level is not the answer**, recorded because it is the first thing an
+implementer will reach for: under snapshot isolation A simply would not see version 11, and
+`SERIALIZABLE` aborts on a **cycle** of read-write dependencies, which a single edge — A reads what
+the other writes, the other reads nothing A writes — does not form. The guarantee has to be taken
+explicitly, not inferred from a level.
+
+**The test now covers both races and four assertions** (the owner's list): a newer assessment
+committing before the older worker locks; an input advancing between the currency check and the
+commit; no stale generation minted for a discarded assessment; and bounded retries falling through
+to the sweep.
+
+**No new owner choice** — the owner's own disposition records "New owner decisions: None". O1 to
+O11 are untouched and unanswered, with O11 still awaiting explicit confirmation and O7 still
+needing all six of its dimensions decided.
