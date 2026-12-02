@@ -1,14 +1,66 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-01, revision 3 the same day.** Design only, nothing is built. The
-owner answered the four framing questions (section 3). Revisions 1 and 2 were each reviewed on
-the owner's side with the result "revise before approval"; revision 2 took in the first review
-and five policy answers (section 3.1), revision 3 takes in the second review and two more
-answers (section 3.2). Each step in section 6 waits for the owner's go.
-Date: 2026-12-01
+Status: **ACCEPTED as the CONDITIONAL DESIGN BASELINE — owner decision, 2026-12-02, on revision
+16.** Design only; **nothing is built and no implementation is authorised.** The owner answered
+**O11** that day: revision 16 is the conditional design baseline, the condition being the recorded
+**F1-F4** implementation gates — F1, F2 and F3 settled at **I9**'s domain-model approval, F4 at
+**I4** and **I8** (section 6). **O1 to O10 stay open** until their gates, and baseline acceptance
+answers none of them.
+
+**Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
+replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
+review of revision 17 found the **lowering** side unspecified, and undoable by the generation it
+fences out — an operator rolls back from 12 to 11, a generation-12 process restarts, the ordinary
+*greater ⇒ advance* rule takes it straight back to 12. The fence now records **whether its value
+was chosen deliberately** (`pinned`), so a pinned fence denies a higher generation both advancement
+and assessment; and the lowering itself is specified — exclusive lock, expected-generation check,
+fence change and audit row in one transaction. Both land inside **F4**'s existing gate, and only
+D9 and the I4/F4 test contract changed.
+
+Revisions 16 and 17 preceded it: 16 took in the review of revision 15, moving the logic generation
+into a lockable fence row; 17 made the fence advance a compare-and-advance under the row lock.
+
+**What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
+that become cards the engine judges, and a PSIRT Case that holds one issue across products.
+**Section 4 is the contract** — D1 to D15, and it is the only place to read the current design
+from. Section 5 holds the owner choices — **ten still open**, O11 answered — and section 6 the
+implementation sequence, each step gated separately.
+
+**Where it stands.** Eighteen revisions, sixteen review rounds. The architecture has been accepted
+across the last five rounds and is not reopened here: the responsibility boundaries, the matching
+ladder, human authority over issue correlation, the Case/workstream/exposure model and the
+engine-verdict/Position separation are settled. **Revision 16 finishes one contract** — D9's
+commit protocol, which three rounds have now worked on. Revision 14 added a currency check,
+revision 15 made it hold for the card and the inventory, and the owner's review of revision 15
+found the last hole: the verdict-logic generation was a compiled constant, so a rolling deploy
+could still commit a superseded assessment, and that was **documented as a window rather than
+controlled**. Revision 16 moves the generation into a lockable **fence row**, which makes all
+three inputs uniform; adds the input writer's own **one-transaction** contract for content plus
+stamp; and extends the I4 regression to real database locking over all three races.
+
+**The architecture the owner has accepted**, and the line the whole record is built on: *the
+engine establishes technical evidence; Governance owns authorised decisions.* An engine verdict
+may move a view and must never become an enterprise Position.
+
+**The approval gate, now exercised.** What the owner accepted on 2026-12-02 is the **design
+baseline only**: the domain-model approvals at I1, I3, I4, I5 and I9 remain separate gates,
+**implementation is unauthorised** until its step is explicitly approved, and release readiness
+remains conditional on O9 and on the two inherited defects of section 2. Acceptance of the
+baseline is not permission to proceed on F1-F4 — that was the whole point of asking O11 rather
+than assuming it.
+
+**Review history is in section 3.2, per-round detail in Appendix A.2** — moved out of the
+decisions on the owner's editorial note, so the contract is read from section 4 rather than
+reconstructed from the history. **On the revision number:** each round's task asks for
+"revision 4"; this is revision 18 because sixteen review rounds and one dependency disclosure
+have followed revision 3, and the number counts revisions of this document.
+Date: 2026-12-01, last revised 2026-12-02
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
-EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01.
+EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01 (D5, the Finding seam). Revision 4 adds the
+contracts it has to name: EDR-EVENTBUS-01 (D5-D7, D9), EDR-VERDICT-01 (D2, D5, D7),
+EDR-SECURITY-01 (F1), EDR-DELIVERY-01 (N-M0), EDR-EVIDENCE-01 (D3), EDR-SCORING-01 (7.1),
+EDR-CORRELATION-01 (D3).
 
 ## 1. Why this record exists
 
@@ -19,7 +71,9 @@ read keeps only the newest 2,000 (10 pages of 200). The same read skipped 660 CV
 Backlog `PSIRT-WINDOW-1`.
 
 **Why a bigger page is not the fix.** The page is 200 on purpose: a wide window at NVD's full
-page size came back as a stream reset (measured 2026-10-21, see `nvdPublishedPageSize`). And
+page size came back as a stream reset (measured 2026-10-21; `nvdPublishedPageSize` in
+`internal/knowledge/adapters/feed/nvd_client.go`, the greenfield feed client — **not** the frozen
+`internal/adapter/nvd/`, which the fifth review mistook it for; Appendix A). And
 the owner's review of 2026-12-01 names the real fault: the alert does **discovery, product
 matching, assessment and showing in one page read**. A larger limit moves the failure further
 out. It does not remove it.
@@ -51,7 +105,29 @@ A second copy would give two systems that disagree, so this design **reuses** th
 | KEV, EPSS, OSV, vendor feeds | Existing feeds and sweeps | Unchanged |
 | NotificationRecord | Communication (mail, Teams, tickets) | Gains one route (D9) |
 
-**The real gaps are four:**
+**Reusing those mechanisms inherits their open defects, and two are tracked.** This record builds
+on the engine match and on Governance's mirror of the occurrence verdict, so it inherits whatever
+is wrong with them; it does not fix them and must not be read as claiming they are sound:
+
+| Tracked defect | What this record rests on it | Effect if unfixed |
+| --- | --- | --- |
+| **KN-CLAIM-1** (`docs/BACKLOG.md`, HIGH, filed 2026-09-16) — an upstream project name that is not a substring of the distro package name classifies the **real carrier** as `scope`, and a scope-only Finding silently leaves the triage queue | D4 rung 2 keys a candidate on package identity, and D5 hands the card to the same classifier. Measured on `CVE-2023-31122`: `http_server` vs `httpd` returns `scope` for three genuine carriers | A PSIRT candidate can become a Finding that drops out of the queue at priority 0. The ladder would be working and the row still unranked |
+| **GOV-MIRROR-1** (`docs/BACKLOG.md`, MED-HIGH, filed 2026-09-16) — nothing checks that Governance's occurrence-verdict mirror agrees with Knowledge. Measured on one release: Knowledge 192 cleared, Governance 132 — **60 diverged, undetected for six days**, invisible to `/healthz`, `/readyz`, feed health, the relay and every reader cursor | D5 maps "cannot tell" onto the verdict and its Governance mirror, and says Governance never re-derives it — which is the correct design and exactly why a bypassed write diverges permanently | The Overview's engine-verdict filter family (D8) can disagree with the stored mirror, and nothing says so |
+
+Neither is this record's to fix — the emission invariant already holds in code, so the gap is
+reconciliation, which belongs to EDR-VERDICT-01's line of work, and the classifier belongs to
+EDR-CORRELATION-01 D3/D4. They are named here because a PSIRT queue built on a classifier that
+can mark a carrier `scope` inherits a false negative, and because D8's two filter families are
+only as honest as the mirror behind them.
+
+**What follows for this design** (owner P2, revision 9): **PSIRT completeness and queue
+correctness cannot be claimed while either defect is unresolved or not explicitly accepted.** A
+clean PSIRT Overview is not proof that every relevant component was classified correctly or that
+the Governance mirror is current. D8 states what the view therefore says about itself, and
+whether step I6 ships under that qualification is open choice **O9**.
+
+**The real gaps are five** (it said four through revision 3, while already listing five — the
+fifth arrived with D11 in revision 2 and the count was not corrected; third review):
 
 1. Discovery runs only on a page view and stores nothing (A, E, F).
 2. A candidate is only shown; it never becomes a card the engine can judge (D).
@@ -63,58 +139,70 @@ A second copy would give two systems that disagree, so this design **reuses** th
 
 | # | Question | Answer |
 | --- | --- | --- |
-| Q1 | What enters the PSIRT intelligence system | **CVEs and vendor advisories first.** Customer reports and non-CVE issues later, with their own intake |
+| Q1 | What enters the PSIRT intelligence system | **Scope: CVEs, vendor advisories, customer reports and non-CVE security issues.** Delivery order: CVEs and advisories first, reports and non-CVE issues at I9 — *sequencing, not scope* (amended, revision 10) |
 | Q2 | How a CVE is matched to our products | **Hybrid.** Exact matches count as matches; alias and name matches are shown only as candidates |
 | Q3 | What Themis stores | **A slim index of every CVE, full records only for ours** |
-| Q4 | How much workflow Themis owns | **Discovery, association and triage.** Remediation work stays in the ticket system, linked from the case |
+| Q4 | How much workflow Themis owns | **Discovery, association, triage, investigation, ownership, assessment, remediation *coordination* and closure.** External ticketing stays the execution mechanism for remediation work; Themis owns the PSIRT lifecycle around it (amended, revision 10) |
 
-### 3.1 The review of revision 1 and the owner's policy answers (2026-12-01)
+**Q1 and Q4 are amended by the owner's review of revision 10**, which found both narrower than the
+agreed direction. Their earlier wording is kept here because they are the framing decisions later
+scope is read against, and the difference matters:
 
-Revision 1 was reviewed on the owner's side. Disposition: **revise before approval**; keep the
-four owners and the ingestion and matching direction; correct the domain model first. Each
-comment and how it is settled:
-
-| Review comment | Settled as | Where |
+| | Said through revision 10 | Reads from revision 10 on |
 | --- | --- | --- |
-| P1: "the case is the Finding" is too narrow | A PSIRT Case is its own record: one per issue, a workstream per product, linked to the Findings of the releases | D7 |
-| P1: the issue model must not need a CVE | The issue has its own id; a CVE id, an advisory id and a report id are identifiers of it. The build order of Q1 stays | D11 |
-| P1: issue identity and source correlation are undefined | Source records keep their own id; joining them is a recorded, reversible act | D12 |
-| P1: triage state and assessment state are mixed | Case lifecycle, product workstream, release exposure, Position and triage state are five separate things | D7 |
-| P2: what an undecidable engine result becomes | An open Finding labelled "cannot tell", never shown as affected | D5 |
-| P2: component alias is not issue correlation | Two records, two approvals; an alias never joins two issues | D6, D12 |
-| P2: the index needs a source and coverage contract | Per-source checkpoint and status, change history, withdrawn rows kept, "not covered" apart from "no match" | D2, D3, D8 |
+| **Q1** | "CVEs and vendor advisories **first**. Customer reports and non-CVE issues **later**, with their own intake" | Reports and non-CVE issues are **part of the intended architecture from the outset**. What is deferred is their *delivery* (I9), not their place in the model. This is what D11 and D15 already build, and what makes "nothing is re-keyed when reports come" (D2) a requirement rather than a courtesy |
+| **Q4** | "Discovery, association and triage. Remediation work **stays in the ticket system**, linked from the case" | Themis owns **the PSIRT lifecycle**: investigation, ownership, assessment, remediation **coordination**, ticket linkage, workstream progress and closure. The ticket system **executes** remediation; owning the coordination of it is not the same as replacing it, which is what "stays in the ticket system" was read as |
 
-The owner's five policy answers:
+Nothing in section 4 changes for this amendment — D7's workstreams, D13's opening and D14's closure
+already implement the broader lifecycle, and "Themis does not become a second ticket system" (D7)
+is the boundary that remains exactly where it was. What changes is that the framing no longer
+contradicts them.
+
+### 3.1 The owner's policy answers (P-1 to P-7)
+
+These are decisions, not review narrative, so they stay here. Each was given in the round named.
 
 | # | Question | Answer |
 | --- | --- | --- |
 | P-1 | What opens a PSIRT Case | **A person, plus a rule the owner sets.** Default rule: an engine-confirmed match that is Critical, High or known exploited |
 | P-2 | The engine cannot tell the version | **An open Finding, labelled "cannot tell"**, never shown as affected |
-| P-3 | Who joins source records into one issue | ~~A link the source itself states is joined automatically; any other join waits for a person.~~ **Replaced by P-7 (section 3.2).** Every join can be undone |
+| P-3 | Who joins source records into one issue | ~~A link the source itself states is joined automatically; any other join waits for a person.~~ **Replaced by P-7.** Every join can be undone |
 | P-4 | When a case can be closed | **The case owner closes it, with a guard:** refused while a linked Finding is undecided or an affected one has no ticket linked. Open tickets do not block |
 | P-5 | A customer report with no CVE | **The issue and its case are created in one step** when a person files it. A later CVE or advisory is joined to it |
-
-### 3.2 The review of revision 2 and two more answers (2026-12-01)
-
-Revision 2 was reviewed on the owner's side. Disposition again: **revise before approval**;
-keep the architecture, no broad redesign. Each comment and how it is settled:
-
-| Review comment | Settled as | Where |
-| --- | --- | --- |
-| P1: D12 let a source-stated link join automatically, against the owner's human authority | A person approves every join into a Security Issue. The engine's alias handling for its CVE cards is a different thing and stays (P-7) | D12 |
-| P1: the index was at once "one row per CVE" and "keyed by the source record" | Three identities, three records: source record, world CVE index, Security Issue | D2, D11 |
-| P1: the opening rule did not say which score it reads | Owner-set severity if present, else the selected original score with its source named; the trigger is recorded; a later change never closes or downgrades (P-6) | D13 |
-| P2: a workstream was "per affected product", but a case can open on a candidate | The workstream is per **associated** product and confirms nothing | D7 |
-| P2: the closure guard says nothing about a case with no Finding or with all not affected | Every close carries a recorded reason and evidence | D14 |
-| P2: can a workstream finish while the case is open | Yes. Workstream states are progress, never a Position | D7 |
-| P2: report intake can make duplicate issues | Possible duplicates are shown first; a person decides; nothing merges by itself | D15 |
-
-The owner's two answers:
-
-| # | Question | Answer |
-| --- | --- | --- |
 | P-6 | Which severity the automatic case-opening rule uses | **The owner-set severity when there is one, otherwise the original source score, with its source named.** Known exploited is a trigger of its own |
-| P-7 | Who joins source records into one issue (asked again, replaces P-3) | **A person for PSIRT, automatic for cards.** The engine keeps joining stated aliases for its CVE cards as today; joining records into a PSIRT Security Issue always needs a person |
+| P-7 | Who joins source records into one issue (replaces P-3) | **A person for PSIRT, automatic for cards.** The engine keeps joining stated aliases for its CVE cards as today; joining records into a PSIRT Security Issue always needs a person |
+
+### 3.2 Review history
+
+Eight review rounds, each sent back to revise. **The current contract is section 4 — read it
+there, not here.** This table exists for traceability: which round changed what, and where the
+change lives. The per-round detail is in **Appendix A.2**, moved out of the decisions on the
+owner's editorial note of revision 10 (the same conclusions were being restated in the revision
+history, the decisions and the open choices, leaving a reader to reconstruct the contract from
+three narratives).
+
+| Round | Reviewed by | What it settled | Landed in |
+| --- | --- | --- | --- |
+| 1 | owner | The Case is its own record, not the Finding; the issue needs its own identity; correlation and triage states separated. Five policy answers (P-1 to P-5) | D5-D7, D11, D12 |
+| 2 | owner | Human authority over every join (P-7 replacing P-3); three identities named apart; which score the opening rule reads (P-6); workstreams are progress, never a Position | D2, D7, D11-D13 |
+| 3 | independent | Buildability: the event contract, the source-statement version, the "cannot tell" mapping, the Finding-creation path, spec-first and migration homes, the alias write scope, queue ordering. Raised **O7** and **O8** | D2, D3, D5, D6, D8, D9, §5 |
+| 4 | independent | Event payload casing corrected to snake_case; the inbox dedup assumption stated. Five path findings **not taken** — the artifacts exist (Appendix A.1) | D9 |
+| 5 | independent | Repeat of the path findings, again not taken; produced the path-authority convention | Appendix A.1 |
+| 6 | owner | Three P1 contract defects: the digest covered mutable observation metadata; notification missed state escalation; the gathering rule contradicted O3. Plus five clarifications | D2, D3, D5, D7-D9, §5 |
+| 7 | owner | Four lifecycle contracts: a report attached to an issue with no case; workstream linking on consolidation; full timestamp precision; association identity across retirement | D3, D9, D14, D15 |
+| 9 | owner | Two P1 contract gaps: advisory-to-CVE cardinality; the existing Finding on a `not_affected` verdict. Plus the completeness qualification. Raised **O9** | D2, D3, D5, D7, D8, §5 |
+| 10 | owner | **Whole-document review.** Twelve findings, four P1: Q1/Q4 framing corrected to the agreed scope; verdict-change notifications; immutable statement identity behind each CVE assertion; report-sourced exposures. Plus eight contract gaps — workstream accounting at closure, separated case counts, bounded re-announce, the Registry permanent-failure path, the complete state-key vocabulary, the multi-occurrence aggregate rule, timestamp syntax limits, feed absence ≠ withdrawal. Editorial: this history condensed | §3, D2, D3, D5, D7-D9, D14, D15, §5 |
+| 11 | owner | Whole-document review; eleven of twelve revision-10 corrections confirmed. **Five gaps, one P1:** the verdict-notification generation named only the card version, so a changed component inventory could suppress a genuine transition; reports and non-CVE issues had no notification contract; three report-intake input combinations were undefined; the workstream closure disposition had no lifecycle; a disproved report-sourced exposure had no outcome. Raised **O10** | D9, D14, D15, §5 |
+| 12 | owner | **No architectural defect found; design-baseline approval recommended.** All five revision-11 corrections assessed resolved and twelve cross-section consistency checks sound. Four final contract clarifications (**F1-F4**): the Case-event contract to the association event's precision; a controlled `disposition_code` vocabulary; the completion audit for an incomplete report exposure; the atomic write set and occurrence lock behind the assessment generation. Raised **O11** — is the baseline approval conditional on F1-F4 | D9, D14, D15, §5, §6 |
+| 13 | owner | **Architecture retained; F1-F3 resolved, F4 partly.** One P1: locking the occurrence row serialized the writes but did not establish that the verdict being committed was computed from inputs still current, so an older assessment could overwrite a newer inventory's. Corrected with a post-lock currency revalidation against monotonic input stamps, plus a concurrency regression. No new owner choice | D9, §6 |
+| 14 | owner | **Architecture retained.** One P1: the currency check was a post-lock *read*, so an authoritative input could advance between the check and the commit — the occurrence lock serializes assessment writers but says nothing to input writers. Corrected with a shared/exclusive locking protocol that holds the input stamps through the commit, a fixed lock order, a bounded-wait fallback that discards rather than commits, and a two-race regression. No new owner choice | D9, §6 |
+| 15 | owner | **Architecture retained; the row-backed currency protocol accepted.** One P1: the rolling-deploy window was documented rather than enforced, so a superseded binary could still commit an assessment and send an irreversible notification. Plus two P2s: the input writer needed an explicit one-transaction contract for content plus stamp, and the regression needed to verify real locking rather than mock it. Corrected by moving the logic generation into an `active_verdict_generation` **fence row** — lockable, so uniform with the other two stamps — with startup and commit-time checks. No new owner choice | D9, §6 |
+| 16 | owner | **Baseline accepted conditionally (O11 answered); architecture retained.** One P1: the fence's own advance compared against a pre-lock read, so two concurrent deployments could **regress** it — generation 12 advances, generation 11 then writes 11 — recreating the obsolete worker the fence exists to stop. Corrected to a compare-and-advance under the row lock — `SELECT … FOR UPDATE`, re-read, advance only if strictly greater — with the seed race settled on the row key and its loser re-reading under the lock. Plus a P2: I0 still asked O11 after it was answered. No new owner choice | D9, §6 |
+| 17 | owner | **Baseline unchanged; one P2.** The fence's *advance* side was now sound but its **administrative lowering** was not specified, and was undoable by the generation it fences out: lower 12 to 11, a generation-12 process restarts, *greater ⇒ advance* returns the fence to 12. Corrected by recording whether the value was chosen deliberately (`pinned` — a pinned fence denies a higher generation both advancement and assessment) and by specifying the lowering: exclusive lock, expected-generation check, fence change and audit row in one transaction. No new owner choice | D9, §6 |
+
+A round is numbered by the revision it reviewed, and each produced the next revision. **There is
+no round 8:** revision 8 was not reviewed — revision 9 followed it as a dependency disclosure
+(the KN-CLAIM-1 / GOV-MIRROR-1 note in section 2), and the review then landed on revision 9.
 
 ## 4. Decisions
 
@@ -141,7 +229,7 @@ Three identities are kept apart (second review, P1). None stands in for another:
 | Identity | What it is | Key |
 | --- | --- | --- |
 | **Source record** | What one source published about one of its own identifiers, with every earlier version | the source and the source's own id (`nvd` + a CVE id, `cve.org` + the same CVE id, a vendor + its advisory id) |
-| **World CVE index** | A listing view for discovery: one line per published CVE, put together from the source records that name that CVE | the CVE id |
+| **World CVE index** | A listing view for discovery: **one line per known CVE identifier**, put together from the source records that name that identifier — whoever named it first | the CVE id |
 | **Security Issue** | The canonical issue that source records are joined to, by a person (D11, D12) | its own id |
 
 So the NVD record and the CVE.org record of one CVE are **two source records** with two
@@ -150,17 +238,115 @@ a view for listing; it is not the store of the source records and it is not the 
 registry. The first build may hold the source records in a compact form, but the three keys
 above are fixed from the first row, so nothing is re-keyed when advisories and reports come.
 
-The stored source records are **slim**, whatever the severity, scored or not (finding F). They
-hold only what is needed to list, sort, match and prove coverage:
+**A source record names zero, one or many CVEs, and the relationship is many-to-many** (owner P1,
+revision 9). The three keys above are right, but revision 9 described the CVE reference in the
+singular — "the CVE id it names when it names one" — which is true of an NVD or CVE.org record
+and **false of a vendor advisory**, the case D3 item 9 and step I7 exist for. An advisory
+`ADV-2026-001` naming CVE-A, CVE-B and CVE-C is **one** source record with **one** vendor-owned
+identifier and **one** history, and the index needs **three** lines. Written in the singular, an
+implementer could reasonably store three copies of the advisory or keep only the first CVE id.
+Neither is correct, so the cardinality is stated:
 
-- the source, the source's own id, and the CVE id it names when it names one;
+| | Rule |
+| --- | --- |
+| **Source record → CVE** | **Zero, one or many.** The named-CVE set is a field of the statement, not part of the record's key. Zero is legitimate and necessary: a customer report (D15) or an advisory that names no CVE is a source record with no index line, which is what an issue with no CVE (D11) is built on |
+| **CVE line → source records** | **Many.** A line is referenced by every source record whose current statement names it — the NVD record, the CVE.org record and each advisory that lists it, each with its own score beside its own source |
+| **The advisory is never copied** | Its identity stays `(source, source_id)` and its history stays one chain. Three index lines reference one record; they do not own fragments of it. There is no per-CVE advisory row |
+| **The link carries provenance** | Each link records which **statement** of that record asserted it and when Themis read it, so "which version of this advisory first named CVE-B" is answerable from the link, not only from the record. The statement is named by an immutable id — the next block |
+
+**An advisory revision changes the links without touching the record's identity.** The named-CVE
+set is class-1 source-stated content, so it is **inside the digest**: adding CVE-D is a new
+statement under D3.3 — the current row is superseded, the new one becomes current, and the
+identity and history are untouched, which is exactly the behaviour already specified. What
+follows from it:
+
+- **A CVE added** by the new statement gains a link, and its index line is created if no source
+  had named it yet — the `named_only` path of the identifier-keyed block below.
+- **A CVE dropped** by the new statement loses the link **from the current projection only**. The
+  superseded statement keeps it, so "this advisory used to name CVE-C" stays answerable, and the
+  **index line is never deleted** — it is a known identifier whatever any one source now says,
+  and O1/O5 retention protects a line and the records behind it while anything references them.
+- **Only the affected lines are rebuilt.** The projection is derived per link, so a revision that
+  changes one CVE of three does not disturb the other two.
+
+**A statement has an immutable id, and the assertion is keyed by it** (owner P1, revision 10).
+Revision 10 said a link "records which statement asserted it" without saying how a statement is
+named — and the obvious candidate is wrong: **the digest cannot be the key**, because D3.3 defines
+a revert as a new statement whose digest equals an earlier one, so a digest can legitimately
+repeat. The three-part answer:
+
+| | |
+| --- | --- |
+| **`statement_id`** | The immutable identifier of one history row: assigned when the row is written, never reused, never changed, and never derived from content. It is the append-only history table's own key (D3.3), and it is what every assertion and every audit reference points at. The **digest** stays what it is — the identity of the *content*, used to tell a retry from a revision — and the two are not interchangeable |
+| **Assertion records (history)** | Append-only, one row per `(statement_id, cve_id)`. A statement naming three CVEs writes three assertions. They are never updated or deleted, so the record of what was asserted when survives every later revision |
+| **Current links (projection)** | Derived: the assertions of each source record's **current** statement, i.e. `(cve_id, source, source_id, statement_id)` where that `statement_id` is the current one. This is a projection and may be rebuilt from the assertions at any time |
+
+**Add, remove, re-add is therefore three assertions and one current link, unambiguously.** An
+advisory that names CVE-C, drops it, then names it again produces statements S1, S2, S3 with
+assertions `(S1, CVE-C)` and `(S3, CVE-C)` — S2 asserts nothing about it — and exactly one current
+link, pointing at S3 while S3 is current. The question "is this CVE asserted now" is answered by
+the projection; "has it ever been, and by which version" by the assertions; and the two can never
+disagree, because one is derived from the other.
+
+**Which assertion is active when several source records name one CVE** is not a contest: each
+source record contributes **its own** current link, and the index line shows them side by side as
+D2 has said from the first revision — one line, each source's score beside its source, nothing
+merged. There is no single "active assertion" per line, and nothing has to choose between sources.
+
+This is a data-model contract, not a new decision: the index was already a projection over source
+records (above), and this says what its grain is when one record speaks about several CVEs, and
+what names the statement behind each assertion.
+
+**An index line is keyed by a CVE *identifier*, not by a CVE having been published** (owner P2,
+revision 6). Revision 6 said "one line per published CVE" and then allowed a vendor advisory to
+create a line before NVD or CVE.org had the CVE at all — two different ideas under one word. The
+identity is the identifier string; **who first named it and whether any source has published it
+yet are recorded as attributes of the line, not as conditions of its existence**:
+
+| On the line | What it says |
+| --- | --- |
+| `cve_id` | the identifier. The key, and the only thing the identity depends on |
+| `first_named_by` | which source first named this identifier, and when Themis saw that |
+| `publication_status` | per source: `published` (that source has a record for it), `named_only` (a source referred to it but no record exists there yet), `rejected`/`withdrawn` as the source says |
+
+So the line's identity never depends on the publication sequence of a particular source, and a
+line that exists only because an advisory referred to it is **visibly** that — it is not shown as
+an NVD-published CVE with missing fields, which would read as "we failed to enrich it" rather
+than "NVD does not have it yet".
+
+The stored source records are **slim**, whatever the severity, scored or not (finding F). They
+hold only what is needed to list, sort, match and prove coverage — and the fields fall into
+**two classes that must never be mixed**, because D3's digest covers the first and not the
+second (owner P1, revision 6):
+
+**Class 1 — source-stated content.** What the source said. This is the statement, and it is what
+the content digest of D3.3 covers:
+
+- the source, the source's own id, and **the CVE identifiers it names — zero, one or many** (the
+  many-to-many rule above; the set is content, so it is inside the digest);
 - `published`, `modified` (as the source states them);
-- `first_seen_at` and `last_seen_at` (when Themis read it; never the same thing as published);
 - the source status (a rejected or withdrawn record keeps its row and says so);
 - a short summary;
 - **that source's own score**; the index shows the scores side by side and never merges them;
-- the CWE ids; the affected vendor, product and package names that source gave;
-- the enrichment state (D3).
+- the CWE ids; the affected vendor, product and package names that source gave.
+
+**Class 2 — Themis observation metadata.** What *we* did, not what the source said. It is stored
+on the same row, it is **excluded from the digest**, and updating it creates no history row:
+
+- `first_seen_at` — when Themis first read **this statement**, so it is set once per history row
+  and never changes; and `last_seen_at` — when Themis last read it, which moves on every
+  unchanged re-read. Neither is ever the same thing as `published`;
+- the enrichment state and queue position (D3.7);
+- the read/attempt counters and the last error, if any.
+
+Only `last_seen_at` is mutable on a current row; the rest of class 2 is either set once or
+advisory. That is what makes "update class 2 in place" safe: the row's **content** is immutable
+once written, exactly as the digest asserts.
+
+The line between the classes is the question "would this field be the same if a different
+installation of Themis read the same source record?" Class 1 yes, class 2 no. A field whose class
+is unclear is class 2: wrongly excluding a source field loses a revision, wrongly including an
+observation field manufactures one on every poll, and only the second failure compounds.
 
 A source record is **not a card**: no Proposals, no reconciliation, no version ranges, no
 references, no lifecycle. Nothing in Governance reads it. It answers "what was published and
@@ -179,6 +365,19 @@ or two small records each. A note goes into EDR-KNOWLEDGE-01 D5 when step I1 is 
 - A rejected or withdrawn record keeps its row and its history.
 - Which source records are one Security Issue is a separate, recorded statement (D12). Two
   records that name the same CVE are listed on one index line; that is a listing, not a join.
+- **An advisory may name a CVE before NVD or CVE.org has one** (third review; the identity
+  consequence is the identifier-keyed block above). The index still creates the CVE-index row,
+  keyed by the CVE id string the advisory states and marked `named_only` for the sources that do
+  not have it; when NVD or CVE.org publish later, their source records join that existing index
+  row and their status becomes `published`. The line then shows
+  each new score beside its own source, and the index was never re-keyed.
+
+**Where this lives** (third review; CLAUDE.md spec-first rule, CONVENTIONS.md R2). The source
+records, their history and the index are Knowledge tables: migrations go under
+`internal/knowledge/adapters/store/migrations/` with up/down reversibility as a task gate, and
+each new package is registered in `scripts/check-coverage.sh`. The read surface over them is
+spec-first in `api/knowledge.openapi.yaml` with handlers generated by
+`make generate-api-knowledge` — never hand-edited.
 
 Retention: open choices O1 and O5.
 
@@ -189,26 +388,158 @@ Retention: open choices O1 and O5.
    pages until the source says the slice is done. There is no page budget that drops rows.
 2. **A checkpoint per source.** It moves forward only after a slice is stored. A failed slice
    is retried with backoff and is never skipped.
-3. **Writes are idempotent** by the source record's key (source + the source's own id) and
-   its version, so a retry makes nothing twice and never touches another source's record.
+3. **Writes are idempotent**, and "version" is a defined thing (third review; corrected on the
+   owner's P1 of revision 6). A **statement's version is the SHA-256 digest of its class-1
+   source-stated content** (D2) — and of **nothing else**. Content addressing is how Themis
+   already identifies an immutable document (EDR-EVIDENCE-01 D3), and here it is the only
+   identity that cannot disagree with the thing it identifies, because Themis computes it over
+   what Themis stored. `modified` is the source's own bookkeeping about its record: it is
+   recorded as what the source called it and is **inside** the digest as content, but it is not
+   the version, so a source that changes a field without moving `modified` is still seen.
+   - **Observation metadata is excluded, and this is the defect the owner caught.** Revision 5
+     said the digest covers "the fields listed in D2", and that list included `last_seen_at` and
+     the enrichment state. `last_seen_at` moves on **every** read, so every poll of an unchanged
+     record would have produced a new digest, hence a new statement, hence a history row and a
+     rebuilt index line — the exact opposite of the unchanged-read rule two bullets below, and
+     unbounded growth driven by the poll interval rather than by the world changing. The digest
+     covers class 1 only; class 2 is updated in place and **never** opens a revision.
+   - **Canonical serialization**, so the digest is deterministic across processes and versions:
+     the class-1 fields are serialized as a JSON object with keys sorted bytewise, no
+     insignificant whitespace, absent fields omitted rather than written as null, and
+     list-valued fields (the CWE ids, the affected names) sorted bytewise before writing — a
+     source that reorders a list has not changed its statement. The serialization is part of the
+     contract: changing it re-digests every record, so it is pinned by a test over stored
+     fixtures from the first row.
+   - **Timestamps keep every digit the source gave** (owner P2, revision 7). Revision 7 said
+     "RFC 3339 in UTC at second precision", which **truncates**: two statements whose only
+     difference is a sub-second `modified` would digest identically and the second would be read
+     as an unchanged re-read — losing a revision, in the one field most likely to be the only
+     thing that moved. The rule is **normalize the zone, never the precision**: convert to UTC
+     (`Z`), and keep the instant exactly as stated, including fractional seconds; a source that
+     states whole seconds keeps whole seconds. The one normalization applied to the fraction is
+     that trailing zeros are stripped and an all-zero fraction is omitted, so `…:00.100Z` and
+     `…:00.1Z` — the same instant written two ways — produce the same bytes. That is
+     canonicalization, not truncation: **the same instant always digests the same, and different
+     instants always digest differently**, at whatever precision the source works in.
+     **The accepted syntax and the precision ceiling are part of that contract** (owner P2,
+     revision 10), because "different instants always digest differently" is a stronger promise
+     than a representation can keep unless its limits are stated. Accepted input is **RFC 3339**;
+     the supported fractional precision is **nanoseconds**, the native precision of the
+     implementation's time type. Then:
+     - **Finer than nanoseconds** — a source stating more fractional digits than can be
+       represented is **not** rounded or truncated into the digest. The **source's original
+       string is preserved verbatim** and digested as given, because the alternative silently
+       breaks the guarantee this rule exists to make.
+     - **Unparseable or out-of-range** — the field is kept **verbatim as the source sent it**,
+       marked unparseable, and digested as that string. It is never silently dropped, never
+       replaced by a zero time, and never used for the current-vs-history ordering of D3.3,
+       which falls through to the next key as though the timestamp were absent.
+     - **A leap second** (`:60`) is accepted as written and preserved verbatim rather than
+       normalized to the following second, for the same reason: normalizing would make two
+       distinct source statements digest alike.
+     In short, **the digest never improves on what the source said.** Where the instant can be
+     represented it is canonicalized as above; where it cannot, the original bytes are the
+     statement.
+     The canonicalization test carries vectors for exactly this: fractional seconds at several
+     precisions, trailing-zero variants of one instant, and two offsets (`+01:00` and `Z`)
+     naming the same instant, which must collapse to one digest while two instants a
+     millisecond apart must not.
+   - **Uniqueness.** The history table is append-only on its own key. The *current* statement is
+     a partial unique index — one row per `(source, source_id)` where `superseded_at IS NULL` —
+     the same "one in force, every earlier one kept" shape as
+     `idx_finding_owner_severities_current` (`000027_owner_severity`).
+   - **Current vs history.** Current is the newest statement by the source's `modified`. **A
+     statement with no `modified` orders by `published`; with neither, it orders by its own
+     `first_seen_at`** — the read time stamped on that history row (the owner's clarification
+     list, revision 6). The three are tried in that order, the first one present decides, and
+     `first_seen_at` breaks any remaining tie, so the order is total and no two statements of one
+     source can both be current. A record that arrives stating an **older** `modified` than the
+     current row is stored as history and does **not** become current, so "current is the newest
+     statement" stays true whichever order the slices land in. A record with no `modified` never
+     displaces a current row that has one: an absent timestamp is not evidence of being newer.
+   - **Retry vs revision.** The worker computes the digest before writing. Digest equal to the
+     **current** row's ⇒ this is a retry or an unchanged re-read: `last_seen_at` moves, no
+     history row, no event, no index rebuild. Digest different ⇒ a new statement: the current row
+     gets `superseded_at`, the new row becomes current, and the index line is rebuilt. A digest
+     that matches some *earlier* history row but not the current one is a revert, which is a new
+     statement and is recorded as one.
+   - A write never touches another source's record: the key carries the source.
 4. **Two walks:** by publish date (new CVEs) and by modified date (a score or names that
    arrived later, a rejection). Whether the existing NVD watch pass can feed the index from the
    pages it already fetches is checked in I1; if it can, there is one NVD walk, not two.
 5. **Backfill** on first start: the last 30 days (open choice O2). **Reconcile** once a day:
-   re-walk the last few days to catch a late change.
+   re-walk the last few days to catch a late change. The knobs, in the convention the other
+   feeds already use (`THEMIS_<FEED>_ENABLED` / `_URL` / `_POLL_INTERVAL`, as
+   `cmd/knowledge/main.go` reads them for NVD and the re-discovery sweep), named here for I1 and
+   I2 and not built now (third review): **`THEMIS_PSIRT_BACKFILL_DAYS`** (default 30, O2),
+   **`THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS`** (default 3 — "the last few days" above),
+   **`THEMIS_PSIRT_POLL_INTERVAL`** (default 12h, as every other feed), and
+   **`THEMIS_PSIRT_ENRICH_LIMIT`** (the enrichment queue's per-pass bound, item 7). Each is
+   documented inline in `deploy/node.env.example` when its step lands (CONVENTIONS.md R2).
 6. **Health is stated, per source.** Each source has its own checkpoint, its own status and
    its own "covered up to <time>". A current NVD walk says nothing about CVE.org enrichment or
    a vendor feed. When a worker is behind or a source is down, every read says so, and names
    the source. A list is never presented as complete when it is not, and "not covered" is
    never shown as "no match".
+
+   **Absence from a feed is not withdrawal** (owner P2, revision 10). A record that was in an
+   earlier response and is missing from a later one could mean a withdrawal — or a pagination
+   fault, a source outage, a changed query window, a re-indexing, or a bug in this worker. Those
+   are indistinguishable from the outside, so:
+   - **Only an explicit source status** (`rejected`, `withdrawn`, as the source itself states it)
+     or a **defined source-specific reconciliation rule** may change a record's status. A rule
+     has to say what the source guarantees about completeness for a given query before it may
+     read a gap as a fact; absent such a guarantee there is no rule, and silence stays silence.
+   - **A missing record keeps its current statement untouched.** Its `last_seen_at` simply stops
+     advancing, which is observable without being an assertion.
+   - **Coverage and record lifecycle are separate axes.** A gap moves the source's *health*
+     ("covered up to", behind-since) and never the *record's* status. This is the same rule as
+     item 6's main clause, one level down: "not covered" must not become a statement about any
+     particular record, just as it must not become "no match".
+   The failure this forbids is the expensive direction: a source hiccup that silently retires
+   live records would clear Findings nobody decided, which is the one thing every other rule in
+   this record is arranged to prevent.
 7. **CVE.org enrichment is a queue**, not a lookup on a page view. Rows with no score or no
-   names wait in it, newest and highest first, paced to the source's limit, retried on error.
-   The queue length is visible. The cap of 200 per read and the 20-second budget go away.
+   names wait in it, paced to the source's limit, retried on error. The queue length is visible.
+   The cap of 200 per read and the 20-second budget go away (`PSIRTMaxCVEOrgLookups`,
+   `PSIRTLookupBudget` in `internal/knowledge/app/psirt.go`).
+
+   **"Highest first" needs a rule for a row that has no score, and this is it** (third review).
+   Today's read sorts the lookup list by score descending only — `fillFromCVEOrg` in
+   `internal/knowledge/app/psirt.go`, which is the **greenfield** Knowledge app ring and the
+   code this design replaces, not a frozen-monolith reference (fourth and fifth reviews both
+   doubted the path; verified in Appendix A, and the monolith holds no PSIRT file for it to be
+   confused with). That sort is deterministic solely because the list
+   it sorts was already ordered, and it puts the **unscored last** — so the 200-cap falls on
+   exactly the rows the lookup exists to fill, which is finding F again. A stored queue has no
+   pre-sorted input, so the order is stated in full. The key, top to bottom:
+
+   | | Key | Direction |
+   | --- | --- | --- |
+   | 1 | **Bucket**: scored rows before unscored rows | scored first |
+   | 2 | The score the index already selected as this row's original, **with its source named** (EDR-SCORING-01) — never a fresh maximum across sources, because D2 forbids merging them | descending |
+   | 3 | `published` as the source states it | descending |
+   | 4 | `modified` as the source states it | descending |
+   | 5 | The CVE id | ascending |
+
+   Key 5 makes the order **total**, so two workers and two reads agree and a re-run is
+   reproducible. The unscored bucket is therefore ordered newest-published first, which is the
+   intent today's comment states and the code does not reach. Known-exploited is **not** in this
+   key: the queue exists to fill a score and the affected names from CVE.org, while the exploit
+   signals come from the EPSS/KEV sweep, which is relevance-bounded to existing cards
+   (EDR-KNOWLEDGE-01 D5) and so says nothing about an index row that is not ours yet.
 8. **Opt-in, like every outbound feed** (`THEMIS_PSIRT_INGEST_ENABLED`, off by default): no
    silent outbound calls. Without it the PSIRT view says it is not fed.
 9. **Vendor advisories (Q1)** enter the same index as another source: an advisory lists its
    CVEs, each becomes or updates an index row with the vendor's names and severity beside the
    vendor as source. Built as its own step (I7), on the vendor feeds that exist.
+   **One advisory is one source record with one history, however many CVEs it names** (owner P1,
+   revision 9): the worker stores it once under `(vendor, advisory id)` and writes one index link
+   per named CVE, per D2's many-to-many rule. It does **not** store the advisory once per CVE —
+   that would give one document several identities and several histories, and a later revision
+   would then have to be applied N times and could half-fail. A revision that changes the named
+   set is one new statement whose links are recomputed; the checkpoint and the digest rules of
+   items 2 and 3 apply unchanged, because this is one record like any other.
 
 ### D4 — Matching is a ladder, and only the engine gives a version verdict
 
@@ -241,25 +572,140 @@ Today a name match is shown and nothing follows. New:
 2. For a candidate, Knowledge **gathers the CVE** (the existing on-demand gather, the same
    sources and fold path as the sweeps). This is inside EDR-KNOWLEDGE-01 D5: the card is
    created because a component we hold named it. **Gathering says nothing about
-   applicability.** It only puts the card where the engine can judge it; a confirmed alias
-   decides that the card is fetched, never that the CVE applies.
+   applicability.** It only puts the card where the engine can judge it.
+
+   **Which rungs gather, stated once and consistently** (owner P1, revision 6). Revision 6 said
+   "a confirmed alias decides that the card is fetched", which described rung 3 alone and
+   contradicted O3 — rung 2 is an exact package-identity candidate, not a person-confirmed alias,
+   and O3 has it gathering too. The policy, per rung:
+
+   | Rung | Gathers a card | Why |
+   | --- | --- | --- |
+   | 1 (match) | already has one | a match presupposes a card |
+   | 2 (`identity`) | **automatically** | the purl type, namespace and name are ours; this is evidence, not a name resemblance |
+   | 3 (`alias`) | **automatically** | a person already confirmed that the source's name means our component (D6) |
+   | 4 (`name`) | **no — waits for a person's action** | a generic name could otherwise fill the estate with cards |
+
+   Gathering is **fetching, never judging**: it creates no applicability decision, no Position
+   and no suppression, and **only the engine gives the version verdict** (item 3). What a rung
+   decides is whether the card is fetched; what the card applies to is never a rung's business.
+   This is O3's proposal, which the owner's revision-6 review restated as the required
+   behaviour; O3 stays listed in section 5 and is confirmed at I4 like every other choice.
 3. The releases that carry the component are **correlated against the new card**. The engine
    gives the version verdict, and each outcome has one defined treatment (owner, P-2):
 
    | Engine result | Treatment |
    | --- | --- |
    | Affected | A Finding in Governance, as for any CVE |
-   | Not affected by the stated range | The evidence and the association are kept in the history; no active Finding, not in the queue |
+   | Not affected by the stated range | The occurrence is **recorded with its verdict**; it is not an open carrier, so it does not put a Finding in the queue. What happens to a Finding that **already exists** is the next block — never a deletion |
    | Cannot tell | An **open Finding labelled "cannot tell"**. It is undecided, has priority and a deadline like any open Finding, and is never shown or counted as affected |
 
    The third row keeps the standing rule that a gap in evidence must never hide a live
    vulnerability (EDR-KNOWLEDGE-01 D13-D14: an undecidable range is never cleared;
    EDR-CORRELATION-01 D3: an unknown claim class acts as carrier).
+
+   **"Not affected" is two different situations, and revision 9 described only one of them**
+   (owner P1, revision 9). It said "no active Finding, not in the queue", which reads correctly
+   for an occurrence being assessed for the first time and dangerously for one that already has a
+   Finding — "no active Finding" could be read as deactivating it. A later vendor fix or a
+   re-judged range turning the verdict `not_affected` must never delete a Finding, close a Case
+   or touch a Position. So:
+
+   | | Then |
+   | --- | --- |
+   | **No Finding exists** | A not-affected engine result **does not create one.** The occurrence is still recorded with its verdict — EDR-VERDICT-01 D2 exists precisely so that "checked and fine" stays distinguishable from "never looked", which is what silently dropping the match used to destroy |
+   | **A Finding already exists** | It is **retained**, with all of its history. The occurrence verdict is mirrored through the existing `knowledge.component_verdict_changed` seam onto the Finding's component row (`OnComponentVerdictChanged`), and **nothing else happens**: no deletion, no archival, no Case closure, no change to any Position |
+
+   **Queue visibility is derived, not decided.** A Finding leaves the triage queue when every
+   carrier occurrence is cleared or covered by the Position, and cleared occurrences contribute
+   zero to priority while open ones are never discounted — re-derived from the mirrored state **at
+   read time**, which is how `000012_component_verdict` and EDR-VERDICT-01 D7 already define it.
+   So the Finding leaving the queue is a *consequence* of the verdict, not an act performed on the
+   Finding, and it reverses by itself if the verdict reopens.
+
+   **The line this protects is the one the whole record is built on.** An engine verdict is a fact
+   about software; a Position is an authorised decision. The engine may therefore remove a Finding
+   from a queue and must never *answer* it: a cleared occurrence is not a `not_affected` Position,
+   and only a Position suppresses (D8's two filter families say which a reader is looking at). The
+   acknowledged **GOV-MIRROR-1** dependency makes this sharper rather than softer — the mirror has
+   to converge, and convergence must stay a projection catching up, never an implicit governance
+   decision. A reconciler that may overwrite Governance's mirrored verdict must not be able to
+   reach a Finding's lifecycle or its Position.
+
+   **One Finding, many occurrences: the aggregate rule** (owner P2, revision 10). The verdict is
+   per **occurrence** while the queue is described per **Finding**, and a Finding routinely holds
+   several components — some cleared, one open, one later reopening. Stated explicitly:
+
+   - **The Finding stays one aggregate.** Occurrences are content on it (`finding_components`),
+     never separate Findings. No verdict change on any occurrence creates a second Finding for
+     the same (Release, Faultline), which is what makes the find-or-create of D5 idempotent in
+     both directions.
+   - **Each occurrence is mirrored independently and idempotently.** One
+     `knowledge.component_verdict_changed` carries one occurrence's new state and touches only
+     that component's row; a redelivery is a no-op; a change for a Finding that does not exist
+     yet is a no-op, not an error, because the `component_matched` that creates it carries the
+     same verdict.
+   - **Queue membership is recomputed from the complete current carrier set**, never adjusted by
+     a delta. A Finding is in the queue while **any** carrier occurrence is open and not covered
+     by the Position; cleared occurrences contribute zero to priority and open ones are never
+     discounted. So one occurrence reopening returns the Finding to the queue on the next read,
+     and one clearing does not remove it while another stays open.
+   - **Reopening resets nothing that a person decided.** It creates no Finding, re-opens no Case
+     by itself, and leaves the Position exactly as it stands — if that Position suppressed the
+     Finding, the disposition watcher is the mechanism that re-asks the question, not the verdict.
+
+   This is the existing architecture (EDR-VERDICT-01 D5/D7) rather than anything new; it is
+   written out here because this record describes the queue at Finding level and the verdict at
+   occurrence level, and the join between them was left implicit.
+
+   **Who opens the Finding: Governance, over the path that already exists** (third review).
+   Nothing here is a new write seam, and **Knowledge never writes Governance** — there are no
+   cross-context writes (CLAUDE.md; EDR-EVENTBUS-01 D11). Knowledge publishes
+   `knowledge.component_matched` as it does for every correlation; Governance's inbound consumer
+   dispatches it to `Coordinator.OnComponentMatched`, which find-or-creates the (Release,
+   Faultline) Finding (EDR-GOVERNANCE-01 D5;
+   `internal/governance/adapters/inbound/consumer.go`, `internal/governance/app/coordinator.go`).
+   That is already idempotent, so a redelivered match adds nothing. What a candidate changes is
+   only **which cards exist to be correlated** — not how a Finding is born. The association
+   event of D9 is a notification fact and opens nothing.
+
+   **What "cannot tell" is, in the columns that exist** (third review). It is not a new Finding
+   state and needs no new table:
+
+   Migration numbers are **per context** and unique only within one, so each row below carries
+   its full path: Knowledge and Governance each own a `000012`, and citing the bare numbers side
+   by side in revision 4 read as one sequence (fourth review).
+
+   | | Today's construct | Value |
+   | --- | --- | --- |
+   | The occurrence, in Knowledge | `faultline_matches.verdict_state`, added by `internal/knowledge/adapters/store/migrations/000007_match_verdict.up.sql` | `open` — and `open` is what every value other than `cleared_vendor_fix` already means, which is the fail-safe direction `VerdictState.IsOpen` encodes (`internal/knowledge/domain/verdict.go`) |
+   | Its evidence strength | `faultline_matches.verdict_grade`, same migration | `''` — there is no clearance to grade |
+   | Why | `faultline_matches.verdict_reason`, same migration | the premise, in words: no range for this component's world, or a version the comparator cannot read |
+   | The mirror, in Governance | `finding_components.verdict_state` / `_grade` / `_reason`, added by `internal/governance/adapters/store/migrations/000012_component_verdict.up.sql` | the same three values, mirrored by `OnComponentMatched`, never re-derived (EDR-VERDICT-01 D5) |
+   | The Finding | `findings` (Governance) | open and undecided, with priority and deadline as any open Finding. No Position, so nothing counts it as affected |
+
+   Both sides are **greenfield** tables in their contexts' own stores, built for EDR-VERDICT-01
+   (KN-VERDICT-1); neither is a frozen-monolith reference, and both — with
+   `internal/knowledge/domain/verdict.go` — are verified in Appendix A, which two review rounds
+   have now asked for. Knowledge is the authority on the
+   occurrence verdict — "these files already carry the vendor's fix" is a fact about software,
+   computed where the card's fixes and the comparators live — and Governance mirrors it so queue
+   membership and priority derive without a cross-context read. That is the division
+   `000007_match_verdict` and `000012_component_verdict` state in their own headers, and this
+   design adds nothing to it.
+
+   So the **state** is already expressible and nothing in the domain model has to change for it.
+   What does not exist is a **stable token to label and filter on**: `verdict_reason` is
+   documented as prose rendered verbatim by the drawer
+   (`knowledge.component_matched.v1.schema.json`), and an Overview filter cannot key on prose.
+   Adding a closed reason code beside the verdict is a domain-model change, so it is the owner's
+   to approve — **open choice O8**, asked at I4 with D7's record at I5.
 4. **A new SBOM re-opens the question.** When a release's correlation completes, its inventory
    is checked against the index, so an old CVE that only now meets a component becomes a
    candidate with today's association date.
 
-Which rungs gather by themselves is open choice O3.
+Which rungs gather by themselves is open choice O3; the per-rung table in item 2 is that
+proposal written out, and the two now say the same thing.
 
 ### D6 — The alias list
 
@@ -269,27 +715,103 @@ our component identity on the other, with a state: `proposed`, `confirmed`, `rej
 - `confirmed` raises every present and later match of that pair to rung 3.
 - `rejected` removes that pair from the name rung for good. This is how a known false alarm
   stops coming back.
-- Who, when and why are recorded; there is a history. Writing is admin-only.
 - The list is about names, not about one CVE, so it is reused across all releases and products.
 - **A component alias is not an issue correlation.** An alias answers "which of our components
   does this source name mean". Correlation answers "which source records are the same issue"
   (D12). They are two records with two approvals and two histories, and confirming one never
-  does the other.
+  does the other — the diagram at the end of this decision says it in one picture.
+
+**Who may write it, in the scope vocabulary that exists** (third review). An alias write
+requires an **`admin`** key on Knowledge's `/api/v1` edge. The vocabulary is closed —
+`admin` · `read` · `product:<id>` · `delivery:callback` (`internal/platform/auth/auth.go`,
+EDR-DELIVERY-01 N-M0) — and the floor must be stated as `admin` explicitly, because the
+mount-time method guard is not enough: `RequireWriteScope` passes any write-capable key, and a
+**product-scoped key is write-capable** (`internal/platform/auth/middleware.go`). A
+product-scoped key writing an alias would change matching for every other product, which is
+precisely what that scope exists to prevent. So the route is mounted behind
+`RequireScope(ScopeAdmin)`, which admin satisfies and a product grant does not. With auth off
+for single-context dev (`THEMIS_AUTH_DATABASE_DSN` unset, EDR-SECURITY-01 F1) there is no
+principal; the audit row then records that, and is marked as unauthenticated rather than dressed
+up as an identity.
+
+Audit fields per alias statement, as the owner-set severity already records them
+(`000027_owner_severity`):
+
+| Field | What it holds |
+| --- | --- |
+| `actor_id` | the authenticated principal's key id, resolved server-side and never taken from the request body, carrying the provenance prefix `key:` (authenticated) or `dev:` (caller-declared, auth off) — the `actorProvenance` rule of EDR-SECURITY-01 D10 (`internal/governance/adapters/http/handler.go`; it exists because until 2026-09-21 the recorded actor was whatever string the caller sent, and 138 rejections landed recorded as decided by an example address) |
+| `set_at` | when the statement was made |
+| `reason` | why, in the writer's words; required, also for a rejection |
+| `ended_at` / `ended_by` / `end_cause` | how a statement stopped being in force; the row itself is never rewritten or deleted |
+
+One row per pair is in force (a partial unique index where `ended_at IS NULL`); the history
+stays. The read and write surface is spec-first in `api/knowledge.openapi.yaml`.
+
+**The two approval paths, side by side** (third review, optional suggestion taken — an operator
+who confirms one of these believing it does the other is the error worth a picture):
+
+```
+   alias approval (D6)                        issue correlation (D12, owner P-7)
+   "this source name means our component"     "these source records are one issue"
+            |                                              |
+   raises the pair to rung 3 (D4)              shows the records together
+   for every release, every product            under one Security Issue id
+            |                                              |
+   decides nothing about any CVE               decides nothing about any version
+   opens no Finding, opens no case             opens no Finding, opens no case
+            |                                              |
+   reversible: `rejected` ends the pair        reversible: a split restores both records
+
+   Confirming one NEVER performs the other. Two records, two approvals, two histories.
+```
 
 ### D7 — The PSIRT Case, and the five things kept apart (Q4, review P1)
 
 Revision 1 said "the case is the Finding". That is withdrawn: a Finding is one CVE on one
 release, and a case must hold one issue across products.
 
+> **Needs the owner's approval at I5 — this is a domain-model change** (third review). The Case,
+> the workstream, the release exposure and the triage state are new Governance records, and a new
+> domain model is on the repository's "must ask" list, with the why, the alternatives, the impact
+> and the files affected (CLAUDE.md). **No such approval is on record**: the owner's "ok" of
+> 2026-12-01 was given to this record as a design, which is not approval of the model. The tables
+> go under `internal/governance/adapters/store/migrations/` with up/down reversibility as a task
+> gate, and the read and write surface is spec-first in `api/governance.openapi.yaml` with
+> handlers generated by `make generate-api-governance`.
+
 **The PSIRT Case** is a new record in Governance:
 
 ```
-PSIRT Case            one per issue: owner, lifecycle, history
-  Product workstream  one per associated product: its own owner and progress
-    Release exposure  one per release of that product: the component and the evidence
-      Finding         the existing Governance record for that CVE on that release
-        Position      the authorised decision
+PSIRT Case             one per issue: owner, lifecycle, history
+  Product workstream   one per associated product: its own owner and progress
+    Release exposure   one per release of that product: the component and the evidence
+      [Finding]        OPTIONAL — the existing Governance record for that CVE on that
+      │                release. Present only once the engine has judged; a candidate
+      │                exposure (rungs 2-4) has none, and that is not a missing row
+      └─ [Position]    OPTIONAL — and only under a Finding: the authorised decision.
+                       No Finding ⇒ no Position ⇒ nothing is affected
 ```
+
+**The bracketed levels are optional, and the nesting is not a promise that they exist** (owner
+P2, revision 6; the hierarchy read as though every exposure had a Finding under it):
+
+- A **release exposure may exist as a candidate**, with no Finding at all. It carries its rung
+  and its version status (`unknown` for a candidate) and is reviewed in Knowledge (D6).
+- An **engine-confirmed result creates or links the Finding over the existing Governance event
+  path** — `knowledge.component_matched` → Governance's consumer, never a cross-context write
+  (D5). The case links the Finding; it does not own it or create it.
+- A **Finding has its own Position**, and the Position is the only thing that says a release is
+  affected.
+- Therefore a **candidate must never be read as a Finding, and an exposure without a Finding is
+  not an affected release**. An exposure with no Finding and an exposure whose Finding is decided
+  `not_affected` are different states, and the Overview names which (D8).
+- **Optional means "not yet", never "no longer"** (owner P1, revision 9). An exposure that has a
+  Finding keeps it: a later engine verdict of `not_affected` does not take the level away, close
+  the workstream or close the case (D5). The bracket marks a level a candidate has not reached,
+  not one an engine result can remove. So the exposure's **version status** may change while its
+  Finding and Position stand — which is the same separation one level down.
+
+This is a clarification of the relationship, not a change to the domain model.
 
 Five things, each with its own state, none a copy of another:
 
@@ -297,7 +819,7 @@ Five things, each with its own state, none a copy of another:
 | --- | --- | --- |
 | Case lifecycle | Where the investigation of the issue stands | `intake`, `investigation`, `assessment`, `remediation_coordination`, `closed`; a closed case can be reopened |
 | Product workstream | Who handles it for one associated product, and how far | owner; `open`, `assessed`, `remediation_linked`, `done` |
-| Release exposure | Which component of which release, on what evidence | match or candidate rung; version status |
+| Release exposure | Which component of which release, on what evidence | **evidence kind**: engine `match`, candidate `rung 2-4`, or **`report`** — a person's statement from an intake (D15), which is evidence of a person and never of the engine; plus version status |
 | Position | The decision on one Finding | as today (`affected`, `not_affected`, `accepted_risk`, ...) |
 | Triage state | Whether a person has picked the item up | `awaiting_triage`, `under_investigation`, `triaged` |
 
@@ -326,24 +848,896 @@ Knowledge: confirm the alias, reject it, or leave it open.
 
 The PSIRT view reads stored rows only. It triggers no source call.
 
-- **Counters:** candidates and matches at Critical/High; awaiting triage; open cases; known
-  exploited; cases in remediation coordination.
+- **Counters:** candidates and matches at Critical/High; awaiting triage; known exploited; cases
+  in remediation coordination; and the four case-related counts below, **each its own measure**.
+- **Case counts are never one number doing several jobs** (owner P2, revision 10). "Open cases",
+  "issues with an open case" and "consolidations outstanding" are different questions that happen
+  to agree most of the time, and a single deduplicated count would be wrong exactly when it
+  matters:
+
+  | Counter | Counts | Differs when |
+  | --- | --- | --- |
+  | **Open cases** | actual open Case **records** | a merge left two open cases on one issue — this reads 2 |
+  | **Issues with an open case** | distinct **Security Issues** having at least one open case | the same situation — this reads 1 |
+  | **Consolidations outstanding** | duplicate **pairs** awaiting a person's consolidation (D14) | the same situation — this reads 1, and is the work item |
+  | **Issues awaiting a case** | issues flagged `case_required` (D15) with no case at all | always its own thing: an obligation nobody has discharged, which is not an open case and must not hide inside one |
+
+  Reading the first two together is how an operator sees a duplicate pair exists at all; the
+  third is what they act on. Collapsing any of them into "open cases" would make a backlog item
+  invisible in the one state where it needs doing.
 - **Investigation queue:** each row says what it is (match or which candidate rung), on what
   it matched, and the version status.
-- **Filters:** all intelligence; associated with our products; awaiting investigation;
-  applicable; not affected; known exploited; unscored or incomplete; recently updated; and
-  **newly associated**, which is not the same as newly published.
+- **Filters:** all intelligence; associated with our products; awaiting investigation; known
+  exploited; unscored or incomplete; recently updated; **newly associated**, which is not the
+  same as newly published; and the two applicability families below, which are **never merged
+  into one "not affected" filter**.
+- **The engine's verdict and the authorised Position are different filters, and the Overview
+  says which it is showing** (owner's clarification list, revision 6). They answer different
+  questions and can disagree, which is the whole point of AI-proposes/humans-decide:
+
+  | Filter family | Reads | Vocabulary |
+  | --- | --- | --- |
+  | **Engine version verdict** | Knowledge's occurrence verdict for this component (D5) | `affected` · `not_affected` · `cannot tell` · `unknown` (a candidate, not yet judged) · `not checked` (no SBOM, or the inventory could not be read) |
+  | **Governance Position** | the authorised decision on the Finding, when there is one | `not_affected` · `accepted_risk` · … as today, plus **undecided** and **no Finding** |
+
+  A row the engine calls `not_affected` with no Position is "the engine cleared it, nobody has
+  ruled"; a row with a `not_affected` Position is "a person or policy decided". Only the second
+  is a governed answer, and only the second suppresses. Collapsing them would let an engine
+  clearance read as an enterprise decision — the one confusion this whole record exists to
+  prevent. **A Finding whose engine verdict turned `not_affected` therefore leaves the queue
+  while keeping its Finding, its history and whatever Position it has** (D5): the queue filter
+  reads the derived open-carrier set, not a changed Finding, so it is a view moving and not a
+  decision being made.
 - **Intelligence health:** per source "current" or "behind since" and "covered up to", and the
   enrichment queue length. An empty list with a source behind reads "not covered", never "no
   matching issues".
 - The default list stays Critical and High. Every other row is one filter away.
 - The bulletin register of EDR-PSIRT-01 revision 3 is unchanged and joins the rows as today.
 
-### D9 — Notification
+**What a clean Overview does and does not prove** (owner P2, revision 9). The health line above
+covers the sources; it says nothing about the two inherited defects of section 2, and those bound
+what this view may claim:
 
-Knowledge publishes an event when a candidate or a match is first associated with a product.
-Communication routes it like the existing alerts. The message names the state (candidate or
-match) in its first line.
+- **PSIRT completeness and queue correctness cannot be claimed while `KN-CLAIM-1` or
+  `GOV-MIRROR-1` is unresolved or not explicitly accepted.** An empty or short queue is not proof
+  that every relevant component was classified correctly, nor that Governance's mirror is current.
+- Each bounds a different claim. **`KN-CLAIM-1`** means a genuine carrier may be classified
+  `scope`, and a scope-only Finding is forced to priority 0 and leaves the ranked queue — so "the
+  queue is empty" does not mean "nothing is exposed". **`GOV-MIRROR-1`** means the mirrored
+  verdict may be stale, and because the queue derives from it, a row's absence may be the
+  projection's lag rather than the world's answer.
+- So the Overview applies its own standing rule to itself: **a list is never presented as complete
+  when it is not**. While either defect is open, the view says so where it would otherwise imply
+  completeness — the same way a source behind reads "not covered" and never "no matching issues".
+- This record does not fix either, and must not appear to: the fixes belong to
+  EDR-CORRELATION-01's classifier and EDR-VERDICT-01's reconciliation. What belongs here is the
+  honesty of the claim. **Whether I6 ships with the qualification shown or waits for the two
+  fixes is the owner's call — open choice O9.**
+
+The view reads `GET /psirt/alerts`, which **already exists** in `api/knowledge.openapi.yaml`:
+the path is declared at line 115 and `operationId: getPSIRTAlerts` at line 117, with a summary
+citing EDR-PSIRT-01 P2 and describing today's behaviour — "Read LIVE from NVD, gaps filled from
+CVE.org". That summary is the fault of section 1 written down in the spec, and replacing it is
+part of I1. What changes is what the endpoint reads — stored rows instead of a live page walk —
+and the counters, filters and health fields it gains. Every one of those fields goes into the
+spec first and the handler is regenerated with `make generate-api-knowledge`; the generated
+handlers are never hand-edited (third review; the fourth review asked for the exact citation).
+
+### D9 — Notification: the association event, and the Case-lifecycle family
+
+Knowledge publishes an event when an association **first enters a state worth telling someone
+about**. Communication routes it like the existing alerts, and the message names the state
+(candidate or match) in its first line. Revision 3 stopped at "when a candidate or a match is
+first associated", which left the contract to an implementer; revision 6 wrote that contract
+around the **row's** creation, which silently dropped every escalation (owner P1 — the defect and
+its fix are in "Idempotence" below). It is written out here against the event-bus rules that
+already govern every other event (EDR-EVENTBUS-01 D5, D6, D7, D9).
+
+**The event.** `knowledge.psirt_associated.v1` — a Knowledge-owned integration contract, so the
+name follows the existing `knowledge.<fact>.v1` form, the schema is a checked-in file under
+`internal/knowledge/adapters/store/schemas/` beside the nine that are there, and it is pinned
+in the Knowledge store's own schema registry: the `schemaRefByEventType` map in
+`internal/knowledge/adapters/store/store.go`, which `schemaRefFor` reads to stamp every outbox
+row's `schema_ref`. The contract test guards the wire shape, so a later refactor fails the build
+instead of a consumer (EDR-EVENTBUS-01 D9 / BCK-0046). The store file, the map and the schemas
+directory all exist today — the fourth and fifth reviews each doubted it, and Appendix A carries
+the evidence. The map pins nine event types as of this revision, one per checked-in schema, and
+an unmapped type falls back to the raw type with the contract test forbidding that gap. This
+event makes ten.
+
+**The payload: snake_case keys**, additive and `omitempty`, ids carried verbatim as TEXT and
+never parsed. Revision 4 said PascalCase "like every other Knowledge event" and was wrong on
+both halves (fourth review):
+
+- It is **not** every Knowledge event. `knowledge.release_correlation_completed.v1` is
+  snake_case, as are `governance.release_evaluated.v1`, the three `governance.rebuild_*` events,
+  `communication.rebuild_cycle_closed.v1` and `evidence.registered.v1`.
+- snake_case is **the convention of record**, not the exception: EDR-DELIVERY-01 M2-2 states
+  "field names are **snake_case** and counts are **integers** — the kernel envelope's body
+  convention, and the one shape a JSON consumer never has to guess at."
+
+The PascalCase on `component_matched`, `faultline_*` and the `finding_*`/`position_*` family is
+an **artifact of the M5 freeze**, not a precedent to follow: EDR-EVENTBUS-01 D9 froze the
+then-current payload shapes as integration-contract v1, and those shapes were Go structs
+marshalled with their field names — which is exactly how M2a-1 describes them, "Knowledge's own
+Go-field-name wire", a divergence the newer events left behind on purpose. D9's stated
+architectural target is **explicit integration DTOs**. A new event is a new DTO, written to the
+target rather than copied from the freeze, so it is snake_case. Following the older shape would
+be choosing a legacy wire for a contract that has no legacy.
+
+| Field | What it holds |
+| --- | --- |
+| `release_id` | the release the association is about. **Required** |
+| `faultline_id` | the card, when there is one (rung 1 always; rungs 2-3 after D5 gathered one). Omitted on a candidate with no card yet |
+| `cve` | the CVE id the index row is keyed by. **Required** — an issue with no CVE does not reach this event before I9 |
+| `association_state` | `match` or `candidate`. **Required**; a closed set, so a consumer switches on it |
+| `rung` | integer `1` for a match, `2`-`4` for the candidate rungs of D4. **Required**. This is the rung the association just **entered**, which is what the event is about |
+| `previous_rung` | the rung it held before, when this is an escalation rather than a first association. Omitted on a first association, so "this is new to us" and "this got worse" are distinguishable without the consumer keeping state |
+| `evidence` | the short summary of what matched on what: the component identity and purl, and for a candidate the source name it matched. This is the first line of the message, and it is produced by Knowledge because only Knowledge knows it |
+| `version_status` | `affected` · `not_affected` · `cannot_tell` for a match; `unknown` for a candidate. A closed set. The engine's word (D5), never the notification's own |
+| `previous_version_status` | what it was before, when this event is a **verdict** transition rather than an association-state one. Omitted on a first association, so a consumer tells the two notification families apart from the payload alone |
+| `first_associated_at` | the stored `first_associated_at` of D5 — when the association began, never `published`. It does **not** move when the association escalates, so an escalation event still says how long this has been ours |
+| `occurred_at` | when the fact happened. It rides **in the body as well as on the envelope**, for M2a-1's reason: a stored fact that cannot say when it happened without its transport metadata is incomplete |
+
+**No product or project id in the payload.** Communication resolves those from the release over
+its own Registry read seam (`Client.ReleaseIdentity` in
+`internal/communication/adapters/registry/client.go`), which is how it already resolves the
+audience for a release evaluation. Putting them on the wire would duplicate Registry's answer
+into a frozen contract and let the two drift. This is the same call M2a-1 made for the sibling
+event, for a reason that has since changed: Knowledge **did** hold no Registry seam then, and
+now holds one (`ReleaseProducts` in `internal/knowledge/adapters/registry/client.go`, added for
+the PSIRT alert's product matching). So Knowledge *could* state the two ids today — the reason
+not to is non-duplication, not inability, and it is the weaker of the two reasons. If the owner
+later wants them on the wire, that is an additive change to a v1 contract, which this payload is
+already shaped for.
+
+**If Communication cannot resolve the release identity, the notification is delayed, never
+dropped and never sent blind** (owner's clarification list, revision 6). Registry being
+unreachable is the one failure this design must not turn into silence, because the event's whole
+job is to tell someone:
+
+- The envelope is **not** acknowledged as applied. It is a transient failure, so it is retried
+  with backoff and the fact stays durable in the log (EDR-EVENTBUS-01 D8). Nothing is
+  dead-lettered and nothing advances past it for that subject.
+- The failure is **stated**, not inferred: the node logs the unresolved release id and the
+  variable at fault, distinguishing *no key sent* from *a key the peer refused*, as every
+  inter-node read already must (EDR-SECURITY-01, the 2026-10-13 note).
+- **No partial send.** A notification naming a release but not the product it belongs to would
+  reach whichever audience the router guessed, which is worse than late: the fail-safe is to wait
+  for the identity rather than to pick a recipient.
+- Once Registry answers, the retry resolves and the intent is recorded under the same
+  `(origin_event_id, type)` key, so the delay costs one message's lateness and never a duplicate.
+
+This is the opposite of the blast-radius seam's fail-safe-to-1.0 (C2), and deliberately: there,
+an unreachable Registry must not block a triage priority, so a defined default is better than a
+stall. Here there is no defensible default for "who must know".
+
+**Retrying forever is right for an outage and wrong for a release that will never resolve** (owner
+P2, revision 10). A deleted release id, or one that never existed, cannot be fixed by waiting, and
+under D8's subject-level isolation an unresolvable one would block its subject indefinitely with
+nobody told. The recovery path, which does **not** weaken the no-blind-send rule:
+
+- **The event stays durable.** It is never discarded, never dead-lettered into oblivion and never
+  routed to a guessed audience. Everything below is about making it *visible and actionable*, not
+  about dropping it.
+- **The failure is surfaced with its age.** After a bounded number of attempts the unresolved
+  release id, the reason, the first-failure time and the **age** of the failure appear on the
+  node's health read, so "a notification has been stuck for three days" is a thing an operator
+  can see. Age is the signal that separates an outage from a permanent fault — nothing else can.
+- **An authorised operator has exactly two moves**, both audited with actor, time and reason:
+  **repair** the Registry reference so the retry resolves, or **explicitly resolve** the event as
+  undeliverable, which records that a person decided nobody will be told and why.
+- **Audit survives either way.** The event, every attempt, and the resolution stay on record; a
+  resolved-as-undeliverable event is distinguishable forever from one that was delivered and from
+  one still waiting.
+- **No automatic expiry.** Nothing times out into silence on its own, because an event that
+  quietly stops existing is the failure mode the whole no-blind-send rule is protecting against —
+  it would turn "we could not tell anyone" into "nothing happened".
+
+**Subject and ordering.** `Envelope.Subject` is the `FaultlineID` when there is one — the same
+subject Knowledge stamps on `component_matched` and `faultline_enriched`, so the association
+orders correctly against them (EDR-EVENTBUS-01 D6: the ordering grain is the producer's
+aggregate). With no card, the subject is the candidate row's own id. Because that same
+EDR-EVENTBUS-01 D6 promises **no** ordering across *different* subjects, nothing may assume this
+event arrives before or after the `component_matched` of another card — and a consumer that would
+need it to must be written to be indifferent, as Knowledge's own reconciliation already is.
+
+**Idempotence, at both ends.**
+
+- *Publishing* is **"first entry into a notification-eligible state", not "row created"** — the
+  P1 defect of revision 6, corrected. Revision 6 said the event is published by the insert that
+  creates the association and that "a later rung change on an existing row is not a first
+  association and publishes no second event". With O7 proposing that rung 1 and rung 3 are the
+  states worth notifying, that rule loses exactly the notifications that matter:
+
+  | | Sequence | Revision 6 | Revision 7 |
+  | --- | --- | --- | --- |
+  | 1 | A CVE is discovered as a rung-4 name candidate; the row is created | no event (rung 4 is not eligible) | same — no event |
+  | 2 | A person confirms the alias; the row becomes rung 3 | **no event ever** — the row already existed | **an event**: the association entered an eligible state for the first time |
+  | 3 | The engine judges it; the row becomes a rung-1 match | **no event ever** | **an event**: a second, higher eligible state |
+
+  The row's creation is not the fact anyone wants to hear about. **The fact is the state.** So:
+  the association row carries its current `rung` and `association_state`, and **every entry into
+  a state** — eligible or not — is recorded once in a **state-entry table keyed
+  `(association_id, state_key)`**. The insert is written **in the same transaction as the state
+  change**, and — exactly as revision 6 had it for creation — the outbox note rides that same
+  transaction (EDR-EVENTBUS-01 D2). So the insert that wins the key publishes, and nothing else
+  does: a retried state change, a redelivered upstream event, or a re-run of the re-judge pass
+  stores nothing and publishes nothing.
+- **The `state_key` vocabulary is closed and complete** (owner P2, revision 10). Revision 10 gave
+  `match` and `candidate:3` as examples, which was read as the whole set — and an unrecorded
+  state is a latent surprise: if O7 later makes rung 2 or rung 4 eligible, associations whose
+  entry was never recorded would announce on their next touch. Every rung has a key, whether or
+  not it is eligible today:
+
+  | Family | Keys | Recorded |
+  | --- | --- | --- |
+  | Association state | `match` · `candidate:2` · `candidate:3` · `candidate:4` | **always**, on entry |
+  | Applicability verdict | `verdict:<status>@<assessment_generation>` — the generation is the complete assessment input set, defined below | **always**, on a verdict transition |
+
+  **Eligibility decides whether an entry publishes; it never decides whether the entry exists.**
+  Seeding at I8 therefore covers **every** existing association — one entry for its current
+  association state and one for its current verdict — not only the ones eligible under today's
+  O7 answer, so widening eligibility later changes future behaviour and never replays the past.
+- **Eligibility is applied when the entry is written, and the row records whether it published.**
+  Recording *every* entry and deciding publication at that moment is what keeps O7 a pure routing
+  knob: widening eligibility later — adding rung 2, say — affects only entries made after the
+  change, because the earlier entries are already recorded. The alternative, recording only what
+  was announced, would make a config change re-announce the whole back-catalogue on its next
+  touch, which is the same switch-on flood the seeding rule below exists to prevent.
+- *The idempotency key is therefore the transition, not the row*: `(association_id, state_key)`.
+  A first association that is *born* eligible (a rung-1 match on a card we already held)
+  publishes on its creating transaction, because that transaction is also its first entry into
+  the state — one rule covers both, which is why creation needs no special case.
+- **A verdict can change while the rung does not, and that needs its own notification family**
+  (owner P1, revision 10 — the sharpest finding of the round). The rung says *how we found it*;
+  the verdict says *whether it applies*. They move independently, so keying only on the rung
+  loses the transition that matters most:
+
+  | | Sequence | Revision 10 | Revision 11 |
+  | --- | --- | --- | --- |
+  | 1 | A component matches; the engine cannot tell (no usable range) | `match` entered, notified | same |
+  | 2 | A vendor advisory supplies the range; the engine now says **affected** | **no event ever** — still rung 1, `match` already recorded | **an event**: `verdict:affected` entered for the first time at this evidence generation |
+  | 3 | A new SBOM reassesses a cleared occurrence back to **affected** | **no event ever** | **an event**, for the same reason |
+
+  **How it is kept from becoming noise.** The trigger is a *transition of the verdict*, never a
+  recalculation: the key is `verdict:<status>@<assessment_generation>`. A re-judgement reaching
+  the same status on the same evidence writes nothing and publishes nothing — the "repeated
+  assessment of unchanged evidence" the owner excluded; a flip driven by new evidence announces
+  once.
+
+  **What the generation has to be, and why the card version is not enough** (owner P1, revision
+  11). Revision 11 defined the generation as `verdict_card_version`, the card the occurrence was
+  judged against. That is one input of several, and the owner's counterexample defeats it:
+
+  | | Component version in the SBOM | Card version | Verdict | Key under revision 11 |
+  | --- | --- | --- | --- | --- |
+  | 1 | `1.0` | C1 | affected | `verdict:affected@C1` — written, notified |
+  | 2 | `2.0` | C1 | not_affected | `verdict:not_affected@C1` |
+  | 3 | `1.0` | C1 | **affected** | `verdict:affected@C1` — **already exists ⇒ suppressed** |
+
+  Step 3 is a genuine change in applicability evidence and the key swallows it, which invalidates
+  the guarantee revision 11 was written to make. The fault is that a verdict depends on **the
+  inventory as much as the card**, and the card version says nothing about the inventory.
+
+  **The generation identifies the complete assessment input set.** Themis already carries most of
+  it on the occurrence row, and two of the inputs are stamps that exist precisely because a
+  missing one once made a re-judgement a no-op:
+
+  | Input | Where it lives | Why it is material |
+  | --- | --- | --- |
+  | The card version | `verdict_card_version` (`000007_match_verdict`) | the ranges, fixes and vendor statements being applied |
+  | The **verdict-logic generation** | `verdict_generation` (`000009_match_verdict_generation`) | a code change advances no data version, so without it "deploying a binary that changes `judgeOccurrence` re-judged NOTHING" — the defect that migration was written for |
+  | The component **as the assessed inventory states it** | `component_purl` · `component_name` · `component_version` · `component_ecosystem` · `component_source` (`000005_match_component_detail`) | the owner's counterexample: this is what moves when a new SBOM lands |
+  | The **inventory statement** it came from | the SBOM/evidence id — the one field of the four that is new | which upload asserted that component; Evidence is content-addressed, so this is a stable identity for "the inventory we assessed" |
+
+  Any later input that can materially change a verdict **must be added to this set**, and adding
+  one is itself a generation change for every occurrence — which is the same reasoning
+  `verdict_generation` already embodies.
+
+  **The generation is minted, never derived from content** — and this is the trap worth naming,
+  because this document already fell into it once and corrected it for source statements. A
+  content digest of the input set would make step 3's generation *equal* step 1's, since their
+  inputs are identical, and the key would suppress the notification exactly as before. So:
+
+  - Each occurrence carries an **`assessment_generation`** — a per-occurrence counter, advanced
+    monotonically, **never reused and never decreasing** — and the **`assessment_input_digest`**
+    of the input set that generation was minted for. The digest is for *comparison*; the
+    generation is the *identity*. This is D3.3's distinction between a statement's digest and its
+    `statement_id`, one level down: a revert is a new statement even though its digest repeats,
+    and a return to `1.0` is a new assessment even though its inputs repeat.
+  - **On every assessment:** compute the input digest. **Equal** to the one recorded and the
+    status unchanged ⇒ nothing happens — no mint, no state entry, no event, no write. **Different**
+    — or the status changed — ⇒ mint the next generation, store the new digest, write the state
+    entry and the outbox note, **all in one transaction**.
+  - **Retries are safe by construction.** The mint is conditional on comparing against the
+    occurrence's own persisted row inside that transaction, so a retried assessment, a redelivered
+    upstream event or a re-run sweep recomputes the same digest, finds it equal, and does nothing.
+    No separate dedup table is needed, and there is no window in which a retry can mint twice.
+  - So the owner's two requirements both hold: an unchanged recalculation produces no
+    notification, and **a materially changed assessment that returns to a previously observed
+    status does** — step 3 mints generation 3 and announces, because the inventory moved twice.
+
+  The key in full is therefore `(association_id, verdict:<status>@<assessment_generation>)`, which
+  is the single `(association_id, state_key)` shape the state-entry table already uses.
+
+  **The consistency boundary, written out as a write set** (owner F4, revision 12). Revision 11
+  said the generation, the state entry and the outbox note commit together, which left the
+  verdict itself and the digest outside the sentence — and an implementer could then persist a
+  generation whose verdict never landed, or publish a transition computed from a half-updated
+  assessment. **All six of these commit in one Knowledge transaction, or none of them does:**
+
+  | | In the write set |
+  | --- | --- |
+  | 1 | the occurrence verdict — `verdict_state`, `verdict_grade`, `verdict_reason` |
+  | 2 | the staleness stamps it was judged against — `verdict_card_version`, `verdict_generation` |
+  | 3 | **`assessment_generation`** — the newly minted value |
+  | 4 | **`assessment_input_digest`** — the digest that generation was minted for |
+  | 5 | the **state-entry** row `(association_id, verdict:<status>@<generation>)` |
+  | 6 | the **outbox notes** — `knowledge.component_verdict_changed` for Governance's mirror, and `knowledge.psirt_associated` for the notification |
+
+  There is no ordering in which a partial failure leaves a usable state, so there is no partial
+  commit: the digest without the verdict would make the next assessment believe nothing changed,
+  and the event without the digest would re-announce on the next pass.
+
+  **The verdict is computed before the transaction opens, not inside it.** The card and the
+  inventory are reads, and a write transaction held open across them pins the cluster-wide
+  `pg_snapshot_xmin` horizon, which stalls the gap-free watermark every bus reader depends on —
+  a consumer's own long apply silently halting the whole bus (EDR-EVENTBUS-01 D5, the read/write
+  phase separation). So the judging happens outside the transaction, and everything below exists
+  to make that safe.
+
+  **Concurrency: an older assessment must not be able to overwrite a newer one** (owner P1,
+  revision 13). Revision 12 locked the occurrence row and then compared the computed digest
+  against the **persisted** one, treating any difference as "something changed, mint and commit".
+  That is a lost update, and the owner's interleaving shows it:
+
+  | | Operation A | Operation B |
+  | --- | --- | --- |
+  | 1 | reads the old inventory: component `1.0` | |
+  | 2 | | reads the new inventory: component `2.0` |
+  | 3 | computes `affected` for `1.0` | |
+  | 4 | | computes `not_affected` for `2.0` |
+  | 5 | | locks, mints generation 2, commits `not_affected` |
+  | 6 | locks | |
+  | 7 | its digest differs from the persisted one — **so it mints** | |
+  | 8 | commits `affected`, generation 3 | |
+
+  The estate now records `affected` for a release whose inventory says `2.0`, from a read that was
+  already stale when it was taken. **The lock did its job and the comparison did not**: it
+  serialized the writes, but a digest difference cannot distinguish *"I am holding newer inputs"*
+  from *"somebody else already wrote newer inputs than mine"*. Both look like "different".
+
+  **The missing step is a currency check, and it is a different question from the change check.**
+  A digest identifies **content**; it does not establish that the content is still **current** —
+  the same distinction that made a statement need a `statement_id` beside its digest (D3.3) and
+  made the generation a minted value rather than a hash (above). This is its third appearance, and
+  the lesson is the same each time: *a digest is an identity, never a currency.*
+
+  So each input carries a **monotonic stamp**, and the snapshot is captured as stamps, not only as
+  content:
+
+  | Input | Stamp | Monotonic because |
+  | --- | --- | --- |
+  | The card | the Faultline's `version`, its optimistic-concurrency stamp (`internal/knowledge/adapters/store/migrations/000001_knowledge.up.sql`) | it advances on every write to the card |
+  | The verdict logic | the current logic generation, a code constant; the occurrence stores the one it was judged at in `verdict_generation` (`internal/knowledge/adapters/store/migrations/000009_match_verdict_generation.up.sql`) | the constant is only ever raised, when the judging logic changes — which is why that column exists, since "a code change advances no data version" |
+  | The release's inventory | an **`inventory_version`** per release — the ordinal of the SBOM that is its current inventory. The one new stamp | it advances when a new SBOM becomes current; Evidence is append-only, so it never goes back |
+
+  Each stamp must **advance whenever its input's content changes** — that is the property that
+  makes "the stamp moved" equivalent to "my snapshot is stale", and it is why a stamp works where
+  a digest cannot: stamps are **ordered**, so behind is distinguishable from merely different.
+
+  **A post-lock read is not enough: the stamps must be held, not sampled** (owner P1, revision
+  14). Revision 14 added the currency re-read and stopped there, which leaves a second race —
+  narrower than the first and just as wrong:
+
+  | | Worker A | Another transaction |
+  | --- | --- | --- |
+  | 1 | computes against `inventory_version = 10` | |
+  | 2 | locks the occurrence, re-reads the stamp: still 10 ✓ | |
+  | 3 | | makes `inventory_version = 11` authoritative, and commits |
+  | 4 | commits its version-10 verdict | |
+
+  **The occurrence lock serializes assessment writers; it says nothing to the writers that advance
+  the inputs.** A's re-read was true when it was taken and false when it committed, and under
+  `READ COMMITTED` nothing stands between the two. Raising the isolation level does not close it
+  either: under snapshot isolation A would simply not see version 11, and `SERIALIZABLE` detects a
+  cycle of read-write dependencies, which a single one — A reads what the other writes, and the
+  other reads nothing A writes — does not form. **So the guarantee has to be taken, not inferred
+  from an isolation level.**
+
+  **The locking protocol, shared between assessment writers and input writers.** The two stamps
+  that live in rows are locked; the third needs no lock, for a reason worth stating:
+
+  | Input | Assessment writer takes | Input writer takes | Why |
+  | --- | --- | --- | --- |
+  | The card row | **shared** (`FOR SHARE`) | **exclusive** (`FOR UPDATE`) before advancing `version` | a shared lock held to commit makes the advance wait; the advance's exclusive lock makes a new assessment wait |
+  | The release's inventory-version row | **shared** | **exclusive** before advancing `inventory_version` | the same, for the input the owner's race turns on |
+  | The **active logic generation** | **shared** | **exclusive** before advancing it (the deployment transition below) | revisions 14-15 left this unlocked because the generation was a *compiled constant* and a constant cannot be locked. **Revision 16 makes it a row**, which is what makes it lockable — see the fencing protocol below |
+
+  **Lock order is fixed and input writers never reach the other way:** an assessment takes
+  *occurrence → card → inventory-version → fence*, always in that order, and an input writer takes
+  **only** its own row and never an occurrence row. With no writer holding an input row while
+  waiting for an occurrence, there is no cycle, so no deadlock — and the locks are held only across
+  the short write phase, never across the judging, which keeps the EDR-EVENTBUS-01 D5 constraint
+  above intact.
+
+  **The input writer's own contract: content and stamp advance in one transaction** (owner P2,
+  revision 15). Taking the exclusive lock is half of it. If a writer committed the new content and
+  then advanced the stamp in a **second** transaction, an assessment in between would read **new
+  content with an old stamp** — its currency check would pass against a snapshot that had already
+  moved, which is the exact hole this protocol exists to close, re-entered through the back door.
+  So, for each input:
+
+  | Input | The one transaction must contain |
+  | --- | --- |
+  | The card | the card content change **and** the advance of its `version` — both Knowledge rows, so this is one transaction by construction, and the optimistic stamp already works this way |
+  | The release's inventory | the record that **this SBOM is now the release's current inventory for assessment** **and** the advance of `inventory_version` |
+  | The fence | nothing else — advancing `active_verdict_generation` is its own transaction, and the generation is the content |
+
+  The exclusive lock must be held **for that whole transaction**, not merely across the stamp
+  update, so no assessment can observe a partially applied input.
+
+  **The inventory needs one more sentence, because it crosses a context boundary.** The inventory's
+  *content* lives in **Evidence** and the stamp lives in **Knowledge**, and there are no
+  cross-database transactions — that is structural, by EDR-EVENTBUS-01 D3, not an omission. So the
+  atomicity is **within Knowledge, over Knowledge's own record of which SBOM it assesses against**:
+  when correlation takes up a newly registered SBOM for a release, one Knowledge transaction records
+  that SBOM as the release's current assessment inventory **and** advances `inventory_version`.
+  - The stamp therefore means *"the inventory Knowledge judges from"*, not *"the newest bytes
+    Evidence holds"* — which is the only thing it could honestly mean, and the only thing an
+    assessment needs, since that is what it reads.
+  - Evidence being ahead of Knowledge is **lag, not inconsistency**: the stamp has not moved, so no
+    committed assessment is stale with respect to it. When Knowledge takes the SBOM up, the stamp
+    advances, and the re-judge sweep revisits what that changed.
+
+  **The commit protocol, in order:**
+
+  1. **Capture** the input identity: the three stamps — card version, `inventory_version`, and
+     this binary's implemented logic generation — plus the component identity and version and the
+     SBOM/evidence id they were read from.
+  2. **Compute** the verdict, outside any transaction.
+  3. **Open** the transaction and **take the occurrence row for update**, so no second assessment
+     of this occurrence can interleave from here on.
+  4. **Take the shared locks** on all three input rows — the card, the release's
+     inventory-version, and the `active_verdict_generation` fence — in that order. From here no
+     stamp **can advance** until this transaction ends: a writer wanting to advance any of them
+     blocks. If a shared lock cannot be had within a bounded wait, **nothing is committed** — the
+     assessment is discarded and retried, which is the owner's "mark stale rather than commit"
+     fallback.
+  5. **Revalidate currency**, now against stamps that are pinned: the card version, the inventory
+     version, and that the fence still equals this binary's implemented generation. If **any has
+     advanced** past the captured snapshot, this assessment evaluated a world that no longer
+     exists: **discard the computed verdict, write nothing, and recompute from the latest inputs**
+     — or, if the fence moved, do not recompute at all, because this binary is now superseded. In
+     the first race A discards here and `not_affected` stands; in the second and third the advance
+     cannot occur at all, because step 4 is holding it.
+  6. **Only then check for change**, which is now a well-posed question: compare the captured
+     input digest with the occurrence's persisted `assessment_input_digest`. Equal and the status
+     unchanged ⇒ nothing happens, the unchanged recalculation. Different ⇒ mint the next
+     generation.
+  7. **Commit the six writes** of the write set above, atomically, releasing every lock.
+
+  **The invariant, stated as the owner put it:** *an assessment may commit only if the input
+  snapshot it evaluated is still the current authoritative snapshot at commit time.* Step 4 makes
+  the snapshot **hold** through the commit, step 5 enforces currency and step 6 enforces
+  materiality. Revision 14 had steps 5 and 6 and not step 4; revision 15 had step 4 for two inputs
+  of three. Both stated the invariant without enforcing it, which is the distinction this protocol
+  has spent three rounds learning to respect.
+
+  **The retry is bounded and cannot livelock.** A discarded assessment is recomputed, and after a
+  small number of discards the occurrence is simply left to the re-judge sweep — which will find
+  it stale by its stamps and judge it against whatever is current then. An occurrence whose inputs
+  are churning faster than it can be judged is a sweep's problem, not a spin loop's.
+
+  **Logic-generation fencing: the deploy window is closed by a control, not a caveat** (owner P1,
+  revision 15). Revision 15 recorded the rolling deploy as a bounded limitation — two binaries on
+  different logic generations can both judge one occurrence, the sweep converges the row, and the
+  notification already sent cannot be unsent. The owner's position is that the system must
+  **enforce** the rule rather than document the window, and that is right: the harm is an operator
+  acting on an assessment the current logic no longer supports, which no amount of eventual data
+  convergence repairs.
+
+  **What makes it unlockable is that the generation is a constant. So it stops being one.** The
+  authoritative generation moves out of the binary and into **a single fence row** in Knowledge:
+
+  | | |
+  | --- | --- |
+  | `active_verdict_generation` | the generation currently authoritative for this estate — **a row**, therefore lockable, therefore uniform with the card and inventory stamps above. A single-row table in Knowledge, migration under `internal/knowledge/adapters/store/migrations/`, like every other table this record adds |
+  | the binary's **implemented** generation | still a compiled constant, but now a *claim* a process makes rather than the authority it acts on |
+
+  **An empty fence is seeded by the first process to reach it**, in one transaction, so a fresh
+  database and a single-context dev node need no setup step and no operator action. Seeding is not
+  a transition — there is no older generation to fence out, so nothing discards — and when two
+  processes reach an empty fence at once the race is settled by the key, as the seeding rule below
+  sets out.
+
+  **Startup is the fence, and the comparison is made against the value under the lock** (owner P1,
+  revision 16). Revision 16 said a greater generation "advances the fence — one transaction,
+  exclusive lock" without binding the *comparison* to the locked read, which leaves the fence
+  itself open to the read-then-act race it was introduced to close:
+
+  | Step | Event | Fence |
+  | --- | --- | --- |
+  | 1 | generation 10 is running | 10 |
+  | 2 | generation 11 starts and reads 10 | 10 |
+  | 3 | generation 12 starts and also reads 10 | 10 |
+  | 4 | generation 12 takes the lock and advances | **12** |
+  | 5 | generation 11 takes the lock | 12 |
+  | 6 | acting on its *startup* read, it writes 11 | **11 — regressed** |
+
+  Generation 11 may now assess although 12 is authoritative, which recreates exactly the obsolete
+  worker the fence exists to stop. **The startup read decides nothing**; it is at most a hint for
+  logging. The decision is taken from the row's state at the moment of deciding:
+
+  **Compare-and-advance, under the row lock.** One transaction, and the comparison reads the fence
+  *after* the lock is held:
+
+  ```sql
+  BEGIN;
+  -- 1. take the fence row exclusively; concurrent starters serialize here
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;
+  -- 2. decide from `current` — the value read UNDER the lock, never the startup read
+  --      current <  implemented  -> advance, then assess   (unless pinned: REFUSE)
+  --      current == implemented  -> advance nothing, assess
+  --      current >  implemented  -> advance nothing, REFUSE to assess
+  UPDATE active_verdict_generation
+     SET generation = $implemented, advanced_at = now()
+   WHERE generation < $implemented;          -- strictly greater, belt and braces
+  COMMIT;
+  ```
+
+  | `current` under the lock | The process | Because |
+  | --- | --- | --- |
+  | **less** than implemented | **advances the fence, then assesses** — unless the fence is **pinned**, in which case it refuses (administrative lowering, below) | this *is* the deployment transition, and it is the only thing that advances it |
+  | **equal** | **assesses**, writing nothing | the estate is already on this generation |
+  | **greater** | **refuses to assess**, loudly: starts, serves reads, runs no assessment worker | the estate has moved past this binary — step 5 above now lands here instead of regressing |
+
+  Step 1 is what makes step 2 sound: generation 11 **blocks** at the `FOR UPDATE` until generation
+  12's transaction commits, then reads **12**, and refuses. Its startup read of 10 never enters the
+  decision. The `WHERE generation < $implemented` on the update is redundant given the branch and is
+  kept deliberately — it makes a regression impossible even if the branch is ever coded wrongly, so
+  the predicate and the branch would both have to be wrong for the fence to go backwards. A single
+  conditional `UPDATE … WHERE generation < $implemented` followed by a read-back is an acceptable
+  equivalent, since PostgreSQL evaluates that predicate under the row lock the update itself takes;
+  what is **never** acceptable is comparing against anything read before the lock.
+
+  **The startup path has no branch that lowers the fence.** There is no `UPDATE` in it whose
+  predicate can decrease the value — the one above can only raise it — so a rollback cannot regress
+  the fence even by accident. Lowering it remains the `admin`-scoped audited act below, and that is
+  the only code path in the system that can.
+
+  **Seeding races the same way, and is settled by the same rule.** The fence is a single-row
+  table — one fixed primary key, with a constraint admitting exactly one row — so two processes
+  finding it empty both attempt the insert and **one wins on the key**. The loser does not retry
+  and does not overwrite:
+
+  ```sql
+  BEGIN;
+  INSERT INTO active_verdict_generation (id, generation, advanced_at)
+  VALUES (1, $implemented, now()) ON CONFLICT (id) DO NOTHING;
+  -- inserted or not, now take the row under the lock and apply the SAME comparison
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;
+  -- … the three-way branch above, unchanged
+  COMMIT;
+  ```
+
+  So the seed path has **no separate logic**: whether it inserted or lost, it ends up reading the
+  row under `FOR UPDATE` and taking the same three-way decision. A process that loses the seed to a
+  **newer** generation refuses to assess; one that loses to an **older** generation advances it.
+  There is no special case for an empty fence and no window in which two seeds both look like
+  winners.
+
+  **Commit-time fencing.** The fence row joins the shared locks of step 4 and the revalidation of
+  step 5: an assessment takes it **shared** and rechecks that `active_verdict_generation` still
+  equals its implemented generation. So the owner's sequence cannot complete — the moment the new
+  binary advances the fence, every in-flight assessment on the old generation **discards at step 5
+  instead of committing**, through the discard path that already exists. Nothing new is needed
+  downstream, and the uniformity is the point: three row-backed stamps, one rule, no special case.
+
+  Three consequences worth stating, because each is a question an implementer would otherwise
+  answer alone:
+
+  - **The transition prefers a gap in assessment to a wrong commit.** The first new process
+    advances the fence before it is fully warm, so for a moment old workers are fenced out and the
+    new ones are still starting. Nothing assesses in that window; nothing commits wrongly either,
+    and the sweep closes the gap afterwards. That is the fail-safe direction, chosen deliberately.
+  - **A rollback refuses to assess, and un-fencing is a person's act.** Deploying an older binary
+    leaves it below the fence, so it will not assess — surprising unless it is written down, which
+    is why it is. Lowering the fence is an **`admin`**-scoped, audited act with a required reason,
+    the same shape as D9's explicit re-announce: deciding to re-run superseded judging logic is a
+    decision, not a deployment side effect. **Its protocol is specified below**, because an
+    operator's act needs the same rigour as a process's.
+  - **Replicas on one generation never contend.** Many Knowledge processes at the same implemented
+    generation all match the fence, so the shared lock is uncontended between them; only the
+    transition takes it exclusively, once.
+
+  **Administrative lowering, specified** (owner P2, revision 17). Revision 17 named the act and left
+  its protocol loose, which leaves the rollback it exists to perform undoable by the thing it is
+  fencing out:
+
+  | Step | Event | Fence |
+  | --- | --- | --- |
+  | 1 | generation 12 is authoritative | 12 |
+  | 2 | an operator lowers the fence to roll back to 11 | **11** |
+  | 3 | a generation-12 process is still running, or restarts | 11 |
+  | 4 | by the ordinary startup rule its implemented 12 **exceeds** 11, so it advances | **12 — the rollback is undone** |
+
+  The ordinary advance rule is exactly wrong after a deliberate lowering: *greater ⇒ advance* is
+  right for a deployment and wrong for a rollback, and the fence as a bare number cannot tell the
+  two apart. **So the fence records not just a value but whether that value was chosen
+  deliberately:**
+
+  | Column | Meaning |
+  | --- | --- |
+  | `generation` | the authoritative generation, as before |
+  | `pinned` | **true** when an operator set this value deliberately. While pinned, the estate is *held* at the generation rather than having merely *reached* it |
+  | `pinned_by`, `pinned_at`, `pinned_reason` | who, when and why — the `actorProvenance` rule of D6, reason required |
+
+  **While pinned, only an exact match may assess, and nothing may advance:**
+
+  | Implemented vs `generation` (pinned) | The process |
+  | --- | --- |
+  | **equal** | assesses normally |
+  | **greater** | **refuses to assess, and does not advance.** Step 4 above now lands here: the estate is deliberately held below this binary, and overriding that is not a startup's decision |
+  | **less** | refuses, as always |
+
+  So a deploy of generation 13 onto a fence pinned at 11 **refuses to assess** rather than silently
+  un-doing the operator's rollback — the fail-safe direction, and the same choice as the transition
+  gap above. Resuming roll-forward is a second, separate audited act that clears the pin; a
+  rollback is therefore two deliberate decisions, never one plus a side effect.
+
+  **The lowering transaction** mirrors the startup protocol, and the audit is inside it:
+
+  ```sql
+  BEGIN;
+  SELECT generation INTO current FROM active_verdict_generation FOR UPDATE;  -- 1. lock
+  -- 2. re-read under the lock and check the operator's EXPECTED current value
+  --    current <> $expected      -> refuse: the fence moved since the operator looked
+  --    $new    >  current        -> refuse: this operation only lowers
+  UPDATE active_verdict_generation
+     SET generation = $new, pinned = true,
+         pinned_by = $actor, pinned_at = now(), pinned_reason = $reason
+   WHERE generation = $expected;                       -- compare-and-set, belt and braces
+  INSERT INTO verdict_fence_audit (from_generation, to_generation, pinned,
+                                   actor_id, reason, at)
+  VALUES (current, $new, true, $actor, $reason, now());
+  COMMIT;                          -- 3. fence change and audit record commit together
+  ```
+
+  - **The expected-generation check is what makes a stale command safe.** An operator who read 12,
+    went away, and returns after someone else moved the fence is refused rather than silently
+    applying to a different starting point — the same compare-and-set discipline the processes are
+    held to, applied to the person.
+  - **The fence update and its audit row are one transaction.** There is no state in which the
+    fence moved and no record says who moved it, which is the only acceptable arrangement for an
+    act that re-enables superseded judging logic.
+  - **An in-flight higher-generation assessment is handled by machinery already specified.** The
+    operator's `FOR UPDATE` waits behind its shared lock; once the lowering commits, that
+    assessment's commit-time revalidation finds the fence no longer equal to its implemented
+    generation and **discards** (step 5 of the commit protocol). Nothing is committed and nothing
+    is notified from the generation being rolled back.
+
+  **The rollback procedure, and which part of it is load-bearing.** Operationally: lower-and-pin
+  first, then stop or drain the superseded processes. **The pin is the enforcement and the draining
+  is hygiene** — the design does not depend on the operator stopping anything, because a pinned
+  fence already denies a higher generation both advancement and assessment. That ordering matters:
+  pinning first means there is no window in which a restart re-advances the fence, whereas draining
+  first would leave one.
+
+  **This closes the last place where the invariant was bounded rather than absolute.** The D9
+  invariant now holds for every input: *an assessment may commit only if the input snapshot it
+  evaluated — card, inventory **and logic** — is still the current authoritative snapshot at commit
+  time.*
+
+  **The gate is a test, not a reading of this paragraph.** I4 ships one concurrency regression
+  covering **all three races**, the fence protocol in both directions and the input-writer contract — thirteen scenarios:
+
+  | | The test drives | It asserts |
+  | --- | --- | --- |
+  | 1 | a newer assessment commits **before** the older worker takes the occurrence lock (the revision-13 race) | the newer verdict survives |
+  | 2 | an input stamp is advanced **after** the older worker's currency check and **before** its commit (the revision-14 race) | the advance blocks until the assessment ends, and the stale verdict never becomes authoritative |
+  | 3 | an input writer changing content and stamp (the revision-15 contract) | it holds the **exclusive lock before** touching authoritative content; content and stamp **commit together**; and a concurrent assessment can never read a **partially updated** input |
+  | 4 | the same, with an assessment already in flight | the assessment **discards and retries against the new snapshot**, and the verdict it finally commits is the one the new input implies |
+  | 5 | a **fence advance** while an old-generation assessment is in flight (the revision-15 P1) | the old assessment discards; **no** verdict stamped at the superseded generation is committed and **no notification is emitted** for it |
+  | 6 | a process whose implemented generation is **below** the fence | it starts, serves reads, and **runs no assessment worker** |
+  | 6b | **two processes of different generations racing to advance the fence** (the revision-16 P1), with the **newer winning first** — and, as a control, the older winning first | the loser **blocks at `FOR UPDATE`**, reads the committed value, and takes its decision from that: the fence **never regresses**, the older process refuses to assess, and no ordinary startup path lowers it |
+  | 6c | two processes racing to **seed an empty fence** | one wins on the key; the loser re-reads the winning row **under the lock** and applies the same three-way comparison, so it refuses or advances but never overwrites |
+  | 6d | an **administrative lowering** racing a higher-generation process at **startup** (the revision-17 P2) | the lowering and its audit row commit together; the higher-generation process then finds the fence **pinned** and **neither advances nor assesses**, so the rollback stands |
+  | 6e | an **administrative lowering** racing a higher-generation process **mid-assessment** | the operator waits behind the assessment's shared lock; once the lowering commits, that assessment **discards** at its commit-time revalidation — no verdict committed, **no notification emitted** from the generation being rolled back |
+  | 6f | a lowering whose `expected` generation is **stale**, and one that would **raise** | both are **refused**, the fence is unchanged, and **no audit row is written** — a refused operation leaves no trace of having applied |
+  | 7 | all of the above | **no stale generation is minted** — a discarded assessment leaves the counter where it was — and **no stale notification** reaches the outbox |
+  | 8 | repeated input churn | the retry count is **bounded** and the occurrence falls through to the sweep rather than spinning |
+
+  **The test exercises real database locking, not stubbed lock calls** (owner, revision 15): it is
+  an integration test against the embedded PostgreSQL the repository already uses for this
+  (`make test-integration`, `-tags=integration`), driving two concurrent transactions on one
+  database. A test that mocks the lock proves only that the code calls what the test expects; the
+  property under test here is a property of the database, so the database has to be in it.
+
+  Different occurrences never contend, and an input writer contends only with assessments of
+  occurrences that actually read it, so this costs nothing in throughput on unrelated work.
+
+  - **Which transitions are eligible** is O7's, like every other notification policy. Proposal:
+    the ones that **establish or worsen** applicability — into `affected`, and `cleared → open` —
+    because those are the ones somebody must act on. De-escalations (`affected → not_affected`,
+    an occurrence clearing) are **recorded and shown in the Overview but not sent**: good news
+    that arrives as an alert trains people to ignore alerts.
+  - **The contract is extended, not duplicated.** This rides the same event
+    `knowledge.psirt_associated.v1`, the same stream, the same route and the same delivery
+    dedup; `association_state` and `rung` say where the association stands, `version_status` and
+    the new **`previous_version_status`** say what moved, and a consumer tells the two families
+    apart by which of them changed. No second event type and no second subscription.
+  - **It is published by the same transition that mirrors the verdict**, not by a watcher over
+    the mirror: the state entry and the outbox note are written in the transaction that changes
+    the verdict and emits `knowledge.component_verdict_changed` (D5). One transition, two
+    independent consequences — Governance's mirror and Communication's notification — and
+    neither is derived from the other, so a notification can never be a governance decision.
+- **A state is announced once, ever — flapping does not re-notify.** If an alias is rejected and
+  later re-confirmed, the association returns to `candidate:3`, the state-entry key already
+  exists, and no second event goes out. That is deliberate: an alias a person is still arguing
+  about would otherwise mail the team on every toggle, and the Overview shows the current state
+  continuously for anyone who wants to watch it. The cost is that a re-confirmation after a long
+  gap is silent; the alternative — keying on `(association_id, state_key, occurrence)` so every
+  entry announces — is one column away if the owner would rather have the noise, and that
+  preference belongs to O7.
+- **Turning notification on is not an event storm.** Because an unrecorded eligible state would
+  otherwise announce on its next touch, I8 **seeds the state-entry table with the current state
+  of every association that already exists**. A switch-on therefore tells people what happens
+  from then on, rather than replaying however many matches the estate has accumulated — the same
+  reasoning that makes a budget switched on by accident indistinguishable from an outage
+  something this repository avoids by design.
+
+**The key only works if `association_id` means one thing for one association's whole life, so
+that is stated** (owner P2, revision 7). Otherwise a stale state-entry row could suppress a
+notification for an association that is genuinely new, which is the one failure this key must not
+have:
+
+| | Rule |
+| --- | --- |
+| **Stable for the lifetime** | An association's id is assigned once, at creation, and never changes — not when its rung changes, not when it is retired, not when it is reactivated. Rung, state and version all move; the identity does not |
+| **Retirement keeps the identity** | Retiring an association **marks** it, exactly as a retired match is marked and never deleted (`retired_at`, NULL meaning active, in `internal/knowledge/adapters/store/migrations/000010_match_retired.up.sql`): "retirement is a PROJECTION change, not an erasure … 'we retired this' stays distinguishable from 'this never happened'". The row and its id survive, so its notification history survives with it |
+| **Reactivation keeps the history** | Reactivating the same association clears the retirement on the same row and the same id. Its state entries are still there, so a state it already announced does not announce again — the flapping rule above, applied to a longer gap. This is the owner's stated default, and the alternative belongs to O7 |
+| **A genuinely new association is new** | A new `(index row, release, component)` that has no row gets a **new id** and therefore an **empty notification history**, so its first eligible state announces normally. The unique key is what decides "same association or new one", and it is the same key that makes first-association publishing idempotent |
+
+So "retired then reactivated" and "new" are different things with different ids, and neither can
+be mistaken for the other. A component withdrawal that retires an association is not a licence to
+re-announce it later; a component that genuinely re-enters an inventory under a new association
+row is announced, because nobody was told about that one.
+
+**Permanent suppression needs a way out, and it is a controlled operation** (owner P2, revision
+10). The once-per-state default is right for noise, and wrong for one case: an association
+retired long ago, reactivated now, where the component or the evidence has materially changed. It
+is the same association by identity and a different exposure in substance, and silence is then
+the wrong answer. Two permitted operations, and no third:
+
+| | Operation | Who, and what is recorded |
+| --- | --- | --- |
+| 1 | **Explicit re-announce** of one association's state | An **`admin`**-scoped act (D6's floor), never a rule and never a sweep. It writes a new state entry for that `(association_id, state_key)` under a fresh announcement sequence and publishes once. Recorded with the actor's key id, the time and a **required reason**, on the `actorProvenance` rule of D6 |
+| 2 | **A new assessment generation** reopens the verdict family by itself | Already true and not new: `verdict:<status>@<assessment_generation>` advances whenever the assessment's input set moves — a newer card, a changed inventory, a new verdict-logic generation — so an association returning with materially different evidence announces without anybody intervening. This is the path that handles "materially different exposure" automatically whenever the difference is one the engine can see |
+
+**What is not permitted:** a reactivation that re-announces on its own (that is the flapping the
+default exists to stop), a bulk re-announce pass, and any automatic clearing of state entries. The
+asymmetry is deliberate — suppression is the safe default and un-suppressing is an act somebody
+signs, because the failure mode of a wrongly re-announced state is a confused team while the
+failure mode of an automatic one is a channel nobody reads.
+
+**O7 owns the policy; this owns the contract.** Whether operation 1 should exist at all, and
+whether a reactivation after some age should notify, are O7's to answer. What this record fixes is
+that the capability is *defined and bounded* rather than left as an implementation's improvisation
+on a rule that otherwise has no escape.
+- *Consuming* dedups on the envelope id, in Communication's own `processed_events` inbox —
+  exactly-once **application** over an at-least-once transport (EDR-EVENTBUS-01 D5). A
+  redelivery is a no-op. **One inbox serves both of Communication's streams, and that is safe
+  because envelope ids are globally unique** (fourth review, stated rather than left to be
+  assumed): the table is `envelope_id TEXT PRIMARY KEY` with no stream or consumer column
+  (`000003_communication_inbox`), and every producer stamps the id with `uuid.NewString()` — so
+  a governance envelope and a knowledge envelope can never collide in it, and the key needs no
+  stream to stay correct. Were ids ever scoped per stream instead, this table would need a
+  column; nothing in this design changes that, it only depends on it.
+- *Delivering* dedups on `(origin_event_id, type)`, the existing unique index
+  `uq_delivery_intents_origin_event_type` (`000007_delivery_intents_origin_per_type`). One event
+  may therefore raise at most one intent **per intent type** — one mail and one webhook, never
+  two mails — and a redelivery adds none. No new dedup mechanism is introduced anywhere.
+
+**How Communication receives it, and why that is not a new pattern.** Communication subscribes
+today to **one** stream, `governance` (`internal/communication/adapters/inbound/consumer.go`), so
+a Knowledge event does not reach it as things stand. It gains a **second subscription** —
+`{Consumer: "communication", Stream: "knowledge", Interest: ["knowledge.psirt_associated"]}` —
+and a second reader in `cmd/communication`. This is an instance of a shape already in the tree,
+not a new one: Governance holds two (`knowledge` and `communication`, both under the consumer
+name `governance`) and Intelligence holds two (`governance` and `knowledge`). The consumer name
+may stay `communication` because the read position is keyed `(consumer, source_context)` —
+`stream_cursor`'s primary key (`internal/platform/eventbus/migrations/000002_bus.up.sql`) — so
+the second stream gets its own cursor row and neither can rewind the other. The one inbox
+(`processed_events`, keyed by envelope id) serves both streams. The interest set stays narrow,
+and narrowing or widening an interest set can never affect ordering (EDR-EVENTBUS-01 D7).
+
+**It duplicates no existing notification.** The route is new because nothing today tells anyone
+that a release became *associated* with a world CVE:
+
+| Existing route | What it says | Overlap |
+| --- | --- | --- |
+| `governance.finding_opened.v1` | a Finding was opened | **None — it is not routed.** Governance publishes it, and Communication's interest set does not contain it (`consumer.go`). There is no mail and no webhook on a Finding opening |
+| `governance.release_evaluated.v1` | a release was re-evaluated after a new SBOM | Different fact, different moment: that one is about *our* document arriving, this one about the *world* publishing |
+| `governance.disposition_stale.v1`, `review_due_soon`, `sla_breached`, `fix_available` | a decision we already took needs looking at again | Later in the life of a Finding; all presuppose one |
+
+So there is nothing to suppress. **Which associations are worth telling anyone about is the
+owner's call, not this record's** — a rung-4 name candidate on a common package name could notify
+on hundreds of rows a day, and that is a policy about noise, not a technical limit. It is **open
+choice O7**; until the owner answers, the Overview (D8) shows every association and the event
+carries the rung so any routing rule can be expressed without changing the contract.
+
+**Reports and non-CVE issues notify through a Governance family, not this event** (owner P2,
+revision 11). Everything above is a **Knowledge** event about an **association**: it requires a
+`cve` and it describes a component meeting a card. Q1 now puts customer reports and non-CVE
+issues in scope from the outset, and D15 gives them intake — so the gap the owner found is real:
+Communication was said to own PSIRT notification while the paths for those facts were
+unspecified. Widening `psirt_associated` is the wrong fix, because a case opening is not an
+association and an issue with no CVE cannot fill the field the event requires.
+
+**They are Case-lifecycle facts, so Governance publishes them:**
+
+| Fact | Event | Triggering transition |
+| --- | --- | --- |
+| A case was opened | `governance.psirt_case_opened.v1` | a person opens one (D13), or the owner-set rule does — including the one-step creation of a new report (D15) |
+| A case was reopened | `governance.psirt_case_reopened.v1` | new evidence or a new exposure reopens a closed case (D14) — the path a report attached to an existing closed case takes |
+| A case is required and none exists | `governance.psirt_case_required.v1` | the `case_required` obligation is raised on an issue with no case (D15's third branch) |
+| A case was closed | `governance.psirt_case_closed.v1` | the case owner closes it, carrying the reason and the workstream dispositions (D14) |
+
+**A non-CVE issue needs no separate family:** an issue under investigation has a case, so its
+lifecycle is these four facts, and nothing in them requires a CVE.
+
+**The contract, to the same precision as the association event** (owner F1, revision 12 — naming
+the events and reusing the transport does not specify a payload or a business idempotency
+boundary). All four are Governance-owned, snake_case, with schemas under
+`internal/governance/adapters/store/schemas/`, pinned in that store's own `schemaRefByEventType`
+and guarded by its contract test — the same registry that pins the nineteen Governance events
+already published.
+
+| | `psirt_case_opened` | `psirt_case_reopened` | `psirt_case_closed` | `psirt_case_required` |
+| --- | --- | --- | --- | --- |
+| **Required ids** | `security_issue_id`, `case_id`, `case_version` | same | same | **`security_issue_id` only — there is no case** (see below), plus `report_source_record_id` |
+| **Also carries** | `opened_by_kind` (`person` \| `rule`), the rule's trigger and the value it read when a rule opened it (D13), and the workstreams created at opening with their `product_id` | the **cause** — new evidence, a new exposure, or a report attached to a closed case — and what supplied it | `closure_reason` (D14's closed set), and per workstream: `product_id`, progress state, `disposition_code` (F2) | `reason_code` for **why a case is required**, and the reporter's statement id |
+| **Actor and reason** | required when `opened_by_kind = person`; absent for a rule, which records its trigger instead | required — a reopening by a person names them; an automatic reopening names the evidence | **always required**: closing is a named person's act (D14) | the actor who filed the report; the obligation itself has no decider yet, which is the point |
+| **Version** | `case_version`, the monotonic stamp of the case's **append-only lifecycle history**; the event references that immutable history row rather than describing the case's current shape | same | same | **none** — an obligation is not a case transition; it is keyed by the issue and the report that raised it |
+| **Emitted** | once per transition into the state, not on every write touching the case | once per reopening | once per closing | **once per obligation**, when it is raised; cleared without an event when a case is opened, because `psirt_case_opened` already says that |
+| **Idempotency boundary** | the **command** carries the expected `case_version` and is refused on mismatch, so a repeated or double-submitted command cannot produce a second transition; the **event** is then one per history row, and transport redelivery is caught by the envelope id as everywhere else | same | same | unique on `(security_issue_id, report_source_record_id)` — the same report cannot raise the obligation twice, and a second report on the same issue raises its own |
+
+**Two points worth stating plainly, because they are where an implementer would guess wrong:**
+
+- **`psirt_case_required` is the odd one out, deliberately.** It is an **outstanding obligation**,
+  not a case opening: it carries **no `case_id`** because no case exists, no `case_version`
+  because there is no lifecycle to stamp, and no decider because nobody has taken it on. What it
+  must identify is **which report raised it and why** — otherwise the recipient is told that
+  something needs a case without being told what arrived. It is the one event in this record that
+  describes an absence, and the one whose delivery failing means a customer report sits unworked.
+- **Repeated command and new transition are distinguished at the write, not at the wire.** The
+  version check refuses the duplicate command before any event exists, which is why this family
+  needs no generation marker: unlike a verdict (D9's `assessment_generation`), a closure is not
+  recomputed from inputs that drift — it is an act, and an act is identified by the version it
+  moved the case from. `case_version` plays the role for cases that `PositionVersion` already
+  plays for Positions in `governance.proposal_accepted.v1` and `disposition_stale.v1`.
+
+**Three things fall out, and all three are reuse rather than new mechanism:**
+
+- **No new subscription.** Communication already consumes the **governance** stream, so these
+  arrive on the binding that has existed since M5 — unlike `psirt_associated`, which needed the
+  knowledge-stream addition. The interest set gains four types and nothing else.
+- **Dedup and retry are the existing ones, unchanged.** Envelope id in Communication's
+  `processed_events` (exactly-once application), delivery intent on `(origin_event_id, type)`, and
+  the transactional outbox for publication. A case transition is a single discrete act by a
+  person or a rule, so it needs no generation marker — that machinery exists because a *verdict*
+  can be recomputed, and a closure cannot.
+- **The Registry rule of D9 applies unchanged**: these events name a case and an issue, and where
+  an audience has to be resolved from a release the same no-blind-send and permanent-failure path
+  governs.
+
+**Audience and eligibility are policy, and they are not O7's.** O7 is about association noise on
+the release audience; a case opening concerns the case owner and the product workstream owners,
+which is a different question with a different answer. It is **open choice O10**. Until it is
+answered the events are published and recorded, and no route is configured — so nothing is sent,
+which is the same off-by-default posture every outward route in this repository starts from.
 
 ### D10 — What this design refuses
 
@@ -392,7 +1786,10 @@ Revision 2 let a link the source itself states join automatically. That is withd
 
 Discovery, candidate association and case creation are three separate transitions.
 
-- **A person opens a case** from the investigation queue, on a match or on a candidate.
+- **A person opens a case** from the investigation queue, on a match, on a candidate, or on an
+  issue that has none and needs one — which is how a customer report attached to an existing
+  issue gets investigated when that issue never had a case (D15's third branch, owner P1 of
+  revision 7). A case opened that way records what prompted it, the same as any other.
 - **A rule the owner sets may open one by itself**, only for an **engine-confirmed** match.
   The rule is configuration, can be switched off, and has two independent triggers:
   1. **Severity is Critical or High.** The value read is the **owner-set severity** of the
@@ -406,9 +1803,13 @@ Discovery, candidate association and case creation are three separate transition
 - **A later change never closes or downgrades a case.** If the source revises its score or a
   person changes the severity, the case stays as it is; the change is shown on it.
 - **Nothing else opens a case.** A discovered CVE never does, whatever its score. A candidate
-  never does by itself.
-- One issue has one case. A further product or release joins the existing case as a
-  workstream or an exposure.
+  never does by itself. **Nor does report intake** (D15): attaching a report to an existing issue
+  raises the obligation to open a case and makes it visible, and a person still opens it.
+- **One issue has one open case.** Themis refuses to open a second case for an issue that
+  already has one; a further product or release joins the existing case as a workstream or an
+  exposure. The one way two open cases can exist for one issue is a merge of two issues that had
+  each already opened one, which is not an opening at all — D14 defines how a person consolidates
+  that pair.
 
 ### D14 — Closing a case (owner P-4)
 
@@ -425,6 +1826,114 @@ Discovery, candidate association and case creation are three separate transition
   - `duplicate`: the same issue as another case, with a link to the case that stays.
 - A closed case keeps everything. New evidence or a new exposure reopens it.
 
+**Every workstream is accounted for before the case closes** (owner P2, revision 10). D14 guarded
+Findings and tickets and said nothing about workstreams, so a case could read `closed` while a
+product workstream read `open` and a release exposure still needed work — the case silently
+abandoning product-level work that D7 deliberately lets run independently. The rule, which is the
+owner's recommendation:
+
+- **A workstream need not be `done`** for the case to close. Independent progress is the point of
+  D7, and holding a whole case open for one product's paperwork would push people to close
+  workstreams they have not finished.
+- **But every workstream must be explicitly accounted for.** Closing requires, for each
+  workstream not `done`, a **recorded disposition and reason** written by the case owner: what
+  state it is in, and why the case can close anyway (the work moved to a ticket, the product is
+  out of support, the exposure was not confirmed, and so on).
+- **Themis refuses the close while any workstream is unaccounted for** — the same shape as the
+  existing guards, and for the same reason: the guard makes the omission impossible rather than
+  detectable later.
+- **An accounted-for workstream is not a finished one, and the record says so.** A closed case
+  shows which workstreams closed `done` and which closed with a disposition, so "we finished" and
+  "we stopped" never read alike.
+- Reopening the case (new evidence, a new exposure) reopens the question for those workstreams
+  too; their recorded dispositions stay as history.
+
+**The disposition is a versioned decision, and it is not the workstream's state** (owner P2,
+revision 11). Revision 11 required one and left its lifecycle open. The five questions, answered:
+
+| Question | Answer |
+| --- | --- |
+| Is it the current state or a closure record? | **A closure record.** The workstream keeps its own progress state (`open`, `assessed`, `remediation_linked`, `done`) and the disposition is a separate, dated decision *about* that state at the moment of closing. They are never collapsed: "this workstream is open" and "we closed the case anyway, because…" are both true and both visible |
+| Can it be changed after the case closes? | **Never edited.** It is append-only, like every decision in this record. A correction is a **new version** of the disposition with its own actor, time and reason, and the superseded one stays readable. The current disposition is the newest version |
+| Does reopening clear it? | **No — reopening reopens the question, not the record.** The disposition is marked superseded by that reopening and stays as history; the workstream's progress state returns to what it was. Clearing it would erase why the case was once allowed to close |
+| Can the workstream resume without a new one? | **Yes, and it must be the same workstream.** Resuming is a progress-state change on the existing row — one workstream per product (D7), which consolidation also relies on (D14 above). A second workstream for one product is never created, so the product's whole history stays in one place |
+| Who has the authority? | **The case owner records it**, because closing is their act and the disposition is part of closing. The **workstream owner may supply** the reason and is named as its source when they do — their input is evidence for the decision, not the decision |
+
+So a workstream can go `open` → disposition recorded at closure → case reopened → disposition
+superseded, workstream `open` again → work resumes → `done` → case closed again with a new
+disposition, and every step of that is readable afterwards in order. A subsequent closure writes
+a new disposition; it never rewrites the previous one.
+
+**A disposition is five fields, not a sentence** (owner F2, revision 12). Revision 11 gave
+examples — work moved to a ticket, the product is out of support, the exposure was not confirmed
+— and examples are not a vocabulary: a reporting query over free text cannot tell those apart,
+and audit is exactly what this record exists for. So:
+
+| Field | What it is |
+| --- | --- |
+| `disposition_code` | a **closed, governed set** — the classification, and the only field anything queries or counts |
+| `reason` | free text: why, in the case owner's words. Required, and never parsed |
+| `evidence_refs` | references to what it rests on — the ticket, the Finding, the report, the investigation record. A disposition that cites nothing is allowed only where `disposition_code` implies no evidence exists |
+| `recorded_by`, `recorded_at` | the case owner (authority above) and the time, on the `actorProvenance` rule |
+| `version` | the disposition's own version, per the append-only lifecycle above |
+
+**The code set is the owner's to agree, not an implementer's to invent**, and it belongs to I9's
+domain-model approval along with the records it sits on. The candidate set, offered for that
+approval and not settled here: `work_in_tickets` · `out_of_support` · `exposure_not_confirmed` ·
+`superseded_by_release` · `covered_by_position` · `no_action_required`. It is deliberately
+**separate from D14's `closure_reason`**, which classifies why the *case* closed; one case closing
+`remediation_in_tickets` can hold one workstream `work_in_tickets` and another
+`exposure_not_confirmed`, and collapsing the two axes would lose which product was in which
+state.
+
+**Duplicate consolidation: what happens when two already-open cases turn out to be one issue**
+(owner P2 and the clarification list, revision 6). D14 had a `duplicate` reason and D12 had
+merge, and nothing joined them — so the case where a person merges two issues *after* both have
+opened a case was undefined. It is the common case, not the exotic one: two people each file what
+they are looking at.
+
+- **The invariant is one *open* case per issue.** D13's "one issue has one case" is about opening
+  a second case for an issue that already has one — Themis refuses that. It was never a promise
+  that a merge cannot produce two.
+- **A merge never closes a case by itself.** D14 is explicit that closing is a named person's
+  act with a reason and evidence, and an automatic close would be a decision taken by machinery
+  about work a person owns. So the merge **records the duplication and raises a consolidation
+  task**; it does not resolve it.
+- **Until a person consolidates, both cases stay open and both say so.** Each carries
+  `duplicate_of_issue: <issue id>` and names the other case. The alternative — hiding one
+  immediately — would make a case vanish from its owner's queue because somebody else merged two
+  issues. **Both remain actual open cases and are counted as such**; revision 10 said the
+  open-case count "shows the pair as one item", which quietly made one counter mean two things
+  (owner P2, revision 10). D8 now exposes the three measures separately instead.
+- **Consolidating is one person's act with a surviving case named**, and the linking is exact
+  (owner P2, revision 7 — revision 7 said the survivor "gains a workstream for every associated
+  product it lacked and an exposure for every release the other case covered", which left open
+  whether a release joins an existing workstream or arrives with a second one for the same
+  product). Case A has a Product X workstream covering Release 1; case B has a Product X
+  workstream covering Release 2; A survives. The rules, in order:
+
+  | | Rule |
+  | --- | --- |
+  | 1 | **A workstream is created only when the survivor has none for that product.** Product X already has one on A, so no second Product X workstream is created — the one-workstream-per-product model of D7 is preserved |
+  | 2 | **A missing release exposure is added to the surviving workstream for its product.** Release 2's exposure is linked under A's **existing** Product X workstream, not under a new one |
+  | 3 | **The duplicate's own workstreams and exposures stay as they are**, on the closed case, as the historical record of what was investigated under it |
+  | 4 | **Every added link records the consolidation and the case it came from**, so each exposure on the survivor says whether it was raised there or linked in from case B, and by whom |
+
+  A product the survivor has no workstream for arrives with one, owned per D7 — and
+  consolidation does not pick its owner: an unowned workstream is a question for the case owner,
+  not something machinery answers.
+- **Nothing is moved and nothing is deleted.** The duplicate keeps its own workstreams,
+  exposures, history and audit trail as the closed record of what was investigated under it —
+  consistent with D12's requirement that a **split restores the records as they were**, which a
+  design that re-parented rows could not honour. The survivor *links* what it needs; the two
+  cases are related, not fused.
+- **Findings are untouched.** A Finding belongs to a release and a card, never to a case (D7), so
+  consolidation creates, closes and re-decides nothing. Both cases may link the same Finding, and
+  after consolidation the survivor's links are the union.
+- A split under D12 that separates the issues again **reopens the duplicate case** and removes
+  the links consolidation added; the exposures each case already held were never moved, so there
+  is nothing to reconstruct.
+
 ### D15 — A customer report with no CVE (owner P-5)
 
 - **Before anything is created, Themis shows possible duplicates:** existing issues and cases
@@ -432,45 +1941,746 @@ Discovery, candidate association and case creation are three separate transition
   existing one, under D12. Nothing is merged by itself.
 - The report always keeps its own identity and provenance as a source record, also when it is
   joined to an existing issue.
-- A person files it. Themis creates the **issue** (own id, the report as its first source
-  record) and **opens its case in the same step**: there are no version ranges for the engine,
-  so a person must investigate from the first minute.
 - Product, release and component are named by the person who files it, as evidence of a
   person, not of the engine.
 - A CVE or an advisory that appears later is joined under D12.
 - Built late (I9), because it needs D11's identity first.
 
+**The person's decision leads to two different paths, and only one of them creates a case by
+itself** (owner P2, revision 6). Revision 6 offered the duplicate check and then said Themis
+creates the issue and its case "in the same step" — true of a new issue, wrong for a report that
+belongs to an issue we already have, where it would open a second case for one issue and break
+D13:
+
+| The person decides | Themis does |
+| --- | --- |
+| **A new issue** | Creates the **Security Issue** (own id, the report as its first source record), **opens its case in the same step**, and creates the **workstream and exposure the report names** (next block). The one-step rule is P-5's and it stands here: there are no version ranges for the engine, so a person must investigate from the first minute |
+| **It belongs to an existing issue** | Attaches the report to that issue as a **new source record**, on that person's approval, under D12. **No second case is created.** What happens to the case depends on whether there is one — the three branches below |
+
+**The existing-issue path has three branches, because an existing issue need not have a case**
+(owner P1, revision 7). Revision 7 wrote this path as though attaching the report to an issue
+meant attaching it to that issue's case. Nothing in the design guarantees one exists: an issue
+can be created from a discovered CVE, fail the automatic opening rule of D13 — which fires only
+on severity or known-exploited, and only for an **engine-confirmed match** — and sit there with
+nobody having opened a case by hand. A customer report could then enter the system and get no
+investigation at all, which is the one thing the intake workflow exists to prevent:
+
+| The existing issue | Themis does |
+| --- | --- |
+| **has an open case** | Attaches the report to that case as evidence, and adds an exposure or a workstream if the report names a product or release the case does not already cover (the linking rules are D14's) |
+| **has a closed case** | Attaches the report and **reopens** the case: a report is new evidence, and D14 already says new evidence reopens a closed case |
+| **has no case at all** | Attaches the report, and **requires a person to open the case** — an explicit, recorded act under D13, never an automatic one. Until that happens the issue carries a `case_required` flag naming the report that raised it, and the investigation queue shows it as awaiting a case. Themis does not quietly open one, and it does not quietly swallow the report either |
+
+**What the new-issue path does with the product, release and component the reporter named**
+(owner P1, revision 10). Revision 10 said the reporter names them and said nothing about where
+they go, while the existing-issue path explicitly adds a workstream or exposure — so the new path
+could create a case with nothing under it, contradicting D7's hierarchy:
+
+**Every combination is defined, and none of them is rejected** (owner P2, revision 11; revision
+11 covered three of the six and left the partial ones unclear). Two rules decide all of them:
+
+1. **Resolving through Registry's own graph is not invention.** A release belongs to a project
+   belongs to a product, and Registry owns that fact — so a release id yields its product.
+2. **Never manufacture upward from a name.** A component name does **not** imply a release, and a
+   release does not imply a component. Anything the reporter said that cannot be placed stays on
+   the report as **unstructured report evidence**, verbatim. Nothing they wrote is discarded.
+
+| The report names | Themis creates | Why |
+| --- | --- | --- |
+| **product** only | a **workstream**, no exposure | the product is known; which release is what investigation answers |
+| **product + release + component** | **workstream + exposure**, evidence kind `report` | the complete statement |
+| **release** (no product) | the product **resolved from the release** via Registry, then the workstream, then an exposure for that release | rule 1 — the product is a fact Registry holds, not a guess. If the release id does not resolve, the id is kept as report evidence and nothing is created (rule 2) |
+| **product + release**, no component | **workstream + an incomplete exposure** for that release, evidence kind `report`, component empty and marked *awaiting investigation* | the release is exposed-as-reported; "which component" is the investigation's question. An exposure with no component names no package and so can match nothing by itself |
+| **component** only, no release | **nothing below the case.** The component name is kept as report evidence | rule 2, and the owner's explicit instruction: a component name alone must not manufacture a product or release association. The ladder (D4) may later produce a real candidate for that name on its own evidence — which is a different thing arriving by a different path |
+| **none of the three** | **nothing below the case** | a legitimate state: D7's lower levels are optional, and a report that cannot yet name a product is exactly what investigation is for |
+
+An **incomplete exposure** is a first-class state, not a defective row: it carries a release, no
+component, evidence kind `report`, version status `unknown`, and it is what a person fills in or
+retires when they find out. It opens no Finding, because there is no component to match.
+
+**Completing one is an audited act that leaves the original intact** (owner F3, revision 12).
+"A person fills it in" was the loose phrase; filling in would mutate the row, and the row is
+evidence of what a customer submitted. So completion is **two facts, not an edit** — the same
+shape as the `corrected` outcome below and as D2's statements:
+
+1. **The original report exposure is immutable.** It stays exactly as submitted, as the record of
+   what was reported, and is marked **superseded by** the exposure that completed it. It is never
+   rewritten and never deleted.
+2. **A replacement exposure is created and linked to the original**, carrying the component the
+   investigation established. The link is both ways, so the completed exposure always says what
+   it came from and the original says where it went.
+3. **The act records actor, time, reason and the source of the component identity** — which
+   inventory, SBOM, scanner report or person's determination supplied the component. "Who says
+   this is the component" is the question the original report could not answer, so the answer is
+   recorded rather than implied.
+4. **Completion establishes no engine verdict and opens no Finding.** A replacement exposure
+   still carries evidence kind `report` until the **engine** associates that component with the
+   release — only an actual engine association produces a verdict and takes the ordinary
+   `component_matched` path (D5). A person naming a component is a better-informed report, not a
+   match.
+
+The failure this forbids is small and corrosive: an implementation that wrote the component onto
+the original row would leave a record claiming the customer had named a component they never
+named, and every later audit would read the report as more precise than it was.
+
+**A report-sourced exposure is unconfirmed, and says so.** Its evidence kind is `report`, not a
+rung and not a match: **a customer-provided component name is never an engine-confirmed match.**
+It carries no version verdict (`unknown`, as any unjudged association does), it opens no Finding,
+and it is not an affected release. The same applies on the existing-issue path, where the
+report's named product or release is added with the same evidence kind — one intake contract, two
+entry points.
+
+**How a report-sourced exposure ends** (owner P2, revision 11 — revision 11 said "until
+investigation either produces an engine match or a person records otherwise" and left the second
+half undefined). Four outcomes, all recorded with actor, time and reason:
+
+| Outcome | What happens to the exposure | What happens elsewhere |
+| --- | --- | --- |
+| **Confirmed by the engine** | it gains the engine's evidence and verdict; the `report` evidence stays on it as how it was found, so "a customer told us" is never overwritten by "we matched it" | the ordinary path: the match opens or updates a Finding through `component_matched` (D5). The *engine* did that, not the report |
+| **Corrected** | the exposure is **retired** as misreported, and a new exposure is created for the product, release or component the investigation actually found — if it found one | the retired row stays as the record of what was reported. A correction is two facts, not an edit |
+| **Disproved** | the exposure is **retired** as not reproduced | nothing else at all — see the rule below |
+| **Still open** | nothing; it stays unconfirmed | the case keeps it in view. An exposure is allowed to be an open question |
+
+**Retiring a report-sourced exposure is a statement about the report, never about the software.**
+This is the rule that matters, and it is the same boundary D5 draws for verdicts:
+
+- Retirement **marks** the exposure and never deletes it — the repository's retirement semantics
+  (`retired_at`, NULL meaning active: *"retirement is a PROJECTION change, not an erasure"*), so
+  "we investigated and found nothing" stays distinguishable from "nobody ever said this".
+- It writes **no `verdict_state`**, emits **no `component_matched`** and no
+  `component_verdict_changed`, **opens no Finding**, and **establishes no Position**. A person
+  disproving a report has not produced an engine verdict, and Themis must not manufacture one on
+  their behalf — the engine's verdict vocabulary is for facts about software the engine checked.
+- If a Finding already exists for that release and card from an **independent** engine match, it
+  is **untouched**: not closed, not archived, no Position changed. The report was wrong about
+  something the engine found anyway, and those are different claims.
+- The exposure's product workstream is unaffected and may still hold other exposures; retiring
+  the last one leaves the workstream in place with its own progress and disposition (D14).
+
+**Why the third branch is a person's act and not a rule** (the owner's recommendation, taken).
+Opening a case is a decision about committing investigation effort, and this record has held from
+D13 onward that only a person or an owner-set rule opens one — the rule being narrow and
+engine-confirmed on purpose. Letting intake open a case automatically would make "a customer sent
+us a mail" an opening trigger, which is a broader rule than the owner set for engine matches, and
+it would collapse the distinction this design keeps everywhere else: **correlating a report to an
+issue and deciding to investigate it are two acts, by possibly two different people.** The flag is
+what makes the obligation visible without taking the decision — the same shape as a proposal
+raised and awaiting a human, rather than a position established.
+
+Both paths keep the report's own identity and provenance, and neither merges anything by itself.
+**The one-issue/one-open-case invariant holds across intake by construction**: Themis itself
+creates a case on exactly one path — the new issue, which by definition has none — and every other
+case here is opened by a person for an issue that has none. No path can produce a second open
+case for an issue that already has one.
+
 ## 5. Open choices for the owner
 
-The owner said "ok" to this record on 2026-12-01 without changing a row, so the proposals
-below stand until the owner says otherwise. Each is confirmed again at the step that uses it.
+**O11 is answered; O1 to O10 remain open.** The owner accepted revision 16 as the **conditional
+design baseline** on 2026-12-02 (status line, and O11's row below) and left the other ten to their
+gates — baseline acceptance resolves none of them.
+
+**Nothing below is resolved by being written down here** (the owner's note, every round since
+revision 7). A proposal in the table is what this record recommends and what an implementation
+will assume **if nothing is said** — never a decision, and none of it becomes one by having
+survived sixteen revisions. Each open choice is confirmed, changed or refused by the owner at its
+step:
+
+| Confirmed at | Choices |
+| --- | --- |
+| I0 | ~~O11~~ — **answered 2026-12-02**: conditional on the F1-F4 gates |
+| I1 | O2, O4, O5, O6 — and O1 for index rows |
+| I4 | O3, O8 |
+| I6 | O9 |
+| I8 | O7 |
+| I9 | O10 — and O1 again, for correlation-referenced records |
+
+**Revisions 16, 17 and 18 add no new owner choice.** Their corrections are a fence row, its
+compare-and-advance, the pinned administrative lowering, a writer-side transaction contract and
+tests — engineering, deciding nothing that belongs to the owner. The
+owner had offered to accept the deploy window as a bounded governance risk *or* to take an
+enforceable control; the control is provided, so there is nothing to accept and no O to raise.
+
+**Design approval of this record is approval of the shape** — which the owner has now given,
+conditionally. It remains **not** approval of the ten open choices and not of any table: the
+domain-model gates at I1, I3, I4, I5 and I9 stay separate, exactly as they did before the baseline
+was accepted. Where the owner's reviews said what a proposal must *cover*, the proposal was
+sharpened rather than answered: O1 and O5 on what retention may never prune, O7 on notification
+eligibility, O9 on what an acceptance must name. **O3 is a special case** — the owner's
+revision-6 P1 restated its proposal as the required behaviour and D5 is written to match, but it
+stays open and is confirmed at I4 like the rest.
+
+**O7 carries six independent dimensions and each needs its own answer** (owner, revisions 11 and
+12, which both singled it out): which **association states** are eligible, which **verdict
+transitions** are eligible, whether **re-entering** a state after a reversal re-notifies, whether
+**reactivating** a retired association re-notifies, the **audience**, and whether the explicit
+**re-announce** of D9 is permitted at all. Answering O7 means answering all six; **a partial
+answer leaves an implementer choosing the rest**, which is the one outcome this choice exists to
+prevent. **O10 is not among them** and is answered separately, for the reason its row gives.
 
 | # | Choice | Proposal |
 | --- | --- | --- |
-| O1 | How long an index row is kept | 13 months, set by an env variable; a row tied to a candidate, a card or a case is never pruned |
+| O1 | How long an index row is kept | 13 months, set by an env variable. **Never pruned, whatever the age:** a row tied to a candidate, a card or a case — and (owner, revision 6) a row whose **source records are referenced by an active issue correlation**, because pruning the index line under a join would leave a Security Issue citing evidence Themis no longer holds. Retention applies to lines nothing points at |
 | O2 | Backfill on first start | 30 days |
 | O3 | Which candidate rungs gather a card by themselves | Rungs 2 and 3; a rung 4 (name only) candidate waits for a person's click, so a generic name cannot fill the estate with cards. Gathering only fetches the card; the engine alone judges (D5) |
 | O4 | An NVD API key | Needed in practice: without one NVD allows 5 calls in 30 seconds, and the first backfill is slow. An operations setting, not a model decision |
-| O5 | How long the change history of an index row and audit evidence are kept (review) | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned |
+| O5 | How long the change history of an index row and audit evidence are kept (review) | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned. **And neither is a source record or any of its history while an active issue correlation references it** (owner, revision 6) — the join's evidence *is* the source statement it rested on, so a retention rule that kept the join and dropped the statement would keep an audit trail that cannot be audited. The protection follows the reference, not the age, and it is released when a split removes the last correlation |
 | O6 | A historical backfill beyond the first 30 days (review) | A separate, operator-started run; decided at I1 |
+| O7 | **New in revision 4.** Which association **states** are told to anyone, and which audience (D9) | **Which states are notification-eligible:** `match` (rung 1) and `candidate:3`, the person-confirmed alias; rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. Since revision 7 this is read as **states, not first associations** (owner P1): an association that is born at rung 4 and later confirmed to rung 3, or judged to rung 1, notifies **on entering** each eligible state, so an escalation is never silent. Three sub-questions ride with it, each one column from either answer: whether re-entering a state after a reversal notifies again (proposal: **no** — announce once per state, so a contested alias cannot mail the team on every toggle); whether **reactivating a retired association** re-announces the states it already announced (proposal: **no** — it is the same association with the same id and the same history, which is the owner's stated default in D9; the opposite reading would make a retirement-and-return a fresh alert); and the audience (proposal: the one the release already resolves to, as a release evaluation does; no new audience). Revision 11 adds two more, both from the owner's P1 and P2 on notification: **which verdict transitions are eligible** (proposal: escalations only — into `affected`, and `cleared → open`; a de-escalation is recorded and shown but not sent, because good news arriving as an alert trains people to ignore alerts), and **whether the explicit re-announce of D9 should exist at all** (proposal: yes, `admin`-scoped and audited, as the only escape from permanent suppression). The event carries the rung, the previous rung and now the previous version status either way, so every answer here is a routing rule and never a contract change |
+| O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
+| O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
+| O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
+| **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
 | Step | Scope | Result |
 | --- | --- | --- |
-| I0 | This record | The design is agreed |
-| I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
+| I0 | This record. **Records the owner's conditional acceptance of the design baseline** (O11, answered 2026-12-02 on revision 16) and identifies the **F1-F4** gates that condition it | The design baseline is agreed, and the condition on it is recorded rather than assumed. **No implementation is authorised by it** |
+| I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index (**owner approval required** — new tables + API). Migrations under `internal/knowledge/adapters/store/migrations/`; the endpoint exists already and its new fields are spec-first in `api/knowledge.openapi.yaml`, handlers generated by `make generate-api-knowledge` | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
-| I3 | Knowledge: the alias list, stored candidates, the ladder | Matches say how strong they are; a false alarm can be rejected for good |
-| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM | Version verdicts; "newly associated" |
-| I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14) | An issue has one case across products, with owners |
-| I6 | GUI: the Overview as in D8 | The view shows action, and says what it could not check |
+| I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
+| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set, the occurrence lock, the **`inventory_version`** stamp, the **`active_verdict_generation` fence row** with its startup, commit-time and **administrative-lowering** protocols (lock, expected-generation check, pin, in-transaction audit), the **shared locks** on all three input rows and the **currency revalidation** under them (D9, **F4**); plus the **integration-level concurrency regression** covering all three races and the input-writer atomicity contract. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once, never on a recalculation, and **never from a stale inventory read** |
+| I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
+| I6 | GUI: the Overview as in D8, including the completeness qualification of §2/D8. **O9 is asked here** — whether this ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, and if so that acceptance is recorded | The view shows action, and says both what it could not check and what it cannot vouch for |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
-| I8 | Communication: the association event and its route | The team is told |
-| I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, customer report intake (D11, D12, D15) | Reports and non-CVE issues enter the same lifecycle |
+| I8 | Communication: the association event and its route (D9) — `knowledge.psirt_associated.v1` with its checked-in schema and contract test, the **state-entry table** keyed `(association_id, state_key)`, the second subscription on the `knowledge` stream, a second reader in `cmd/communication`, and O7's routing rule once the owner has answered it. **F4's write set and concurrency control are a gate here**, since this is where the notification side of the transaction lands. **The state-entry table is seeded with the current state of every association that already exists**, so switching notification on tells people about what happens next instead of replaying the backlog | The team is told, and only about what the owner chose to be told about |
+| I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, the report-intake paths including the **`case_required`** branch and the full combination matrix, report-sourced exposures and their investigation outcomes, **duplicate-case consolidation** with its four linking rules, and the **Case-lifecycle event family** of D9 (`psirt_case_opened` · `reopened` · `required` · `closed`). **O10 is asked here**, and **F1, F2 and F3 are settled at this step's domain-model approval** — the four Case-event payloads, the `disposition_code` set, and the completion audit contract (D9, D11, D12, D14, D15) | Reports and non-CVE issues enter the same lifecycle; a report can never land without an investigation being asked for; two cases for one issue can be consolidated by a person |
 
 The domain model of section 4 is settled before the sequence, not by it. I1 and I2 come first
 because they are the base and fix the reported fault, and they are built so that D11 and D12
 fit later: source records are keyed by the source and its own id and keep their history from
-the first row (D2). I1, I3, I5 and I9 each add tables or change a domain model and an API, so each is
-asked again before it is built.
+the first row (D2). I1, I3, I4, I5 and I9 each add tables or change a domain model and an API,
+so **each is asked again, with its why, alternatives, impact and files, before it is built**
+(CLAUDE.md "must ask"). The order of the sequence is not what makes that approval unnecessary:
+the design being agreed at I0 is agreement about shape, never about a table.
+
+**The four final clarifications of revision 13 and where each is gated** (owner F1-F4, revision
+12). They are written into section 4 now; what is gated is their incorporation into the
+implementation contract of the step that builds them:
+
+| | Clarification | Settled at |
+| --- | --- | --- |
+| F1 | The Case-lifecycle event contract — payloads, actors, `case_version`, idempotency boundary, schema registration | **I9**, before implementation approval |
+| F2 | The workstream `disposition_code` vocabulary, as a governed set | **I9**'s domain-model approval |
+| F3 | The completion audit contract for an incomplete report exposure | **I9**'s domain-model approval |
+| F4 | The atomic write set; the occurrence-row lock; currency revalidation against monotonic input stamps; the shared/exclusive locking protocol holding those stamps from validation through commit; **the `active_verdict_generation` fence, with compare-and-advance under the lock so it can never regress, and the pinned administrative lowering with its expected-generation check and in-transaction audit**; and **the input writer's own one-transaction contract** for content plus stamp. Strengthened five times — revision 14 added the revalidation, 15 made it enforceable for the row-backed inputs, 16 closed the deploy window and the writer side, 17 closed the fence's own read-then-act race, 18 specified the lowering so a rollback cannot be undone by the generation it fences out | **I4** where the verdict path is built, gated on the integration-level concurrency regression — which is the **acceptance evidence** for the fence protocol; **I8** for the notification side |
+
+**These four are the condition on the accepted baseline.** The owner answered O11 on 2026-12-02 —
+"I accept revision 16 as the conditional design baseline" — so F1-F4 are no longer a proposal about
+how approval might be framed: they are **mandatory gates** on the steps above, and acceptance of the
+baseline authorises none of them. The reason the question was asked rather than assumed is the
+reason it still matters: an unconditional approval would have let four clarifications be read as
+permission to proceed.
+
+## Appendix A — Review record
+
+Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing
+here is a contract**; section 4 is.
+
+### A.1 The Knowledge-paths question (rounds 4 and 5)
+
+Kept out of the decisions above on the owner's editorial note of revision 6: the ADR carries
+decisions, rationale and constraints, and this is a review dispute. It is kept because the
+distinction it turns on — the frozen PoC tree versus the greenfield tree — is load-bearing for
+every path this record cites, and because the question was raised twice.
+
+**The claim.** The fourth and fifth independent design reviews each held that this record cites
+greenfield Knowledge artifacts that are not in the repository; the fifth put it most strongly as
+"there is no `internal/knowledge/app/` directory or `psirt.go` in the repository" and "no
+Knowledge store migrations directory is present".
+
+**The verification.** All of them are in committed `HEAD` and identically on `main`;
+`internal/knowledge` holds **242 tracked files** on both. At `HEAD` = `572c8bc0`, branch
+`agent/next-review-round-of-edr-psirt-02-revisi-37d7d9`:
+
+```sh
+# Every path this record cites, as COMMITTED — not working-tree, not another branch.
+git ls-tree -r --name-only HEAD -- internal/knowledge/app/psirt.go \
+  internal/knowledge/adapters/store/store.go \
+  internal/knowledge/adapters/store/migrations/000007_match_verdict.up.sql \
+  internal/knowledge/adapters/feed/nvd_client.go \
+  internal/knowledge/domain/verdict.go \
+  internal/knowledge/adapters/store/schemas
+# And the whole context on main, to rule out "it lives only on a branch":
+git ls-tree -r --name-only main -- internal/knowledge | wc -l    # 242, same as HEAD
+```
+
+| Doubted | Exists at | Evidence beyond existence |
+| --- | --- | --- |
+| A Knowledge store **migrations directory** | `internal/knowledge/adapters/store/migrations/` | 14 migrations, `000001`-`000014`. `000007_match_verdict.up.sql` adds `verdict_state`, `verdict_grade`, `verdict_reason`, `verdict_card_version` to `faultline_matches`, citing EDR-VERDICT-01 D2/D6 in its own header; the context also owns `000009_match_verdict_generation` and `000012_match_verdict_behind` |
+| A Knowledge **store package** with `schemaRefByEventType` | `internal/knowledge/adapters/store/store.go` | The map pins nine event types; `schemaRefFor` reads it to stamp `schema_ref` at both outbox writes (the writes also stamp `uuid.NewString()` as the envelope id, which is what D9's dedup paragraph rests on) |
+| A Knowledge **event-schema directory** | `internal/knowledge/adapters/store/schemas/` | Nine checked-in `knowledge.*.v1.schema.json` files, one per mapped type — `component_matched`, `component_retired`, `component_verdict_changed`, `faultline_{created,enriched,matured,superseded}`, `fix_published`, `release_correlation_completed` |
+| A Knowledge **app ring** with `psirt.go` | `internal/knowledge/app/psirt.go` | 454 lines; `fillFromCVEOrg` holds the score-descending sort D3.7 quotes, and `PSIRTMaxCVEOrgLookups` / `PSIRTLookupBudget` are the 200-cap and 20-second budget section 1 reports |
+| A Knowledge **domain** `verdict.go` | `internal/knowledge/domain/verdict.go` | `VerdictState` with `VerdictOpen` / `VerdictClearedVendorFix`, and `IsOpen()` returning true for everything but `cleared_vendor_fix` — the fail-safe D5 maps "cannot tell" onto |
+| A greenfield **NVD client** | `internal/knowledge/adapters/feed/nvd_client.go` | `const nvdPublishedPageSize = 200` at line 561 — the identifier section 1 cites, defined **only** here |
+
+**The trap.** The fifth review's NVD finding says "the only visible NVD client is under the frozen
+monolith path `internal/adapter/nvd/`". Both clients exist — which is the hazard CLAUDE.md opens
+with, *two code trees at once, know which one you are in*:
+
+| Tree | NVD client | Standing |
+| --- | --- | --- |
+| Frozen PoC (v0.3.x) | `internal/adapter/nvd/client.go` + `ratelimit.go` | Reference only. Never modified (its one sanctioned exception is the CVSS-4.0 fix) |
+| Greenfield (go-forward) | `internal/knowledge/adapters/feed/nvd_client.go` + `nvd.go` | What this record designs against |
+
+Finding the frozen one and concluding the greenfield one is absent turns on one letter in the ring
+name — `internal/adapter/…` is frozen, `internal/knowledge/adapters/…` is greenfield — and it
+reverses the authority CLAUDE.md sets, because the frozen tree is the one that may **not** be
+built on. A near-collision of the same kind explains the schema-directory finding: Governance and
+Communication do own `adapters/store/schemas/` directories, as the fifth review says, and so does
+Knowledge; a search that stopped at the first two would report the third missing.
+
+**Outcome.** No decision changed in revisions 6 or 7 on account of these findings. What the
+dispute produced is the path-authority convention in section 3.2's note, which is the part worth
+keeping in the ADR.
+
+### A.2 The review rounds in detail
+
+The per-round narratives, as each revision recorded them, kept verbatim so the record of what
+each round said is not rewritten by later ones. **Nothing here is the current contract** — where
+a narrative and section 4 differ, section 4 is right, because a later round may have changed it.
+The policy answers quoted in rounds 1 and 2 are reproduced in **section 3.1**, which is their
+live version (P-3 is struck there, replaced by P-7).
+
+#### Round 1 — the review of revision 1 (2026-12-01)
+
+Revision 1 was reviewed on the owner's side. Disposition: **revise before approval**; keep the
+four owners and the ingestion and matching direction; correct the domain model first. Each
+comment and how it is settled:
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| P1: "the case is the Finding" is too narrow | A PSIRT Case is its own record: one per issue, a workstream per product, linked to the Findings of the releases | D7 |
+| P1: the issue model must not need a CVE | The issue has its own id; a CVE id, an advisory id and a report id are identifiers of it. The build order of Q1 stays | D11 |
+| P1: issue identity and source correlation are undefined | Source records keep their own id; joining them is a recorded, reversible act | D12 |
+| P1: triage state and assessment state are mixed | Case lifecycle, product workstream, release exposure, Position and triage state are five separate things | D7 |
+| P2: what an undecidable engine result becomes | An open Finding labelled "cannot tell", never shown as affected | D5 |
+| P2: component alias is not issue correlation | Two records, two approvals; an alias never joins two issues | D6, D12 |
+| P2: the index needs a source and coverage contract | Per-source checkpoint and status, change history, withdrawn rows kept, "not covered" apart from "no match" | D2, D3, D8 |
+
+The owner's five policy answers:
+
+| # | Question | Answer |
+| --- | --- | --- |
+| P-1 | What opens a PSIRT Case | **A person, plus a rule the owner sets.** Default rule: an engine-confirmed match that is Critical, High or known exploited |
+| P-2 | The engine cannot tell the version | **An open Finding, labelled "cannot tell"**, never shown as affected |
+| P-3 | Who joins source records into one issue | ~~A link the source itself states is joined automatically; any other join waits for a person.~~ **Replaced by P-7.** Every join can be undone |
+| P-4 | When a case can be closed | **The case owner closes it, with a guard:** refused while a linked Finding is undecided or an affected one has no ticket linked. Open tickets do not block |
+| P-5 | A customer report with no CVE | **The issue and its case are created in one step** when a person files it. A later CVE or advisory is joined to it |
+
+#### Round 2 — the review of revision 2 (2026-12-01)
+
+Revision 2 was reviewed on the owner's side. Disposition again: **revise before approval**;
+keep the architecture, no broad redesign. Each comment and how it is settled:
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| P1: D12 let a source-stated link join automatically, against the owner's human authority | A person approves every join into a Security Issue. The engine's alias handling for its CVE cards is a different thing and stays (P-7) | D12 |
+| P1: the index was at once "one row per CVE" and "keyed by the source record" | Three identities, three records: source record, world CVE index, Security Issue | D2, D11 |
+| P1: the opening rule did not say which score it reads | Owner-set severity if present, else the selected original score with its source named; the trigger is recorded; a later change never closes or downgrades (P-6) | D13 |
+| P2: a workstream was "per affected product", but a case can open on a candidate | The workstream is per **associated** product and confirms nothing | D7 |
+| P2: the closure guard says nothing about a case with no Finding or with all not affected | Every close carries a recorded reason and evidence | D14 |
+| P2: can a workstream finish while the case is open | Yes. Workstream states are progress, never a Position | D7 |
+| P2: report intake can make duplicate issues | Possible duplicates are shown first; a person decides; nothing merges by itself | D15 |
+
+The owner's two answers:
+
+| # | Question | Answer |
+| --- | --- | --- |
+| P-6 | Which severity the automatic case-opening rule uses | **The owner-set severity when there is one, otherwise the original source score, with its source named.** Known exploited is a trigger of its own |
+| P-7 | Who joins source records into one issue (asked again, replaces P-3) | **A person for PSIRT, automatic for cards.** The engine keeps joining stated aliases for its CVE cards as today; joining records into a PSIRT Security Issue always needs a person |
+
+#### Round 3 — the review of revision 3 (2026-12-01)
+
+Revision 3 went to the independent design review. Disposition: **REJECT — revise before
+approval**; the architecture is right, it is aligned with the prior ADRs and EDRs, and no
+decision is reopened. What the review asks for is **buildability**:
+the record decided *what* happens and left an implementer to guess *against which existing
+column, event and scope*. Every comment is settled by naming the construct that already exists.
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| The new notification has no event name, no payload and no stated overlap with the existing routes | One event `knowledge.psirt_associated.v1`, its fields, its subject, its dedup key, and the stream binding Communication needs for it | D9 |
+| "Idempotent by (source, source-id) and its version" — "version" was undefined | A version is the SHA-256 digest of the record's normalized stored fields. The digest is the identity of a statement; `modified` is what the source called it | D3.3 |
+| "Cannot tell" was not tied to a field that exists | `verdict_state = 'open'` (migration `000012_component_verdict`, where anything but `cleared_vendor_fix` reads as open) with the premise in `verdict_reason`. The *label* needs a stable token, which does not exist — owner choice O8 | D5 |
+| Unclear whether Knowledge opens the Finding or the existing event path does | The existing path, restated: Knowledge publishes `knowledge.component_matched`, Governance's consumer opens or updates the Finding. Knowledge never writes Governance | D5 |
+| Spec-first and migration ownership were implied by the steps, not stated at the decisions | Named at each new read/write surface | D2, D3, D7 |
+| The alias approval is "admin-only" without naming the scope | `admin` on Knowledge's edge. A product-scoped key may not write an alias, and `RequireWriteScope` alone would let it | D6 |
+| The enrichment queue is "newest and highest first" with no rule for an unscored row | A five-part ordering key, total, with the unscored in their own bucket — and today's read is shown to skip exactly the unscored, which is the point of the queue | D3.7 |
+| D7 is a new Governance record and the record did not say so | Marked as needing the owner's approval, at the decision and at the step | D7, I5 |
+| The association event may double-notify beside `finding_opened` | They do not overlap: there is no `finding_opened` route. Which rungs notify at all is owner choice O7 | D9 |
+| Four gaps, five items | Corrected to five | §2 |
+| `GET /psirt/alerts` named without its spec path | Named; the endpoint already exists in the spec | D8, I1 |
+| Backfill and reconcile have no operational knobs | Named, in the convention the other feeds use | D3.5 |
+| What if an advisory names a CVE before NVD does (info) | The index row is created from the advisory's CVE id string; the later records join it | D2 |
+| Show the two approval paths visually (info, optional) | A diagram under D6 | D6 |
+
+**No new owner policy answers.** The owner was not asked anything between revision 3 and this
+one, so this revision records no P-8 and no P-9: every statement below comes from the review
+just quoted or from the repository. Two questions the review raises are the owner's and are
+**not** answered here — they are O7 and O8 in section 5.
+
+**Traceability for what revision 4 adds.** Nothing new is invented; each addition names the
+document or the code that already governs it:
+
+| Addition | Governed by |
+| --- | --- |
+| Event name, schema file, subject, dedup key, stream binding (D9) | EDR-EVENTBUS-01 D9 (`schema_ref`'d contract, the producer owns the mapping), D5 (envelope id is the dedup key), D6 (`Subject` is the ordering grain), D7 (a consumer subscribes to a stream, filtered by an interest set) |
+| Finding opens from `component_matched`, not from Knowledge (D5) | EDR-GOVERNANCE-01 D5; `internal/governance/adapters/inbound/consumer.go` → `Coordinator.OnComponentMatched` → `OpenOrUpdateFinding` |
+| "Cannot tell" = open with a reason (D5) | EDR-VERDICT-01 D2/D5/D7; `internal/knowledge/domain/verdict.go` (`VerdictState.IsOpen` — anything but `cleared_vendor_fix` is open); EDR-KNOWLEDGE-01 D13-D14; EDR-CORRELATION-01 D3 |
+| Source-record version as a content digest (D3) | EDR-EVIDENCE-01 D3 (content addressing); the "one in force, history kept" index shape of `000027_owner_severity` |
+| Alias write floor and audit fields (D6) | EDR-SECURITY-01 F1 (the inbound-edge switch) and D10 (`actorProvenance`, the `key:` / `dev:` prefixes); EDR-DELIVERY-01 N-M0 (the closed scope vocabulary `admin` · `read` · `product:<id>` · `delivery:callback` in `internal/platform/auth/auth.go`) |
+| Communication's dedup for the new route (D9) | `uq_delivery_intents_origin_event_type` on `(origin_event_id, type)` (`000007_delivery_intents_origin_per_type`) |
+| Spec-first surfaces and migration homes (D2, D3, D7, D8) | CLAUDE.md (spec-first; handlers are generated), CONVENTIONS.md R2 |
+
+#### Round 4 — the review of revision 4 (2026-12-01)
+
+Revision 4 went to the independent design review. Disposition: **REJECT**, on six findings: one
+about a convention, and five stating that the record cites artifacts that do not exist in the
+greenfield tree. **The convention finding is right and is taken. The five are not**: every path
+the review doubted is tracked in the greenfield tree today, and the evidence is in the table.
+Recording this is the point of a review round — a finding that the design is wrong about the
+current system is the most important kind, and so is showing that it is not.
+
+**Taken.**
+
+| Review comment | Settled as | Where |
+| --- | --- | --- |
+| **The payload casing is wrong.** Revision 4 specified PascalCase keys and justified it as "like every other Knowledge event". Recent events use snake_case | **Corrected to snake_case**, with the rationale replaced. The review is right twice over: the claim was factually false (`knowledge.release_correlation_completed.v1` and `governance.release_evaluated.v1` are snake_case) and normatively backwards — snake_case is the convention of record, and PascalCase on the older events is an artifact, not a precedent. `occurred_at` now rides in the body as well as on the envelope, for the reason M2a-1 gives | D9 |
+| The single `processed_events` inbox across two streams relies on envelope ids being globally unique; the design should say so rather than leave a reader to assume it | Stated, with the two facts it rests on: the table is keyed on `envelope_id` alone, and the ids are uuids | D9 |
+
+**Not taken — five findings about the current system, each contradicted by the tree.** All five
+said a cited artifact is absent from the greenfield tree or belongs to the frozen monolith. Each
+exists. The fifth review repeated the same claim, so the evidence for all of them is consolidated
+once in **Appendix A** rather than kept in two tables that would drift apart.
+
+**The one change made because of it.** Two different contexts each own a migration numbered
+`000012`: Knowledge's is `000012_match_verdict_behind`, Governance's is `000012_component_verdict`.
+Revision 4 cited Knowledge's `000007` and Governance's `000012` in adjacent rows of one table,
+which reads as a single sequence if the context prefix is skipped. Migration numbers are **per
+context** and are only ever unique within one — so every migration citation in this record now
+carries its full path, not its number. No decision moved.
+
+**No new owner choices in this revision.** The casing correction is a convention already fixed
+by EDR-DELIVERY-01 M2-2, not a choice; the dedup clarification states a property of the existing
+schema. O7 and O8 stand as raised in revision 4, unanswered. O1-O6 are untouched.
+
+#### Round 5 — the review of revision 5 (2026-12-01)
+
+Revision 5 went to the independent design review. Disposition: **REJECT**, on five findings that
+were one finding: that this record cites greenfield Knowledge artifacts — migrations, the store's
+schema map, app code, the feed client, the domain verdict — which are "not present in this
+repository". **They are present**, in committed `HEAD` and identically on `main`. No decision
+changed, because nothing in the design was wrong.
+
+The verification, the per-path evidence and the two-trees trap that most likely caused the
+misreading are in **Appendix A**, moved there on the owner's editorial note of revision 6: an
+ADR should carry decisions, rationale and constraints, not an extended review dispute. What stays
+in the ADR is the rule the dispute produced:
+
+**Path-authority convention.** Every path this record names is a **full path from the repository
+root**, and every migration is cited by full path rather than by number — numbers are per context
+and unique only within one. A path under `internal/<context>/{domain,app,adapters}` is greenfield
+and current; the frozen `internal/{domain,usecase,adapter,infrastructure}` tree is never cited
+for a go-forward statement, and if it is cited at all it is labelled frozen in the same sentence.
+A citation is checked with `git ls-tree -r --name-only HEAD -- <path>`, not with a directory
+listing or an editor's file tree, either of which can be stale or scoped.
+
+**No new owner choices in this revision**, and no decision is touched. O7 and O8 stand as raised
+in revision 4, unanswered; O1-O6 are untouched.
+
+#### Round 6 — the owner's review of revision 6 (2026-12-02)
+
+The owner reviewed revision 6 directly. Disposition: **revise before approval — core architecture
+retained.** Accepted outright: the responsibility boundaries, the three identities, append-only
+source history with source-specific scores, human authority over issue correlation, aliases kept
+apart from correlation, the matching ladder, the engine's authority over version applicability,
+the independent PSIRT Case, the case-opening rule and the closure requirements. Sent back:
+ingestion/history, association/notification and the candidate-to-card workflow — **three contract
+defects, all of them mine, two of which would have misbehaved under normal operation.**
+
+| Owner finding | Settled as | Where |
+| --- | --- | --- |
+| **P1 — the source digest includes mutable observation metadata.** D3 defined the version as the digest of "the fields listed in D2", and that list held `last_seen_at` and the enrichment state. `last_seen_at` moves on every read ⇒ every poll of an unchanged record manufactures a revision, which is precisely what D3's own unchanged-read rule says must not happen | D2's fields are split into **class 1, source-stated content** and **class 2, Themis observation metadata**. The digest covers class 1 only; class 2 updates in place and never opens a revision. A canonical serialization is pinned so the digest is deterministic, and the class test is stated for fields added later | D2, D3.3 |
+| **P1 — the notification cannot handle state escalation.** D9 published on the association row's creation and said a later rung change publishes nothing. With O7 making rung 1 and rung 3 the eligible states, a rung-4 candidate later confirmed to rung 3 — or judged to rung 1 — would never notify anyone | The event fires on **first entry into a notification-eligible state**, not on row creation. The idempotency key becomes the transition: a state-entry table keyed `(association_id, state_key)`, written in the same transaction as the state change, with the outbox note on that transaction. Creation needs no special case — a match born eligible announces on its creating transaction | D9, O7 |
+| **P1 — the gathering rule contradicts O3.** D5 said "a confirmed alias decides that the card is fetched", which is rung 3 only; O3 has rungs 2 and 3 both gathering, and rung 2 is package identity, not an alias | D5 now states the policy per rung in a table — rung 2 automatic, rung 3 automatic, rung 4 waits for a person — matching O3, with gathering explicitly fetching and never judging | D5, O3 |
+| P2 — the world index is described as one row per *published* CVE, yet an advisory may create a row before any source publishes | The index is **one row per known CVE identifier**. Who first named it and each source's publication status are attributes of the line, not conditions of its existence, so identity never depends on one source's publication sequence | D2 |
+| P2 — the case hierarchy draws a Finding under every release exposure, though D5 and D7 allow exposures without one | The two lower levels are drawn **optional**, with the four relationship rules spelled out: a candidate exposure has no Finding, the Finding is created or linked over the existing Governance event path, a Position exists only under a Finding, and a candidate is never an affected release | D7 |
+| P2 — report intake has one path but needs two; "creates the issue and its case in the same step" is only true of a genuinely new issue | Two paths in a table. New issue ⇒ create the issue, the report as its first source record, and its case in one step (P-5 stands). Existing issue ⇒ attach the report as a new source record on a person's approval, **no second case**; a closed case reopens on the new evidence | D15 |
+| P2 — case merge and `duplicate` closure have no defined relationship, especially once both cases are already open | Specified: the invariant is one **open** case per issue; a merge records the duplication and raises a consolidation task but **never closes a case by itself** (D14 reserves closing for a named person); consolidating links what the survivor lacks and closes the duplicate as `duplicate`; nothing is moved or deleted, so a D12 split reverses cleanly; Findings are untouched | D14 |
+
+The owner's five further clarifications, all taken: ordering when `modified` is missing (D3.3 —
+`modified`, then `published`, then `first_seen_at`, and an absent timestamp never displaces a
+present one); the Overview distinguishing the **engine verdict** from the **authorised Position**
+as two filter families that may disagree (D8); what happens when Communication cannot resolve the
+release identity (D9 — retried, never dropped, never sent blind, and deliberately the opposite of
+the blast-radius seam's fail-safe default); duplicate-case consolidation against the one-case
+invariant (D14, above); and retention protecting **source records and history referenced by an
+active issue correlation**, not only index rows tied to candidates and cases (O1, O5).
+
+**No new owner choices.** Three proposals are sharpened where the owner said what they must
+cover — O1, O5 and O7 — which is not the same as answering them; see section 5. The owner's P1 on
+gathering restates O3's proposal as the required behaviour, and D5 is written to match it, but O3
+stays open and is confirmed at I4 like the rest.
+
+#### Round 7 — the owner's review of revision 7 (2026-12-02)
+
+The owner reviewed revision 7. Disposition: **revise before approval — core architecture
+retained**, with the three P1 corrections of revision 7 confirmed as landed and consistent. Four
+findings remain, all of them **edge-case lifecycle contracts and data integrity, not
+architectural direction**, and the owner asked for a revision that addresses only these. That is
+what revision 8 is: no decision outside the four is touched.
+
+| Owner finding | Settled as | Where |
+| --- | --- | --- |
+| **P1 — a customer report attached to an existing issue may have no case to attach to.** D15's existing-issue path assumed the issue already had one. Nothing guarantees it: an issue born from a discovered CVE that misses D13's automatic rule — which is narrow and engine-confirmed — and that nobody opened by hand has no case, so a report could enter with no investigation at all | The existing-issue path now has **three branches**: open case ⇒ attach to it; closed case ⇒ attach and reopen; **no case ⇒ attach, and a person opens the case** as an explicit recorded act under D13, with the issue carrying `case_required` and standing in the investigation queue until they do. Intake never opens a case by itself — correlating a report and deciding to investigate it are two acts, possibly by two people — and it never swallows the report either. This is the owner's recommendation, taken | D15 |
+| **P2 — consolidation needs an explicit workstream-linking rule.** "The survivor gains a workstream for every product it lacked and an exposure for every release the other covered" did not say that a release joins the survivor's **existing** workstream for that product. Case A has Product X / Release 1, case B has Product X / Release 2, A survives | Four ordered rules: a workstream is created **only** when the survivor has none for that product; a missing exposure is added to the **corresponding surviving workstream** (Release 2 under A's existing Product X workstream, not a second one); the duplicate keeps its own workstreams and exposures as the historical record; every added link records the consolidation and the case it came from. One workstream per product (D7) is preserved and nothing is moved or deleted | D14 |
+| **P2 — digest canonicalization loses timestamp precision.** "RFC 3339 in UTC at second precision" **truncates**, so two statements differing only in a sub-second `modified` digest identically and the second reads as an unchanged re-read — losing a revision in the field most likely to be the only one that moved | **Normalize the zone, never the precision**: convert to UTC and keep the instant exactly as stated, fractional seconds included; whole seconds stay whole seconds. The only fraction normalization is stripping trailing zeros, so one instant written two ways digests once. The test vectors now cover several fractional precisions, trailing-zero variants, and two offsets naming one instant — which must collapse — against two instants a millisecond apart, which must not | D3.3 |
+| **P2 — state-entry notification needs a lifecycle boundary.** With the key `(association_id, state_key)` and seeding at switch-on, a stale entry could suppress a legitimate notification for a genuinely new association | Association identity is **stable for the association's lifetime** — assigned at creation, unchanged by rung, retirement or reactivation. Retirement **marks** the row and keeps the id, on the repository's existing retirement semantics (`retired_at`, NULL = active: "retirement is a PROJECTION change, not an erasure"), so the notification history survives with it; reactivation keeps that history, which is the owner's stated default with the alternative recorded under O7. A genuinely new `(index row, release, component)` gets a **new id and an empty history**, so its first eligible state announces normally | D9, O7 |
+
+**No new owner choices.** The owner's closing note — that O1 to O8 remain open and are not
+resolved by having their proposals written down — is now stated in section 5, with the step at
+which each is confirmed. The reactivation default of the fourth finding is recorded as a third
+sub-question under O7 rather than as a new choice, because it is the same policy family as the
+flapping question already there: how much a returning association should say.
+
+#### Round 9 — the owner's review of revision 9 (2026-12-02)
+
+The owner reviewed revision 9. Disposition: **revise before design approval — core architecture
+retained**, with the revision-9 dependency disclosure assessed as correct and to be kept. Two
+**contract gaps**, both P1, neither reopening the architecture or the sequence; one P2. The owner
+scoped the revision to exactly these three and told it not to redesign the ingestion worker,
+change the ladder, reopen the case model, or resolve O1-O8 by implication. Revision 10 is that.
+
+| Owner finding | Settled as | Where |
+| --- | --- | --- |
+| **P1 — one advisory can name many CVEs, and the source-record model did not express it.** D2 said "the CVE id it names when it names one" — true of an NVD or CVE.org record, insufficient for a vendor advisory. `ADV-2026-001` naming CVE-A, CVE-B and CVE-C is one record with one vendor id, and the index needs three lines. The singular wording could yield three copies of the advisory, or only its first CVE kept | The cardinality is stated: **source record → CVE is zero, one or many; CVE line → source records is many**. The advisory is never copied — identity stays `(source, source_id)`, one history — and each `(cve_id, source, source_id)` link records which **statement** asserted it. Because the named set is class-1 content it is inside the digest, so a revision is a new statement: an added CVE gains a link and a line if new, a dropped CVE loses the link **from the current projection only** while the superseded statement keeps it, the line is never deleted, and only the affected lines are rebuilt. Zero is deliberate — a report or an advisory naming no CVE is the source record an issue without a CVE (D11, D15) is built on | D2, D3 item 9 |
+| **P1 — "no active Finding" was ambiguous for an occurrence that already has one.** It could read as "do not create one", "deactivate the existing one", or "drop it from a queue" — materially different, and the second would let an engine verdict delete a Finding, close a Case or overwrite a Position | Split in two. **No Finding exists** ⇒ a not-affected result does not create one, and the occurrence is still *recorded with its verdict*, because EDR-VERDICT-01 D2 exists so "checked and fine" stays distinguishable from "never looked". **A Finding exists** ⇒ it is **retained with its history**; the verdict is mirrored through `knowledge.component_verdict_changed` and nothing else happens — no deletion, no archival, no Case closure, no Position change. Queue visibility is **derived at read time** from the open-carrier set (EDR-VERDICT-01 D7), so the Finding leaving the queue is a consequence of the verdict rather than an act on the Finding, and it reverses if the verdict reopens. D7's optional levels are marked "not yet, never no longer"; D8 says the queue filter is a view moving, not a decision | D5, D7, D8 |
+| **P2 — state that PSIRT completeness depends on the two inherited defects** being resolved or explicitly accepted; a clean Overview is not proof of correct classification or a current mirror | Stated in both places the owner offered. §2 carries the consequence; D8 says what the view claims about itself and what each defect bounds — `KN-CLAIM-1` means an empty queue does not mean nothing is exposed, `GOV-MIRROR-1` means a row's absence may be the projection's lag — and applies the view's own standing rule to itself: a list is never presented as complete when it is not | §2, D8 |
+
+**One new owner choice, O9.** The owner's P2 turns on "resolution or **explicit acceptance**", and
+acceptance has to be a recorded act by someone at some gate or the caveat has no owner. Whether
+I6 ships with its completeness qualified or waits for the two fixes is therefore put to the owner
+(recommendation: ship with the qualification shown), confirmed at I6, and it pre-empts neither
+fix — those stay with EDR-CORRELATION-01's classifier and EDR-VERDICT-01's reconciliation. The
+two P1 corrections are **not** choices: one is a data-model contract, the other a lifecycle
+clarification, and both are settled in section 4.
+
+**The approval gate, restated from the owner's review:** with these corrections the owner would
+approve the **design baseline only**, subject to the open owner choices and to the separate
+domain-model approvals at I1, I3, I4, I5 and I9. **Implementation stays unauthorised** until the
+relevant step receives explicit approval.
+
+#### Round 10 — the owner's review of revision 10 (2026-12-02)
+
+A whole-document review, not a check of the three revision-10 changes: revision history and
+framing through D1-D15, all nine open choices, the sequence and Appendix A. Disposition:
+**revise before design approval — core architecture coherent.** The three revision-9 corrections
+were confirmed as landed. **Twelve findings**, four P1, scoped to "these and nothing else", with
+the architecture explicitly frozen: the ladder, the Case model, human correlation authority and
+the engine-verdict/Position separation stay shut.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **Q1 and Q4 are narrower than the agreed scope.** Q1 read reports and non-CVE issues as "later"; Q4 read remediation as "stays in the ticket system". D7 and D15 already implement the broader scope, so the framing contradicted the decisions it is read against | Both amended, with the earlier wording kept visible. Q1 separates **scope** (CVEs, advisories, reports, non-CVE issues — all intended from the outset) from **sequencing** (I9 delivers the last two). Q4 says Themis owns the PSIRT lifecycle — investigation, ownership, assessment, remediation **coordination**, ticket linkage, workstream progress, closure — while the ticket system **executes** remediation. No decision in section 4 changed | §3 |
+| P1 | **A verdict can change while the rung does not, so no notification is sent.** `cannot_tell → affected` after an advisory supplies the range, or `not_affected → affected` after a new SBOM, both leave the association at rung 1 with `match` already recorded — the most important transition was unreachable | A second notification family on the same event: `verdict:<status>@<generation>`, where generation is the card version the occurrence was judged against (`verdict_card_version`, EDR-VERDICT-01 D6). A re-judgement reaching the same status against the same evidence writes nothing; a flip on **new** evidence announces once. Eligibility (proposal: escalations only) is O7's. Published by the same transaction that emits `component_verdict_changed`, so the mirror and the notification stay independent | D9, O7 |
+| P1 | **The assertion link had no statement identity.** "Records which statement asserted it" did not say what names a statement — and the digest cannot, since D3.3 makes a revert a new statement with a repeated digest | An immutable **`statement_id`** per history row, never derived from content; append-only **assertion records** `(statement_id, cve_id)`; **current links** as a projection over each record's current statement. Add/remove/re-add is three assertions and one current link. Several sources naming one CVE is not a contest — each contributes its own link, side by side, as D2 always had it | D2 |
+| P1 | **New-report intake did not say where the named product, release and component go**, while the existing-issue path did — so a new case could have nothing under it | The new-issue path creates the **workstream** and the **release exposure** the report names, with evidence kind **`report`**; neither named ⇒ the case exists with nothing below it, which D7's optional levels already allow. A report-sourced exposure is unconfirmed, carries no version verdict and opens no Finding: **a customer-provided component name is never an engine-confirmed match** | D7, D15 |
+| P2 | Case closure said nothing about unfinished workstreams, so a case could close `closed` over an `open` workstream | A workstream need not be `done`, but **every one must be explicitly accounted for**: a recorded disposition and reason per unfinished workstream, and Themis refuses the close until then. A closed case shows which closed `done` and which closed with a disposition | D14 |
+| P2 | The open-case count silently meant a deduplicated view during a duplicate pair | Four separate counters: **open cases** (records), **issues with an open case**, **consolidations outstanding**, **issues awaiting a case**. Collapsing any would hide a work item in the state where it needs doing | D8, D14 |
+| P2 | Once-per-state suppression had no escape for an association reactivated with materially changed evidence | Two bounded operations: an **`admin`**-scoped **explicit re-announce**, audited with actor, time and a required reason; and a **new evidence generation**, which reopens the verdict family by itself. No automatic reactivation re-announce, no bulk pass | D9, O7 |
+| P2 | Registry retry-forever had no permanent-failure path, so an unresolvable release id blocks its subject invisibly | The event stays durable; the unresolved id, reason and **failure age** surface on the health read; an authorised operator may **repair** the reference or **explicitly resolve** it as undeliverable, both audited; **no automatic expiry**. The no-blind-send rule is untouched | D9 |
+| P2 | The `state_key` examples covered only two states, so a later O7 change could replay history | The vocabulary is closed and complete — `match`, `candidate:2`, `candidate:3`, `candidate:4`, plus the verdict family — and **eligibility decides whether an entry publishes, never whether it exists**. Seeding covers every existing association's current association state and current verdict | D9 |
+| P2 | The queue is described per Finding and the verdict per occurrence, with the join left implicit | Stated: the Finding stays **one aggregate**; each occurrence is mirrored independently and idempotently; queue membership is **recomputed from the complete current carrier set**, never from a delta; reopening one occurrence creates no duplicate Finding and resets no Position | D5 |
+| P2 | "Different instants always digest differently" outran the stated representation | Accepted syntax **RFC 3339**, supported precision **nanoseconds**. Finer precision, unparseable values and leap seconds are **preserved verbatim** and digested as given rather than normalized. **The digest never improves on what the source said** | D3.3 |
+| P2 | Absence from a feed was not distinguished from withdrawal | **Absence is never withdrawal.** Only an explicit source status or a defined source-specific reconciliation rule may change a record's status; a missing record keeps its statement and simply stops advancing `last_seen_at`; coverage and record lifecycle are separate axes | D3.6 |
+
+**No new owner choice.** Two findings touch notification policy and both are folded into **O7**,
+which already owns it — verdict-transition eligibility and whether an explicit re-announce should
+exist. **O9 is sharpened** on the owner's own distinction: shipping a qualified Overview is a
+**product-release** decision, accepting the inherited limitation is a **governance** decision,
+neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1`, and an acceptance must name the accountable
+owner, the limitation and a **review or expiry condition** — without the last it is an indefinite
+disclaimer. O1-O8 are untouched and unanswered.
+
+**Editorial, also taken.** The revision history was restating the same conclusions in three
+places. Section 3 now holds the policy answers and a one-row-per-round history table pointing at
+the contract; the per-round narratives live here in A.2. The contract is section 4, and a reader
+no longer reconstructs it from the history.
+
+#### Round 11 — the owner's review of revision 11 (2026-12-02)
+
+A second whole-document review. Disposition: **revise before approval — core architecture
+retained.** Eleven of the twelve revision-10 corrections were assessed **resolved**; two were
+"resolved, with a gap". **Five findings, one P1**, scoped to a focused revision 12 with the
+architecture explicitly frozen and no previously settled decision reopened.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **The verdict-notification generation does not identify the complete assessment evidence.** Revision 11 made the generation `verdict_card_version`, but a verdict depends on the inventory as much as the card. Counterexample: component `1.0` ⇒ affected, new SBOM `2.0` ⇒ not_affected, another SBOM back to `1.0` ⇒ affected — the key `verdict:affected@C1` already exists, so the third, genuine transition is suppressed, invalidating the guarantee revision 11 was written to make | An **`assessment_generation`** identifying the whole input set: the card version, the **verdict-logic generation** (`verdict_generation`, which exists because a code change advances no data version), the component **as the assessed inventory states it** (`component_purl/name/version/ecosystem/source`), and the **SBOM/evidence id** that stated it — the one new field. It is **minted monotonically, never derived from content**: a content digest would make the third assessment's generation equal the first's and suppress it again, the same trap D3.3 already avoids by giving a statement an id distinct from its digest. On each assessment the input digest is compared with the occurrence's own persisted one; equal and status unchanged ⇒ nothing at all; otherwise mint, store, enter the state and write the outbox note in one transaction — so retries are idempotent by construction, with no second dedup table. Both of the owner's requirements hold: unchanged recalculation is silent, and a materially changed assessment returning to a previous status announces | D9 |
+| P2 | **Reports and non-CVE issues had no notification contract.** D9's event requires `cve` and describes an *association*, while Q1 now puts reports and non-CVE issues in scope — so Communication was said to own PSIRT notification with those paths unspecified | A **Governance** family, because these are Case-lifecycle facts and not associations: `governance.psirt_case_opened.v1` · `_reopened` · `_required` · `_closed`, with the triggering transition for each. Widening `psirt_associated` was rejected — a case opening is not an association and an issue with no CVE cannot fill the field it requires. Three consequences are all reuse: **no new subscription** (Communication already consumes the governance stream), dedup and retry are the existing envelope-id and intent-key paths, and no generation marker is needed because a closure is a discrete act, not a recomputation. Audience and eligibility became **O10**, deliberately separate from O7 | D9, §5 |
+| P2 | **Report intake left three input combinations undefined** — release without product, product and release without component, component without release | All six defined, none rejected, under two rules: **resolving through Registry's own graph is not invention** (a release id yields its product, which Registry owns), and **never manufacture upward from a name** (a component name implies no release). So release-only resolves its product; product-and-release gives an **incomplete exposure** awaiting investigation; component-only creates nothing and is kept as **unstructured report evidence**, verbatim. Nothing the reporter wrote is discarded, and no product or release is manufactured from a component name | D15 |
+| P2 | **The workstream closure disposition had no lifecycle** — current state or closure record, editable or not, cleared by reopening or not, resumable, and whose authority | A **versioned closure decision, distinct from the workstream's progress state**: append-only and never edited (a correction is a new version); a reopening **supersedes** it and keeps it as history rather than clearing it; the workstream **resumes on the same row** — one workstream per product, so a product's history stays in one place; the **case owner records it** because closing is their act, with the workstream owner's reason named as its source when supplied | D14 |
+| P2 | **A disproved report-sourced exposure had no outcome.** Revision 11 said "an engine match or a person records otherwise" and defined only the first | Four outcomes — confirmed by the engine, corrected, disproved, still open — each recorded with actor, time and reason. Retirement **marks** the row, never deletes it. The safety rule is the one the owner asked for: retiring a report-sourced exposure writes **no verdict**, emits no match or verdict-changed event, **opens no Finding** and **establishes no Position**; a Finding that exists from an independent engine match is **untouched**. A person disproving a report has not produced an engine verdict, and Themis must not manufacture one for them | D7, D15 |
+
+**One new owner choice, O10** — the audience and eligibility of the Case-lifecycle family. It is
+kept apart from O7 because the questions differ: O7 governs association noise on the *release*
+audience, O10 governs who is told that work has been *assigned*, which is the case owner and the
+workstream owners. Answering one must not be read as answering the other. O1 to O9 are untouched
+and unanswered; the owner's note that O7 must explicitly settle verdict-transition eligibility,
+re-entry, reactivation, audience and the re-announce permission is recorded in O7's own row.
+
+#### Round 12 — the owner's review of revision 12 (2026-12-02)
+
+A consolidated review. Disposition: **core architecture retained, design-baseline approval
+recommended** — the first round not to send the record back for a defect. All five revision-11
+findings were assessed **resolved**, with the `assessment_generation` correction singled out as
+substantive: it "handles a return to previously observed evidence without confusing that return
+with an unchanged recalculation". Twelve cross-section consistency checks came back sound. **No
+new architectural defect**, and four final clarifications, all about buildability rather than
+design.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| F1 (P1) | **The Case-lifecycle events were named but not specified.** Reusing the Governance stream, envelope ids and intent keys does not specify a payload or a business idempotency boundary — the association event got that precision and this family did not | A per-event contract table: required identifiers, what else each carries, when an actor and reason are required, the **`case_version`** stamp referencing the case's append-only lifecycle history, when each is emitted, and the idempotency boundary. The boundary is **at the write, not the wire**: the command carries the expected `case_version` and is refused on mismatch, so a repeated command cannot become a second transition — which is why this family needs no generation marker, a closure being an act rather than a recomputation. `case_version` plays the role `PositionVersion` already plays in `proposal_accepted.v1`. Schemas under `internal/governance/adapters/store/schemas/`, pinned in that store's `schemaRefByEventType` beside the nineteen events already there. **`psirt_case_required` is the odd one out and says so**: no `case_id` and no version because no case exists, no decider because nobody has taken it on, and it must identify the report and the reason — it is the one event describing an *absence*, and the one whose non-delivery means a customer report sits unworked | D9 |
+| F2 (P2) | **The disposition had examples, not a vocabulary.** "Work moved to a ticket", "out of support" and "exposure not confirmed" cannot be told apart by a reporting query over free text | Five fields: **`disposition_code`** (a closed governed set — the only field anything queries), `reason` (free text, required, never parsed), `evidence_refs`, `recorded_by`/`recorded_at`, and the disposition's own `version`. The code set is **the owner's to agree at I9**, not an implementer's to invent; a candidate set is offered there. It is deliberately **separate from D14's `closure_reason`**: one case closing `remediation_in_tickets` can hold one workstream `work_in_tickets` and another `exposure_not_confirmed`, and collapsing the axes loses which product was in which state | D14 |
+| F3 (P2) | **Completing an incomplete report exposure had no audit contract.** "A person fills it in" would mutate a row that is evidence of what a customer submitted | Completion is **two facts, not an edit**: the original stays immutable and is marked superseded-by; a **replacement exposure** is created and linked both ways; the act records actor, time, reason and **the source of the component identity**; and completion establishes **no engine verdict and opens no Finding** — only an actual engine association does, so a replacement still carries evidence kind `report` until the engine matches it. The failure forbidden is a record claiming the customer named a component they never named | D15 |
+| F4 (P2) | **The consistency boundary named three writes and left out the verdict and the digest**, so an implementer could persist a generation whose verdict never landed, or publish a transition computed from a half-updated assessment | The write set is enumerated — verdict state/grade/reason, both staleness stamps, `assessment_generation`, `assessment_input_digest`, the state-entry row, and both outbox notes — **six items, one transaction, no partial commit**, with the reason no partial state is usable. Concurrency control is **on the occurrence row**, taken for update before the digest comparison so read-compare-mint cannot interleave between the correlation path and the re-judge sweep. And the judging happens **before** the transaction opens: a write transaction held across those reads pins the cluster-wide `pg_snapshot_xmin` horizon and stalls every bus reader (EDR-EVENTBUS-01 D5's read/write phase separation) | D9 |
+
+**One new owner choice, O11**, from the owner's own closing check: whether design-baseline
+approval is **conditional** on F1-F4 being incorporated into the implementation contracts they
+govern. Recommendation: **conditional, and recorded as conditional** — F1/F2/F3 at I9's
+domain-model approval, F4 at I4 and I8 — because the owner's stated concern is exactly the
+failure mode of not recording it, where four clarifications are read as permission to proceed.
+Section 6 now carries a gate table naming where each is settled.
+
+**On the ten existing choices:** the owner reviewed each and offered a view on every one, while
+keeping all ten open. Those views are not written into the proposals — a view is not an answer,
+and the standing rule since revision 7 is that nothing here becomes policy by being documented.
+The owner's emphasis on **O7** is recorded in its row and in section 5: it has six independent
+dimensions and a partial answer leaves implementation decisions unresolved.
+
+#### Round 13 — the owner's review of revision 13 (2026-12-02)
+
+Disposition: **architecture retained, revise narrowly.** F1, F2 and F3 assessed **resolved**; the
+eleven cross-section consistency checks sound; no reason found to reopen any settled decision.
+**One finding, P1** — and it is a real lost update in the commit protocol revision 13 introduced,
+not a wording problem.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **Assessment concurrency can commit a stale verdict.** Revision 13 locked the occurrence row and then compared the computed digest against the **persisted** one, treating any difference as "mint and commit". The owner's interleaving: A reads inventory `1.0` and computes `affected`; B reads `2.0` and computes `not_affected`; B locks and commits generation 2; A locks, sees its digest differ from the persisted one, mints generation 3 and commits `affected`. The estate ends up recording `affected` for a release whose inventory says `2.0`. The lock serialized the writes; the comparison could not tell *"I hold newer inputs"* from *"somebody already wrote newer inputs than mine"* | A **currency check, distinct from the change check.** Each input carries a **monotonic stamp** — the card's `version`, `verdict_generation`, and a new per-release **`inventory_version`** — and each must advance whenever its input's content changes, which is what makes *behind* distinguishable from merely *different*. The protocol becomes: capture the stamps, compute outside the transaction, open and lock, **revalidate that no stamp has advanced** — if one has, **discard the verdict and recompute, writing nothing** — and only then compare the digest for materiality, mint and commit the six writes. The invariant is the owner's: *an assessment may commit only if the input snapshot it evaluated is still the current authoritative snapshot at commit time.* The retry is bounded and falls through to the re-judge sweep rather than spinning, and **I4 ships a concurrency regression** driving exactly that interleaving and asserting the newer verdict survives with no second generation minted | D9, I4 |
+
+**The recurring lesson, now named.** This is the third time the same confusion has produced a
+defect in this record: a **digest is an identity, never a currency**. It was why a source
+statement needed a `statement_id` beside its digest (D3.3, round 10), why the assessment
+generation had to be minted rather than hashed (D9, round 11), and why the post-lock check cannot
+be a digest comparison (here). Each was found by a different review; the shape was the same every
+time, and it is now stated in D9 so a fourth instance has somewhere to be caught.
+
+**No new owner choice.** The correction is engineering — a commit protocol and a test — and
+decides nothing that belongs to the owner. O1 to O11 are untouched and unanswered. The owner's
+note that **O11 must remain open until explicitly confirmed**, notwithstanding this record's
+recommendation of conditional approval, is recorded in its row.
+
+#### Round 14 — the owner's review of revision 14 (2026-12-02)
+
+Disposition: **architecture retained; the correction directionally sound but not complete.** The
+owner accepted the currency-versus-change distinction as the right one — "a digest comparison
+alone cannot establish freshness" — and found **one** remaining P1 in the same contract.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **The currency check is sampled, not held.** Revision 14 re-read the input stamps after taking the occurrence lock, which is true at the moment of reading and may be false at the moment of committing: A computes against `inventory_version = 10`, locks, re-reads 10 ✓, another transaction makes 11 authoritative and commits, and A then commits its version-10 verdict. The occurrence lock serializes **assessment writers** and says nothing to the writers that **advance the inputs** | A **shared/exclusive locking protocol spanning both sides.** An assessment takes **shared** locks on the card row and the release's inventory-version row after the occurrence lock and holds them to commit; a writer advancing either stamp must take it **exclusively**, so it blocks. The protocol is written out with a **fixed lock order** (occurrence → card → inventory-version) and the rule that input writers never take occurrence locks, so no cycle and no deadlock; locks are held only across the short write phase, leaving the EDR-EVENTBUS-01 D5 read/write separation intact. A shared lock not obtainable within a bounded wait **discards and retries rather than committing** — the owner's "mark stale" fallback. The **verdict-logic generation needs no lock** because it is a build constant that cannot move inside a running process, and a constant cannot be locked; the rolling-deploy window is recorded as a **stated limitation** rather than claimed closed. That note carries a correction worth keeping: the sweep converges the stored row, but **an event cannot be unsent**, so a stale commit leaves one alert the estate no longer agrees with. "The sweep heals it" is true of the data and false of the people — which is the reason the two row-backed stamps are locked instead of left to converge | D9 |
+
+**Why raising the isolation level is not the answer**, recorded because it is the first thing an
+implementer will reach for: under snapshot isolation A simply would not see version 11, and
+`SERIALIZABLE` aborts on a **cycle** of read-write dependencies, which a single edge — A reads what
+the other writes, the other reads nothing A writes — does not form. The guarantee has to be taken
+explicitly, not inferred from a level.
+
+**The test now covers both races and four assertions** (the owner's list): a newer assessment
+committing before the older worker locks; an input advancing between the currency check and the
+commit; no stale generation minted for a discarded assessment; and bounded retries falling through
+to the sweep.
+
+**No new owner choice** — the owner's own disposition records "New owner decisions: None". O1 to
+O11 are untouched and unanswered, with O11 still awaiting explicit confirmation and O7 still
+needing all six of its dimensions decided.
+
+#### Round 15 — the owner's review of revision 15 (2026-12-02)
+
+Disposition: **substantially improved; one concurrency gap remains.** The owner accepted
+revision 15's shared/exclusive protocol as closing the card and inventory race — "a meaningful
+correction, not merely a wording change" — and held the deploy window open as **P1** on a
+principle worth recording: *the system must enforce the rule, not merely document the
+rolling-deployment window as a limitation.* Three findings, no new owner choice.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **A rolling deploy can still commit an obsolete assessment.** Revision 15 excluded `verdict_generation` from the locking protocol because it is a build constant, and recorded the window as a bounded limitation: new binary commits at generation 11, old binary then commits at generation 10, the sweep converges the row, and the notification already sent cannot be unsent. The owner's point is that eventual data convergence does not repair an operator acting on logic the application no longer supports | **The constant stops being a constant.** The authoritative generation moves into a single **`active_verdict_generation` fence row** in Knowledge — a row, therefore lockable, therefore uniform with the card and inventory stamps rather than a special case. The binary's compiled generation becomes a *claim*, not the authority. **Startup:** equal ⇒ assess; greater ⇒ advance the fence in one exclusive transaction, which *is* the deployment transition; **less ⇒ refuse to assess**, serving reads only. **Commit time:** the fence joins the shared locks and the revalidation, so the moment the new binary advances it, every in-flight old-generation assessment **discards at step 5** down the path that already exists. Three consequences stated rather than left to an implementer: the transition prefers a brief **gap in assessment to a wrong commit**; a **rollback refuses to assess** and lowering the fence is an `admin`-scoped audited act with a reason, because re-running superseded logic is a decision and not a deployment side effect; and replicas on one generation never contend | D9 |
+| P2 | **Input writers needed an explicit atomicity contract.** Taking the exclusive lock is half of it — committing new content and then advancing the stamp in a *second* transaction would let an assessment read **new content with an old stamp**, re-entering the same hole through the back door | Content and stamp advance **in one transaction**, with the exclusive lock held across the whole of it. Stated per input — and the inventory needed one more sentence, because its content lives in **Evidence** and its stamp in **Knowledge**, and there are no cross-database transactions by EDR-EVENTBUS-01 D3. So the atomicity is **within Knowledge, over Knowledge's own record of which SBOM it assesses against**: the stamp means *"the inventory Knowledge judges from"*, not *"the newest bytes Evidence holds"* — the only thing it could honestly mean and the only thing an assessment needs. Evidence running ahead is **lag, not inconsistency** | D9 |
+| P2 | The regression should verify the input-writer contract, and real locking rather than mocks | Eight scenarios now, including lock-before-content, content-and-stamp-together, no partially-updated read, retry against the new snapshot, the fence advance mid-assessment, and a below-fence process running no worker. And it is an **integration test against the embedded PostgreSQL** the repository already uses, because "a test that mocks the lock proves only that the code calls what the test expects; the property under test is a property of the database" | D9, I4 |
+
+**The invariant is now unqualified.** Through revision 15 it held for two of three inputs and was
+*bounded* for the third; it now reads for all of them: *an assessment may commit only if the input
+snapshot it evaluated — card, inventory and logic — is still the current authoritative snapshot at
+commit time.* This was the last place in D9 where the record described a window instead of closing
+one.
+
+**No new owner choice.** The owner offered either an enforceable control **or** an explicit
+acceptance of the residual risk; the control is provided, so there is nothing to accept. O1 to O11
+stay open and unanswered, with O11 still needing explicit confirmation and O7 still needing all
+six dimensions decided.
+
+#### Round 16 — the owner's review of revision 16 (2026-12-02)
+
+Disposition: **keep revision 16 as the accepted conditional design baseline; make a narrow
+revision 17.** The owner answered **O11** the same day — *"I accept revision 16 as the conditional
+design baseline"* — and found no reason to reopen the architecture, the card/inventory locking
+protocol, the atomic content-and-stamp contract or the bounded retry. **Two findings.**
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P1 | **Concurrent deployments can regress the fence.** Revision 16 said a greater generation "advances the fence — one transaction, exclusive lock on the fence row" without binding the *comparison* to the value read **under** that lock. So: generation 11 starts and reads 10; generation 12 starts and reads 10; 12 takes the lock and advances to 12; 11 then takes the lock and, acting on its startup read, writes **11**. Generation 11 may now assess although 12 is authoritative — the obsolete worker the fence was introduced to eliminate, reintroduced by the fence | **Compare-and-advance under the row lock:** `SELECT … FOR UPDATE` the fence row, **re-read** the value under that lock, and branch — less ⇒ advance then assess, equal ⇒ assess, greater ⇒ refuse loudly. The loser of a race **blocks at the `FOR UPDATE`** and so reads the committed value rather than its startup read. The advance also carries `WHERE generation < $implemented`, redundant given the branch and kept deliberately so a regression needs both the predicate and the branch to be wrong; a single conditional `UPDATE` plus a read-back is an acceptable equivalent. **The startup read decides nothing** — at most it is a log line. **No startup path can lower the fence**, because the only `UPDATE` in it can only raise; lowering stays the `admin`-scoped audited act. The **seed race** is settled the same way: a single-row table, one winner on the key, and the loser re-reads the winning row and applies the same comparison rather than retrying or overwriting | D9 |
+| P2 | **I0 still asked O11 after it was answered**, and the F1-F4 gate table still framed the condition as a question put at I0 | I0 now **records** the owner's conditional acceptance and identifies the F1-F4 gates; the gate table says F1-F4 **are** mandatory gates on the steps rather than a proposal about how approval might be framed. The historical discussion stays in this appendix | §6 |
+
+**The same defect, a third time, and what that says.** The fence was added in revision 16 to close
+a read-then-act window, and arrived with one of its own — after revision 14 fixed the digest
+comparison and revision 15 fixed the stamp sampling. Three rounds, three instances of *decide from
+what you read before you held the lock*. D9 already names the digest-versus-currency half of this;
+the fence correction is the same lesson applied to the fence's own write, and the I4 regression now
+carries a scenario for each instance so the fourth has somewhere to be caught.
+
+**No new owner choice.** The correction is a SQL predicate and two test scenarios; the I0 change is
+bookkeeping on a decision already taken. **O1 to O10 remain open** at their gates, and **O11 stays
+answered** — the baseline is revision 16 as accepted, and revision 17 lands inside F4's existing
+condition rather than changing what was accepted.
+
+#### Round 17 — the owner's review of revision 17 (2026-12-02)
+
+Disposition: **revision 17 stays the baseline; change only D9's administrative fence lowering and
+the I4/F4 test contract.** One P2, and it is the mirror of the advance-side race the two previous
+rounds closed — this time on the operator's path.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| P2 | **Administrative lowering had no concurrency or deployment contract.** Revision 17 said ordinary startup cannot lower the fence and that rollback is an `admin`-scoped audited act, but specified neither. So: generation 12 is active, an operator lowers to 11 to roll back, a generation-12 process is still running or restarts, and the ordinary *greater ⇒ advance* rule takes the fence straight back to 12 — **the rollback undone by the very generation it was performed to fence out** | Two parts. **(1) The fence records whether its value was chosen deliberately:** a `pinned` flag with `pinned_by`, `pinned_at`, `pinned_reason`. While pinned, **only an exact match may assess and nothing may advance** — a deploy of generation 13 onto a fence pinned at 11 refuses rather than silently undoing the operator's decision, and resuming roll-forward is a second audited act that clears the pin. So a rollback is two deliberate decisions, never one plus a side effect. **(2) The lowering transaction is specified** to the same rigour as startup: `SELECT … FOR UPDATE`, **re-read under the lock**, an **expected-generation check** that refuses a stale command, a refusal if the operation would raise, and the fence change **and its audit row in one transaction** — no state exists in which the fence moved and nothing says who moved it. An in-flight higher-generation assessment needs no new machinery: the operator waits behind its shared lock, and its commit-time revalidation then discards | D9 |
+
+**Which part of the rollback procedure is load-bearing**, stated because the owner's requirement
+allows either stopping the superseded processes or preventing them from advancing: the procedure is
+**lower-and-pin first, then drain**, and **the pin is the enforcement while the draining is
+hygiene** — the design does not depend on the operator stopping anything, since a pinned fence
+already denies a higher generation both advancement and assessment. The ordering is not incidental:
+pinning first leaves no window in which a restart re-advances the fence, draining first would.
+
+**The I4 regression gains three scenarios** (thirteen in all): a lowering racing a
+higher-generation process at **startup**; one racing an assessment **in flight**, asserting the
+assessment discards with no verdict and **no notification** from the generation being rolled back;
+and a lowering with a **stale expected** generation or one that would **raise**, asserting both are
+refused with the fence unchanged and **no audit row written** — a refused operation leaves no trace
+of having applied.
+
+**No new owner choice**, and nothing outside D9 and the I4/F4 contract was touched. O1 to O10
+remain open at their gates; O11 stays answered; revision 17 remains the accepted conditional
+baseline and revision 18 lands inside F4's existing condition.
