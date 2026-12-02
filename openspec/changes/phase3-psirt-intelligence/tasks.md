@@ -1,0 +1,423 @@
+# Tasks — phase3-psirt-intelligence
+
+No `specs/` deltas — archive with `openspec archive phase3-psirt-intelligence --skip-specs -y`.
+Every step waits for the owner's go and lands as its own PR, with its VM check.
+
+**Baseline acceptance authorises none of this.** The owner accepted EDR-PSIRT-02 as the
+*conditional* design baseline (O11, 2026-12-02): I1, I3, I4, I5 and I9 each add tables or change a
+domain model and an API, so each is asked again — why, alternatives, impact, files — before it is
+built (CLAUDE.md "must ask"), and **F1–F4 are gates on the steps named below**, not advice. The
+order of the sequence is not what makes an approval unnecessary: agreement at I0 is agreement
+about shape, never about a table.
+
+## Group 0 — I0 the record, and the condition on it
+
+- [x] 0.1 EDR-PSIRT-02 revision 18 is the design baseline: section 4 (D1–D15) is the contract, section 5 the
+  owner choices, section 6 the sequence. Backlog `PSIRT-INTEL-1`, and `PSIRT-WINDOW-1` is the
+  reported fault I1 closes.
+- [x] 0.2 The owner's **conditional acceptance** is recorded, not assumed: O11, answered
+  2026-12-02 — "I accept revision 16 as the conditional design baseline". It authorises no
+  implementation, approves no domain model, and answers none of O1–O10.
+- [x] 0.3 The **F1–F4** gates are identified with the step each is settled at: F1 (the
+  Case-lifecycle event contract), F2 (the workstream `disposition_code` vocabulary) and F3 (the
+  completion audit for an incomplete report exposure) at **I9**'s domain-model approval; F4 (the
+  write set, the locks, the fence and the input-writer contract) at **I4**, and at **I8** for the
+  notification side.
+- [x] 0.4 **O1–O10 stay open**, each confirmed, changed or refused at its step — I1: O1, O2, O4,
+  O5, O6 · I4: O3, O8 · I6: O9 · I8: O7 · I9: O10 and O1 again for correlation-referenced
+  records. A proposal in the record is what an implementation assumes if nothing is said, and
+  never a decision.
+
+## Group 1 — I1 the source records, the world index and the ingest worker (**owner approval required** — new tables + API)
+
+- [ ] 1.1 Ask the owner for I1 with its why, alternatives, impact and files. Nothing below starts
+  before the go.
+- [ ] 1.2 Domain + app: the **slim source record** of D2 — the source, the source's own id and the
+  CVE id it names when it names one; `published` and `modified` as the source states them;
+  `first_seen_at` / `last_seen_at`; the source status (a rejected or withdrawn record keeps its
+  row and says so); a short summary; **that source's own score**, never merged with another's;
+  the CWE ids; the affected vendor, product and package names; the enrichment state. No
+  Proposals, no reconciliation, no ranges, no lifecycle — a source record is not a card and
+  nothing in Governance reads it.
+- [ ] 1.3 The statement **version** is the SHA-256 digest of the class-1 source-stated content and
+  of nothing else (D3.3): observation metadata excluded, canonical serialization (keys and
+  list values sorted bytewise, absent fields omitted, no insignificant whitespace), timestamps
+  normalized in **zone and never in precision** (RFC 3339 in, nanosecond ceiling, finer or
+  unparseable kept verbatim and digested as given, a leap second kept as written). Pinned by a
+  canonicalization test over stored fixtures **from the first row**, with the vectors D3.3 names:
+  several fractional precisions, trailing-zero variants of one instant, and two offsets naming
+  one instant.
+- [ ] 1.4 Current vs history (D3.3): append-only history; **one current row** per
+  `(source, source_id)` as a partial unique index where `superseded_at IS NULL` — the shape of
+  `idx_finding_owner_severities_current`
+  (`internal/governance/adapters/store/migrations/000027_owner_severity.up.sql`). Current is the
+  newest statement by `modified`, else `published`, else its own `first_seen_at`, first present
+  decides and `first_seen_at` breaks the tie; an older `modified` is stored as history and does
+  not become current; an absent `modified` never displaces a current row that has one. Digest
+  equal to the current row ⇒ `last_seen_at` moves and nothing else; different ⇒ a new statement,
+  the old row superseded, the index line rebuilt; a digest matching an older history row is a
+  revert and is a new statement.
+- [ ] 1.5 Store + migrations under `internal/knowledge/adapters/store/migrations/` (up and down,
+  reversible): the source records and their history, the **world-index line** keyed by the CVE id
+  over the records that name it (a listing, never a join — D2), the per-source checkpoint, and
+  per-source health. Integration test on embedded Postgres.
+- [ ] 1.6 The worker (D3.1–D3.5): NVD by **one-day slices**, paging until the source says the
+  slice is done, **no page budget that drops rows**; the checkpoint moves only after a slice is
+  stored and a failed slice is retried with backoff, never skipped; writes idempotent on
+  `(source, source id)` + digest and never touching another source's record; the publish-date and
+  modified-date walks; backfill on first start and a daily reconcile of the last few days.
+- [ ] 1.7 Check here whether the existing NVD modified-since watch can feed the index from the
+  pages it already fetches (D3.4). If it can, **one** NVD walk and not two.
+- [ ] 1.8 Per-source **health is stated** (D3.6): own checkpoint, own status, own "covered up to";
+  every read says when a source is behind and names it; "not covered" is never shown as "no
+  match". **Absence from a feed is not withdrawal**: only an explicit source status or a defined
+  source-specific reconciliation rule may change a record's status, a missing record keeps its
+  statement and simply stops advancing `last_seen_at`, and a gap moves source *health* only.
+- [ ] 1.9 Opt-in like every outbound feed: `THEMIS_PSIRT_INGEST_ENABLED`, off by default; without
+  it the PSIRT view says it is not fed. `THEMIS_PSIRT_BACKFILL_DAYS` (30, O2),
+  `THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS` (3) and `THEMIS_PSIRT_POLL_INTERVAL` (12h) read in
+  `cmd/knowledge/main.go` as the other feeds are, each documented inline in
+  `deploy/node.env.example` (CONVENTIONS.md R2).
+- [ ] 1.10 `GET /psirt/alerts` reads the **index** and triggers no source call: new fields
+  spec-first in `api/knowledge.openapi.yaml`, handlers via `make generate-api-knowledge`, served
+  from `internal/knowledge/adapters/http/psirt.go`; the live walk's page budget leaves
+  `internal/knowledge/app/psirt.go`.
+- [ ] 1.11 **O1, O2, O4, O5 and O6 asked and the answers recorded** — index-row retention (and
+  what may never be pruned), the 30-day backfill, an NVD API key, the retention of change history
+  and audit evidence, and whether a historical backfill beyond the first 30 days happens as a
+  separate operator-started run.
+- [ ] 1.12 Any new package registered in `scripts/check-coverage.sh` at its tier; `make check` and
+  `make vet-tags` green.
+- [ ] 1.13 VM check: the 11-day-old High CVE of §1 is in the index, **no row lost to a read
+  limit**, per-source "covered up to" stated, and the worker's checkpoint survives a restart.
+  Closes `PSIRT-WINDOW-1`. Result recorded in the EDR as "Step I1 as built".
+
+## Group 2 — I2 the CVE.org enrichment queue
+
+- [ ] 2.1 The queue replaces the page-view lookup (D3.7): rows with no score or no names wait in
+  it, paced to the source's limit, retried on error, and **the queue length is visible**. The cap
+  of 200 per read and the 20-second budget go away — `PSIRTMaxCVEOrgLookups` and
+  `PSIRTLookupBudget` in `internal/knowledge/app/psirt.go`. `THEMIS_PSIRT_ENRICH_LIMIT` bounds a
+  pass, documented in `deploy/node.env.example`.
+- [ ] 2.2 The order is **total**, as D3.7 states it top to bottom: scored rows before unscored;
+  then the score the index already selected as this row's original **with its source named**,
+  descending, never a fresh maximum across sources; then `published` descending; then `modified`
+  descending; then the CVE id ascending. So two workers and two reads agree, a re-run is
+  reproducible, and the unscored bucket is ordered newest-published first instead of falling off
+  the end as it does today in `fillFromCVEOrg`. Known-exploited is **not** in this key.
+- [ ] 2.3 Section 6 records no separate owner approval for I2; it waits for the owner's go like
+  every step, and CLAUDE.md's "must ask" still governs the queue's table and any API field.
+- [ ] 2.4 `make check` and `make vet-tags` green.
+- [ ] 2.5 VM check: no lookup happens on a page view, skipped lookups are gone, and the queue
+  drains at the source's pace with its length visible. Result recorded in the EDR as "Step I2 as
+  built".
+
+## Group 3 — I3 the alias list, stored candidates and the ladder (**owner approval required** — new tables + API)
+
+- [ ] 3.1 Ask the owner for I3 with its why, alternatives, impact and files.
+- [ ] 3.2 The **alias list** (D6): a source's name (vendor and product, or package) against our
+  component identity, with a state `proposed` · `confirmed` · `rejected`; `confirmed` raises every
+  present and later match of that pair to rung 3; `rejected` removes the pair from the name rung
+  for good; who, when and why recorded, with a history. The list is about names, not about one
+  CVE, so it is reused across releases and products.
+- [ ] 3.3 Alias **writes are admin-only**: `RequireScope(ScopeAdmin)` from
+  `internal/platform/auth/middleware.go`.
+- [ ] 3.4 **A component alias is not an issue correlation** (D6, D12): two records, two approvals,
+  two histories, and confirming one never does the other. Nothing here joins source records into
+  a Security Issue — that is I9.
+- [ ] 3.5 Stored **candidates** and the **ladder** of D4: rung 1 the engine match, rung 2 package
+  identity, rung 3 a person-confirmed alias, rung 4 normalized name only. A lower rung never
+  becomes a higher one by itself; rungs 2–4 say "may be present" and never "affected"; the ladder
+  never compares version strings — the comparison is the engine's
+  (`value.SelectRanges`, `internal/kernel/value/versionrange.go`). Fuzzy and AI matching are not
+  in this design.
+- [ ] 3.6 **No match is not proof of absence**: a release with no SBOM, or an inventory that could
+  not be read, reads "not checked" and never "not affected".
+- [ ] 3.7 Store migrations (up and down) + integration test; coverage registration; `make check`
+  and `make vet-tags` green.
+- [ ] 3.8 VM check: every row says which rung it is and what it matched on, a confirmed alias
+  raises the existing matches of that pair, and a rejected one stops coming back. Result recorded
+  in the EDR as "Step I3 as built".
+
+## Group 4 — I4 candidate → card → engine (**owner approval required** — a domain-model change; **gate F4**)
+
+- [ ] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
+  is a domain-model change**.
+- [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
+  the component, the rung, what matched on what, the evidence and `first_associated_at` — which is
+  **not** `published`, because a CVE from last month can become ours today. For a candidate,
+  Knowledge **gathers** the CVE through the existing on-demand gather, the same sources and fold
+  path as the sweeps (inside EDR-KNOWLEDGE-01 D5: the card is created because a component we hold
+  named it). **Gathering says nothing about applicability** — it only puts the card where the
+  engine can judge it.
+- [ ] 4.3 The releases carrying the component are correlated against the new card and **the engine
+  gives the version verdict** (D5.3): affected ⇒ a Finding in Governance as for any CVE; not
+  affected by the stated range ⇒ the evidence and the association kept in the history, no active
+  Finding, not in the queue; **cannot tell ⇒ an open Finding labelled "cannot tell"**, undecided,
+  with priority and a deadline like any open Finding, never shown or counted as affected
+  (`internal/knowledge/domain/verdict.go`; EDR-KNOWLEDGE-01 D13–D14, EDR-CORRELATION-01 D3).
+- [ ] 4.4 **A new SBOM re-opens the question** (D5.4): when a release's correlation completes its
+  inventory is checked against the index, so an old CVE that only now meets a component becomes a
+  candidate with today's association date — the "newly associated" the Overview filters on.
+- [ ] 4.5 **F4, the write set.** All six commit in one Knowledge transaction or none does: the
+  occurrence verdict (`verdict_state`, `verdict_grade`, `verdict_reason`); the staleness stamps it
+  was judged against (`verdict_card_version`, `verdict_generation`); the newly minted
+  `assessment_generation`; the `assessment_input_digest` it was minted for; the state-entry row
+  `(association_id, verdict:<status>@<generation>)`; and the outbox notes
+  `knowledge.component_verdict_changed` and `knowledge.psirt_associated`. The generation is
+  **minted, never derived from content** — a digest is an identity, never a currency — and an
+  unchanged recalculation mints nothing, writes nothing and announces nothing.
+- [ ] 4.6 **F4, the stamps.** The card's optimistic `version` (`000001_knowledge`), the occurrence's
+  `verdict_generation` (`000009_match_verdict_generation`) and the one new stamp, a per-release
+  **`inventory_version`** — the ordinal of the SBOM Knowledge judges from, not the newest bytes
+  Evidence holds. Evidence being ahead is **lag, not inconsistency**.
+- [ ] 4.7 **F4, the commit protocol** (D9, in order): capture the three stamps and the component
+  identity and the SBOM id they were read from; **compute the verdict outside any transaction**
+  (the EDR-EVENTBUS-01 D5 phase separation — a write transaction held across the reads pins the
+  cluster's `pg_snapshot_xmin` and stalls every bus reader); open the transaction and take the
+  occurrence row `FOR UPDATE`; take **shared** locks on card → inventory-version → fence in that
+  fixed order, with a bounded wait that **discards rather than commits**; revalidate currency
+  under those locks; only then compare the input digest for materiality; then commit the write
+  set. An input writer takes **only** its own row, exclusively, and never reaches for an
+  occurrence — so there is no cycle and no deadlock.
+- [ ] 4.8 **F4, the input writer's own contract**: content and stamp advance in **one**
+  transaction, with the exclusive lock held for the whole of it, so no assessment can read new
+  content under an old stamp. For the inventory that transaction is Knowledge's own record that
+  this SBOM is the release's current assessment inventory **plus** the `inventory_version`
+  advance — within Knowledge, because there are no cross-database transactions (EDR-EVENTBUS-01
+  D3).
+- [ ] 4.9 **F4, the fence.** `active_verdict_generation` as a single-row table (migration up and
+  down) plus `verdict_fence_audit`; the binary's implemented generation becomes a *claim*, not the
+  authority. Seeding by the first process to reach it (`ON CONFLICT (id) DO NOTHING`, then the row
+  under `FOR UPDATE` and the **same** three-way comparison, so the seed path has no separate
+  logic). **Compare-and-advance under the row lock**, the comparison reading the value *after* the
+  lock and never the startup read: less ⇒ advance then assess, equal ⇒ assess, greater ⇒ refuse to
+  assess loudly (start, serve reads, run no assessment worker). The startup path contains no
+  branch that can lower the fence.
+- [ ] 4.10 **F4, the administrative lowering.** The fence records whether its value was chosen
+  deliberately — `pinned`, `pinned_by`, `pinned_at`, `pinned_reason`, a reason required
+  (`actorProvenance`, D6). While pinned, only an exact match assesses and **nothing advances**, so
+  a deploy of a higher generation refuses rather than undoing the operator's rollback. The
+  lowering is `admin`-scoped: lock the row, check the operator's **expected** current value, refuse
+  a stale expectation and refuse a raise, and commit the fence change **and its audit row in one
+  transaction**. Clearing the pin to resume roll-forward is a second, separate audited act.
+- [ ] 4.11 **F4's acceptance evidence — the PostgreSQL concurrency regression.** One
+  **integration-level** test covering all three races, the fence protocol in both directions and
+  the input-writer contract, **thirteen scenarios**, each asserting what D9's table says:
+  (1) a newer assessment commits before the older worker takes the occurrence lock ⇒ the newer
+  verdict survives; (2) an input stamp advances after the currency check and before the commit ⇒
+  the advance blocks until the assessment ends and the stale verdict never becomes authoritative;
+  (3) an input writer changing content and stamp ⇒ exclusive lock **before** touching
+  authoritative content, content and stamp commit together, no assessment can read a partially
+  updated input; (4) the same with an assessment in flight ⇒ it discards and retries against the
+  new snapshot; (5) a fence advance during an old-generation assessment ⇒ it discards, no verdict
+  at the superseded generation is committed and **no notification is emitted**; (6) a process
+  below the fence ⇒ starts, serves reads, runs no assessment worker; (6b) two generations racing
+  to advance, newer first and older first as a control ⇒ the loser blocks at `FOR UPDATE`, reads
+  the committed value and decides from it; the fence never regresses; (6c) two processes racing to
+  seed an empty fence ⇒ one wins on the key, the loser re-reads under the lock and applies the
+  same comparison; (6d) a lowering racing a higher-generation process at startup ⇒ the lowering
+  and its audit commit together, the process finds the fence **pinned** and neither advances nor
+  assesses; (6e) the same mid-assessment ⇒ the operator waits behind the shared lock and the
+  assessment discards at revalidation, nothing committed and nothing notified; (6f) a lowering
+  with a stale `expected`, and one that would raise ⇒ both refused, the fence unchanged and **no
+  audit row written**; (7) across all of them, no stale generation is minted and no stale
+  notification reaches the outbox; (8) repeated input churn ⇒ the retry count is bounded and the
+  occurrence falls through to the sweep rather than spinning.
+- [ ] 4.12 The regression drives **real database locking, not stubbed lock calls**: two concurrent
+  transactions on one database, against the embedded PostgreSQL the repository already uses
+  (`-tags=integration`, `make test-integration`), because the property under test is a property of
+  the database. **The gate is this test, not a reading of the paragraph.**
+- [ ] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
+  and whether a closed reason code is stored beside the occurrence verdict so "cannot tell" can be
+  labelled and filtered.
+- [ ] 4.14 Coverage registration; `make check` and `make vet-tags` green (the latter type-checks
+  the integration-tagged regression).
+- [ ] 4.15 VM check: a candidate becomes a card, the engine gives the three verdicts, a new SBOM
+  produces a "newly associated" row, and a verdict transition is announced **once** — never on a
+  recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as
+  built".
+
+## Group 5 — I5 the PSIRT Case in Governance (**owner approval required** — a new domain model, and none is on record)
+
+- [ ] 5.1 Ask the owner for I5 with its why, alternatives, impact and files. D7 is a **new domain
+  model**; nothing is built before the approval.
+- [ ] 5.2 The record of D7: **PSIRT Case** (one per issue: owner, lifecycle, history) → **product
+  workstream** (one per *associated* product: its own owner and progress) → **release exposure**
+  (the component and the evidence) → the existing **Finding** → **Position**.
+- [ ] 5.3 The five things kept apart, each with its own state and none a copy of another: case
+  lifecycle (`intake`, `investigation`, `assessment`, `remediation_coordination`, `closed`, and a
+  closed case can be reopened); workstream progress (`open`, `assessed`, `remediation_linked`,
+  `done`); release exposure (rung and version status); Position (as today); triage state
+  (`awaiting_triage`, `under_investigation`, `triaged`).
+- [ ] 5.4 The rules that keep the boundary: the Finding and the Position are **unchanged** and a
+  case holds no decision of its own about applicability; a Finding does not need a case; a
+  workstream is for an *associated* product and **confirms nothing**; a workstream may reach
+  `done` while the case stays open for another product; **workstream states are progress, never a
+  Position**; remediation work stays in the ticket system, linked from the workstream — Themis
+  does not become a second ticket system.
+- [ ] 5.5 The **opening rule** (D13): a person opens a case from the investigation queue, on a
+  match or a candidate; a rule the owner sets may open one by itself **only for an
+  engine-confirmed match**, is configuration, can be switched off, and has two independent
+  triggers — severity Critical or High, read as the **owner-set severity** when a person set one
+  (EDR-SCORING-01 §7.1) and otherwise the **original selected score with its source named**,
+  never merged and never silently the highest; and **known exploited**, which triggers by itself.
+  The case records the rule, the trigger, the value, where it was read from and the time. **A
+  later change never closes or downgrades a case** — it is shown on it. Nothing else opens a case,
+  and one issue has one case.
+- [ ] 5.6 The **closing guard** (D14): the case owner closes it; Themis refuses while a linked
+  Finding has no decision or an `affected` one has no ticket linked; **open tickets do not block**;
+  every close carries a reason from the closed set — `no_exposure_confirmed`, `all_not_affected`,
+  `remediation_in_tickets`, `duplicate` (with a link to the case that stays) — **and its
+  evidence**, written by the case owner. A closed case keeps everything and reopens on new
+  evidence or a new exposure.
+- [ ] 5.7 Migrations after `000032_rebuild_recommendations` (up and down) + integration test;
+  domain and app at 100% coverage per `scripts/check-coverage.sh`; `make check`, `make vet-tags`,
+  `make clean-arch` and `make arch-test` green.
+- [ ] 5.8 VM check: one issue, one case across two products, a workstream per associated product
+  with its owner, an automatic opening with its recorded trigger, a refused close and a close with
+  its reason. Result recorded in the EDR as "Step I5 as built".
+
+## Group 6 — I6 the Overview as a projection (**O9 is asked here**)
+
+- [ ] 6.1 The view reads **stored rows only** and triggers no source call (D8), in the React GUI
+  (`web/dashboard/`).
+- [ ] 6.2 Counters, the investigation queue (each row saying **what it is** — match or which
+  candidate rung — what it matched on, and the version status), the filters including **newly
+  associated**, which is not newly published, and per-source **intelligence health** with the
+  enrichment queue length. An empty list with a source behind reads "**not covered**", never "no
+  matching issues". The default list stays Critical and High; every other row is one filter away.
+  The bulletin register of EDR-PSIRT-01 is unchanged and joins the rows as today.
+- [ ] 6.3 The **completeness qualification** of §2/D8 is shown: a clean Overview is not proof that
+  every relevant component was classified correctly or that the Governance mirror is current
+  (`KN-CLAIM-1`, `GOV-MIRROR-1` in `docs/BACKLOG.md`). Neither is fixed here.
+- [ ] 6.4 **O9 asked — and it is two decisions, not one**: shipping a qualified Overview is a
+  product-release decision; accepting the limitation the two defects carry is a governance
+  decision. If an acceptance is given it is recorded and **names the accountable owner, the
+  limitation accepted, and a review or expiry condition** — without the third, "explicit
+  acceptance" becomes an indefinite disclaimer.
+- [ ] 6.5 Component tests, `npm run check`, bundle rebuilt.
+- [ ] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
+  cannot vouch for. Result recorded in the EDR as "Step I6 as built".
+
+## Group 7 — I7 vendor advisories as a discovery source
+
+- [ ] 7.1 An advisory enters the same index as another source (D3.9): it lists its CVEs, and each
+  becomes or updates an index line with the vendor's names and severity **beside the vendor as
+  source**, never merged with NVD's. Built on the vendor feeds that exist
+  (`internal/knowledge/adapters/feed/redhat_client.go`, `csafvex_client.go`, `vexfeed.go`).
+- [ ] 7.2 **One advisory is one source record with one history, however many CVEs it names**:
+  stored once under `(vendor, advisory id)` with one index link per named CVE, never once per CVE.
+  A revision that changes the named set is one new statement whose links are recomputed; the
+  checkpoint and digest rules of I1 apply unchanged.
+- [ ] 7.3 `make check` and `make vet-tags` green.
+- [ ] 7.4 VM check: an advisory starts an alert **before NVD has the details**, with the vendor's
+  severity shown beside the vendor. Result recorded in the EDR as "Step I7 as built".
+
+## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
+
+- [ ] 8.1 `knowledge.psirt_associated.v1` with its **checked-in schema** beside the nine in
+  `internal/knowledge/adapters/store/schemas/`, registered in `schemaRefByEventType`
+  (`internal/knowledge/adapters/store/store.go`) so the outbox write stamps `schema_ref`, plus its
+  contract test. The event names the state — candidate or match — in its first line, and carries
+  the rung, the previous rung and the previous version status, so **every answer to O7 is a
+  routing rule and never a contract change**.
+- [ ] 8.2 The **state-entry table** keyed `(association_id, state_key)`. A state is announced
+  **once, ever**: flapping does not re-notify, and the Overview shows the current state
+  continuously for anyone who wants to watch it.
+- [ ] 8.3 The identity rules the key rests on: an `association_id` is assigned once and never
+  changes; retirement **marks** the row and keeps the id (as `000010_match_retired` does —
+  retirement is a projection change, not an erasure); reactivation keeps the same id and its
+  notification history; a genuinely new `(index row, release, component)` gets a new id and an
+  empty history, so its first eligible state announces normally.
+- [ ] 8.4 The way out of permanent suppression, and no third: an **explicit re-announce** of one
+  association's state — `admin`-scoped, never a rule and never a sweep, recorded with the actor's
+  key id, the time and a **required reason** — and a new assessment generation, which reopens the
+  verdict family by itself. Whether the re-announce exists at all is part of O7.
+- [ ] 8.5 **Gate F4 here**: the state entry and the outbox note are written in the **same**
+  transaction that changes the verdict and emits `knowledge.component_verdict_changed` — one
+  transition, two independent consequences, neither derived from the other, so a notification can
+  never be a governance decision. No second event type and no second subscription for the verdict
+  family.
+- [ ] 8.6 Communication's **second subscription on the `knowledge` stream** — today
+  `internal/communication/adapters/inbound/consumer.go` declares one `Subscription`, on the
+  `governance` stream — following the shape of Governance's `CommunicationSubscription`
+  (`internal/governance/adapters/inbound/consumer.go`), with a second reader in
+  `cmd/communication/main.go` beside the `readerLoop` it starts today.
+- [ ] 8.7 **O7 asked, and answered in all six dimensions** before the routing rule is built: which
+  association states are eligible, which verdict transitions are eligible, whether re-entering a
+  state after a reversal re-notifies, whether reactivating a retired association re-notifies, the
+  audience, and whether the explicit re-announce is permitted at all. **A partial answer leaves an
+  implementer choosing the rest**, which is the one outcome the choice exists to prevent. Until it
+  is answered the events publish and no route is configured, so nothing is sent.
+- [ ] 8.8 **Seed the state-entry table with the current state of every association that already
+  exists**, so switching notification on tells people what happens next instead of replaying the
+  estate's backlog.
+- [ ] 8.9 `make check` and `make vet-tags` green.
+- [ ] 8.10 VM check: a first association and an escalation each notify once, a flap does not, and
+  a de-escalation follows whatever O7 was answered. Result recorded in the EDR as "Step I8 as
+  built".
+
+## Group 9 — I9 issue identity, correlation and report intake (**owner approval required**; **F1, F2 and F3 settled at this step's domain-model approval**)
+
+- [ ] 9.1 Ask the owner for I9 with its why, alternatives, impact and files. This is a
+  domain-model change in Knowledge **and** Governance.
+- [ ] 9.2 **F1 settled at this approval** — the Case-lifecycle event contract: the payloads of
+  `psirt_case_opened` · `reopened` · `required` · `closed`, their actors, `case_version`, the
+  idempotency boundary, and schema registration, in the shape of 8.1.
+- [ ] 9.3 **F2 settled at this approval** — the workstream `disposition_code` vocabulary as a
+  **governed set**, not free text.
+- [ ] 9.4 **F3 settled at this approval** — the completion audit contract for an **incomplete
+  report exposure**: completion is **two facts, not an edit**. The original report exposure stays
+  exactly as submitted, immutable and marked **superseded by** the exposure that completed it; a
+  replacement exposure carries the component the investigation established and is linked both
+  ways; the act records actor, time, reason and **the source of the component identity**; and
+  completion establishes no engine verdict and opens no Finding — a person naming a component is a
+  better-informed report, not a match.
+- [ ] 9.5 **Issue identity** (D11): a Security Issue has an id of its own, and a CVE id, a vendor
+  advisory id and a report id are **identifiers of it**, each kept with the source that stated it.
+  An issue can exist with no CVE; one that arrives later is joined, nothing is re-keyed and no
+  history is lost. D11's one open point is designed **here, before any table**: how the Faultline
+  card, today made from a canonical CVE, carries an issue that has none.
+- [ ] 9.6 **Correlation is a person's act** (D12, owner P-7): every join of a source record into a
+  Security Issue is approved by a person — **no automatic join, also not when an advisory names
+  its CVE**. A source-stated link is **evidence**: recorded as that source's assertion, raising a
+  *proposed* join shown first with the statement it rests on. A deterministic identifier or a
+  model may propose and sort; neither approves. **Merge and split are both possible and both
+  audited** — who, when, why, what was joined or separated — and a split restores the records as
+  they were. A join changes what is shown together, never what a source said and never a Position.
+  **The engine's alias handling for CVE cards is unchanged** and creates no Security Issue.
+- [ ] 9.7 **Report intake** (D15): possible duplicates are shown **before anything is created** and
+  a person decides, under D12 — nothing merges by itself. A **new issue** is created with the report
+  as its first source record and **its case is opened in the same step**, because there are no
+  version ranges for the engine to read. An **existing issue** has three branches: an open case
+  takes the report as evidence (adding an exposure or workstream it does not already cover), a
+  closed case is **reopened**, and an issue with **no case** carries a **`case_required`** flag
+  naming the report that raised it and shows in the queue as awaiting a case — an unassigned
+  obligation, never an automatic opening, because correlating a report and deciding to investigate
+  it are two acts. Themis opens no case quietly and swallows no report either.
+- [ ] 9.8 The **full combination matrix** of what the reporter named, on its two rules: a release
+  resolves to its product **through Registry's own graph** (resolving is not inventing), and
+  nothing is ever manufactured upward from a name — a component name alone creates nothing below
+  the case, and anything that cannot be placed stays on the report as **unstructured report
+  evidence, verbatim**. An **incomplete exposure** (a release, no component, evidence kind
+  `report`, version status `unknown`) is a first-class state and opens no Finding. Product,
+  release and component are named by the person filing the report, as evidence of a person and
+  never of the engine, and the report keeps its own identity and provenance on every path.
+- [ ] 9.9 **Report-sourced exposures and their investigation outcomes**: confirmed, corrected
+  (the exposure is retired as misreported and a new one created for what the investigation found —
+  two facts, not an edit), disproved (retired as not reproduced), or still open. **Retiring a
+  report-sourced exposure is a statement about the report, never about the software**: it marks and
+  never deletes, writes no `verdict_state`, emits no `component_matched` or
+  `component_verdict_changed`, opens no Finding and establishes no Position, and a Finding from an
+  independent engine match is left untouched.
+- [ ] 9.10 **Duplicate-case consolidation** with its four linking rules, by a person; the
+  one-issue/one-open-case invariant holds across intake by construction.
+- [ ] 9.11 **O10 asked** — which Case-lifecycle facts are told to anyone and to which audience,
+  separately from O7, and answering one must not be read as answering the other. Until it is
+  answered the events publish and no route is configured.
+- [ ] 9.12 Migrations in both contexts (up and down) + integration tests; coverage registration;
+  `make check`, `make vet-tags`, `make clean-arch` and `make arch-test` green.
+- [ ] 9.13 VM check: an issue with no CVE, a later CVE joined to it by a person and the join undone
+  by a split, a report that lands with an investigation asked for, and two cases for one issue
+  consolidated. Result recorded in the EDR as "Step I9 as built".
