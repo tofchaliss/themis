@@ -1,6 +1,6 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-02, revision 8.** Design only, nothing is built. The owner answered
+Status: **PROPOSED — 2026-12-02, revision 9.** Design only, nothing is built. The owner answered
 the four framing questions (section 3). Revisions 1 to 7 were each reviewed and each sent back
 to revise before approval. Revision 2 took in the first review and five policy answers
 (section 3.1), revision 3 took in the second review and two more answers (section 3.2),
@@ -13,6 +13,11 @@ owner asked for — a report attached to an issue that has no case, workstream l
 duplicate consolidation, full timestamp precision in the digest, and association identity across
 retirement — and nothing else.** No new owner choices. Each step in section 6 waits for the
 owner's go.
+
+**Revision 9 (2026-12-02) adds one thing and changes no decision:** a note in section 2 naming
+the two **tracked** defects this record inherits by reusing the engine match and Governance's
+verdict mirror — KN-CLAIM-1 and GOV-MIRROR-1. It is a dependency disclosure, not a review round,
+which is why it has no `3.x` section: no review of revision 8 has been received.
 
 **The owner's standing on revision 7:** the architecture is **coherent and accepted** — the four
 responsibility boundaries, the three identities, append-only source history with source-specific
@@ -85,6 +90,21 @@ A second copy would give two systems that disagree, so this design **reuses** th
 | PSIRTCase | Nothing | New in Governance (D7, D13, D14) |
 | KEV, EPSS, OSV, vendor feeds | Existing feeds and sweeps | Unchanged |
 | NotificationRecord | Communication (mail, Teams, tickets) | Gains one route (D9) |
+
+**Reusing those mechanisms inherits their open defects, and two are tracked.** This record builds
+on the engine match and on Governance's mirror of the occurrence verdict, so it inherits whatever
+is wrong with them; it does not fix them and must not be read as claiming they are sound:
+
+| Tracked defect | What this record rests on it | Effect if unfixed |
+| --- | --- | --- |
+| **KN-CLAIM-1** (`docs/BACKLOG.md`, HIGH, filed 2026-09-16) — an upstream project name that is not a substring of the distro package name classifies the **real carrier** as `scope`, and a scope-only Finding silently leaves the triage queue | D4 rung 2 keys a candidate on package identity, and D5 hands the card to the same classifier. Measured on `CVE-2023-31122`: `http_server` vs `httpd` returns `scope` for three genuine carriers | A PSIRT candidate can become a Finding that drops out of the queue at priority 0. The ladder would be working and the row still unranked |
+| **GOV-MIRROR-1** (`docs/BACKLOG.md`, MED-HIGH, filed 2026-09-16) — nothing checks that Governance's occurrence-verdict mirror agrees with Knowledge. Measured on one release: Knowledge 192 cleared, Governance 132 — **60 diverged, undetected for six days**, invisible to `/healthz`, `/readyz`, feed health, the relay and every reader cursor | D5 maps "cannot tell" onto the verdict and its Governance mirror, and says Governance never re-derives it — which is the correct design and exactly why a bypassed write diverges permanently | The Overview's engine-verdict filter family (D8) can disagree with the stored mirror, and nothing says so |
+
+Neither is this record's to fix — the emission invariant already holds in code, so the gap is
+reconciliation, which belongs to EDR-VERDICT-01's line of work, and the classifier belongs to
+EDR-CORRELATION-01 D3/D4. They are named here because a PSIRT queue built on a classifier that
+can mark a carrier `scope` inherits a false negative, and because D8's two filter families are
+only as honest as the mirror behind them.
 
 **The real gaps are five** (it said four through revision 3, while already listing five — the
 fifth arrived with D11 in revision 2 and the count was not corrected; third review):
