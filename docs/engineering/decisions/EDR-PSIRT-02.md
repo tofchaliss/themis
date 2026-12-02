@@ -1,23 +1,26 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-02, revision 12.** Design only, nothing is built.
+Status: **PROPOSED — 2026-12-02, revision 13.** Design only, nothing is built. The owner's review
+of revision 12 **recommends design-baseline approval**; this revision carries the four final
+contract clarifications that review asked for (F1-F4) and asks, as **O11**, whether the approval
+is conditional on them.
 
 **What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
 that become cards the engine judges, and a PSIRT Case that holds one issue across products.
 **Section 4 is the contract** — D1 to D15, and it is the only place to read the current design
-from. Section 5 holds ten **open** owner choices, section 6 the implementation sequence, each step
+from. Section 5 holds eleven **open** owner choices, section 6 the implementation sequence, each step
 gated separately.
 
-**Where it stands.** Twelve revisions, ten review rounds, every one sent back to revise.
-Revision 12 takes in the owner's review of revision 11, which confirmed eleven of that round's
-twelve corrections and found **five remaining contract gaps, one P1**: the verdict-notification
-generation identified only the card and so missed a changed inventory; reports and non-CVE issues
-had no notification contract; report intake left three input combinations undefined; the
-workstream closure disposition had no lifecycle; and a disproved report-sourced exposure had no
-defined outcome. No decision outside those five is touched, and the architecture stays frozen —
-the responsibility boundaries, the matching ladder, human authority over issue correlation, the
-Case/workstream/exposure model and the engine-verdict/Position separation are settled and not
-reopened.
+**Where it stands.** Thirteen revisions, eleven review rounds. The owner's review of revision 12
+found **no architectural defect** and recommends accepting the architecture: all five of the
+previous round's corrections were assessed resolved, and the twelve cross-section consistency
+checks came back sound. Revision 13 carries only the four **final contract clarifications**
+(F1-F4) — the Case-lifecycle event contract to the same precision as the association event, a
+controlled vocabulary for the workstream disposition, an audit contract for completing an
+incomplete report exposure, and the atomic write set plus concurrency control behind the
+assessment generation. **Nothing architectural changed, and nothing was reopened:** the
+responsibility boundaries, the matching ladder, human authority over issue correlation, the
+Case/workstream/exposure model and the engine-verdict/Position separation are settled.
 
 **The architecture the owner has accepted**, and the line the whole record is built on: *the
 engine establishes technical evidence; Governance owns authorised decisions.* An engine verdict
@@ -31,7 +34,7 @@ readiness remains conditional on O9 and on the two inherited defects of section 
 **Review history is in section 3.2, per-round detail in Appendix A.2** — moved out of the
 decisions on the owner's editorial note, so the contract is read from section 4 rather than
 reconstructed from the history. **On the revision number:** each round's task asks for
-"revision 4"; this is revision 12 because ten review rounds and one dependency disclosure have
+"revision 4"; this is revision 13 because eleven review rounds and one dependency disclosure have
 followed revision 3, and the number counts revisions of this document.
 Date: 2026-12-01, last revised 2026-12-02
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
@@ -172,6 +175,7 @@ three narratives).
 | 9 | owner | Two P1 contract gaps: advisory-to-CVE cardinality; the existing Finding on a `not_affected` verdict. Plus the completeness qualification. Raised **O9** | D2, D3, D5, D7, D8, §5 |
 | 10 | owner | **Whole-document review.** Twelve findings, four P1: Q1/Q4 framing corrected to the agreed scope; verdict-change notifications; immutable statement identity behind each CVE assertion; report-sourced exposures. Plus eight contract gaps — workstream accounting at closure, separated case counts, bounded re-announce, the Registry permanent-failure path, the complete state-key vocabulary, the multi-occurrence aggregate rule, timestamp syntax limits, feed absence ≠ withdrawal. Editorial: this history condensed | §3, D2, D3, D5, D7-D9, D14, D15, §5 |
 | 11 | owner | Whole-document review; eleven of twelve revision-10 corrections confirmed. **Five gaps, one P1:** the verdict-notification generation named only the card version, so a changed component inventory could suppress a genuine transition; reports and non-CVE issues had no notification contract; three report-intake input combinations were undefined; the workstream closure disposition had no lifecycle; a disproved report-sourced exposure had no outcome. Raised **O10** | D9, D14, D15, §5 |
+| 12 | owner | **No architectural defect found; design-baseline approval recommended.** All five revision-11 corrections assessed resolved and twelve cross-section consistency checks sound. Four final contract clarifications (**F1-F4**): the Case-event contract to the association event's precision; a controlled `disposition_code` vocabulary; the completion audit for an incomplete report exposure; the atomic write set and occurrence lock behind the assessment generation. Raised **O11** — is the baseline approval conditional on F1-F4 | D9, D14, D15, §5, §6 |
 
 A round is numbered by the revision it reviewed, and each produced the next revision. **There is
 no round 8:** revision 8 was not reviewed — revision 9 followed it as a dependency disclosure
@@ -1133,6 +1137,42 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
 
   The key in full is therefore `(association_id, verdict:<status>@<assessment_generation>)`, which
   is the single `(association_id, state_key)` shape the state-entry table already uses.
+
+  **The consistency boundary, written out as a write set** (owner F4, revision 12). Revision 11
+  said the generation, the state entry and the outbox note commit together, which left the
+  verdict itself and the digest outside the sentence — and an implementer could then persist a
+  generation whose verdict never landed, or publish a transition computed from a half-updated
+  assessment. **All six of these commit in one Knowledge transaction, or none of them does:**
+
+  | | In the write set |
+  | --- | --- |
+  | 1 | the occurrence verdict — `verdict_state`, `verdict_grade`, `verdict_reason` |
+  | 2 | the staleness stamps it was judged against — `verdict_card_version`, `verdict_generation` |
+  | 3 | **`assessment_generation`** — the newly minted value |
+  | 4 | **`assessment_input_digest`** — the digest that generation was minted for |
+  | 5 | the **state-entry** row `(association_id, verdict:<status>@<generation>)` |
+  | 6 | the **outbox notes** — `knowledge.component_verdict_changed` for Governance's mirror, and `knowledge.psirt_associated` for the notification |
+
+  There is no ordering in which a partial failure leaves a usable state, so there is no partial
+  commit: the digest without the verdict would make the next assessment believe nothing changed,
+  and the event without the digest would re-announce on the next pass.
+
+  **Concurrency control is on the occurrence row.** Two reassessments of the same occurrence
+  running at once — the correlation path and the re-judge sweep, say — would otherwise both read
+  the old digest, both mint "the next" generation and both publish. So the transaction **takes the
+  occurrence row for update before reading the digest it compares against**, which serializes
+  read-compare-mint per occurrence; an equivalent compare-and-set on a version stamp is
+  acceptable, the requirement being that the comparison and the mint cannot interleave. Different
+  occurrences never contend, which is what keeps this from being a throughput ceiling.
+
+  **The verdict is computed before the transaction opens, not inside it.** The card and the
+  inventory are reads, and a write transaction held open across them pins the cluster-wide
+  `pg_snapshot_xmin` horizon, which stalls the gap-free watermark every bus reader depends on —
+  a consumer's own long apply silently halting the whole bus (EDR-EVENTBUS-01 D5, the read/write
+  phase separation). So: read and judge in a transaction-free phase, then open the transaction,
+  take the row, re-compare, and commit the six writes. If the inputs moved between the read and
+  the lock, the comparison catches it and the assessment is simply redone — which costs a retry
+  and never a wrong generation.
   - **Which transitions are eligible** is O7's, like every other notification policy. Proposal:
     the ones that **establish or worsen** applicability — into `affected`, and `cleared → open` —
     because those are the ones somebody must act on. De-escalations (`affected → not_affected`,
@@ -1260,10 +1300,39 @@ association and an issue with no CVE cannot fill the field the event requires.
 | A case is required and none exists | `governance.psirt_case_required.v1` | the `case_required` obligation is raised on an issue with no case (D15's third branch) |
 | A case was closed | `governance.psirt_case_closed.v1` | the case owner closes it, carrying the reason and the workstream dispositions (D14) |
 
-Each carries the issue id, the case id, the transition's cause, the actor where there is one, and
-`occurred_at` — snake_case, `schema_ref`'d and contract-tested like every other event. **A
-non-CVE issue needs no separate family:** an issue under investigation has a case, so its
+**A non-CVE issue needs no separate family:** an issue under investigation has a case, so its
 lifecycle is these four facts, and nothing in them requires a CVE.
+
+**The contract, to the same precision as the association event** (owner F1, revision 12 — naming
+the events and reusing the transport does not specify a payload or a business idempotency
+boundary). All four are Governance-owned, snake_case, with schemas under
+`internal/governance/adapters/store/schemas/`, pinned in that store's own `schemaRefByEventType`
+and guarded by its contract test — the same registry that pins the nineteen Governance events
+already published.
+
+| | `psirt_case_opened` | `psirt_case_reopened` | `psirt_case_closed` | `psirt_case_required` |
+| --- | --- | --- | --- | --- |
+| **Required ids** | `security_issue_id`, `case_id`, `case_version` | same | same | **`security_issue_id` only — there is no case** (see below), plus `report_source_record_id` |
+| **Also carries** | `opened_by_kind` (`person` \| `rule`), the rule's trigger and the value it read when a rule opened it (D13), and the workstreams created at opening with their `product_id` | the **cause** — new evidence, a new exposure, or a report attached to a closed case — and what supplied it | `closure_reason` (D14's closed set), and per workstream: `product_id`, progress state, `disposition_code` (F2) | `reason_code` for **why a case is required**, and the reporter's statement id |
+| **Actor and reason** | required when `opened_by_kind = person`; absent for a rule, which records its trigger instead | required — a reopening by a person names them; an automatic reopening names the evidence | **always required**: closing is a named person's act (D14) | the actor who filed the report; the obligation itself has no decider yet, which is the point |
+| **Version** | `case_version`, the monotonic stamp of the case's **append-only lifecycle history**; the event references that immutable history row rather than describing the case's current shape | same | same | **none** — an obligation is not a case transition; it is keyed by the issue and the report that raised it |
+| **Emitted** | once per transition into the state, not on every write touching the case | once per reopening | once per closing | **once per obligation**, when it is raised; cleared without an event when a case is opened, because `psirt_case_opened` already says that |
+| **Idempotency boundary** | the **command** carries the expected `case_version` and is refused on mismatch, so a repeated or double-submitted command cannot produce a second transition; the **event** is then one per history row, and transport redelivery is caught by the envelope id as everywhere else | same | same | unique on `(security_issue_id, report_source_record_id)` — the same report cannot raise the obligation twice, and a second report on the same issue raises its own |
+
+**Two points worth stating plainly, because they are where an implementer would guess wrong:**
+
+- **`psirt_case_required` is the odd one out, deliberately.** It is an **outstanding obligation**,
+  not a case opening: it carries **no `case_id`** because no case exists, no `case_version`
+  because there is no lifecycle to stamp, and no decider because nobody has taken it on. What it
+  must identify is **which report raised it and why** — otherwise the recipient is told that
+  something needs a case without being told what arrived. It is the one event in this record that
+  describes an absence, and the one whose delivery failing means a customer report sits unworked.
+- **Repeated command and new transition are distinguished at the write, not at the wire.** The
+  version check refuses the duplicate command before any event exists, which is why this family
+  needs no generation marker: unlike a verdict (D9's `assessment_generation`), a closure is not
+  recomputed from inputs that drift — it is an act, and an act is identified by the version it
+  moved the case from. `case_version` plays the role for cases that `PositionVersion` already
+  plays for Positions in `governance.proposal_accepted.v1` and `disposition_stale.v1`.
 
 **Three things fall out, and all three are reuse rather than new mechanism:**
 
@@ -1410,6 +1479,28 @@ superseded, workstream `open` again → work resumes → `done` → case closed 
 disposition, and every step of that is readable afterwards in order. A subsequent closure writes
 a new disposition; it never rewrites the previous one.
 
+**A disposition is five fields, not a sentence** (owner F2, revision 12). Revision 11 gave
+examples — work moved to a ticket, the product is out of support, the exposure was not confirmed
+— and examples are not a vocabulary: a reporting query over free text cannot tell those apart,
+and audit is exactly what this record exists for. So:
+
+| Field | What it is |
+| --- | --- |
+| `disposition_code` | a **closed, governed set** — the classification, and the only field anything queries or counts |
+| `reason` | free text: why, in the case owner's words. Required, and never parsed |
+| `evidence_refs` | references to what it rests on — the ticket, the Finding, the report, the investigation record. A disposition that cites nothing is allowed only where `disposition_code` implies no evidence exists |
+| `recorded_by`, `recorded_at` | the case owner (authority above) and the time, on the `actorProvenance` rule |
+| `version` | the disposition's own version, per the append-only lifecycle above |
+
+**The code set is the owner's to agree, not an implementer's to invent**, and it belongs to I9's
+domain-model approval along with the records it sits on. The candidate set, offered for that
+approval and not settled here: `work_in_tickets` · `out_of_support` · `exposure_not_confirmed` ·
+`superseded_by_release` · `covered_by_position` · `no_action_required`. It is deliberately
+**separate from D14's `closure_reason`**, which classifies why the *case* closed; one case closing
+`remediation_in_tickets` can hold one workstream `work_in_tickets` and another
+`exposure_not_confirmed`, and collapsing the two axes would lose which product was in which
+state.
+
 **Duplicate consolidation: what happens when two already-open cases turn out to be one issue**
 (owner P2 and the clarification list, revision 6). D14 had a `duplicate` reason and D12 had
 merge, and nothing joined them — so the case where a person merges two issues *after* both have
@@ -1522,6 +1613,31 @@ An **incomplete exposure** is a first-class state, not a defective row: it carri
 component, evidence kind `report`, version status `unknown`, and it is what a person fills in or
 retires when they find out. It opens no Finding, because there is no component to match.
 
+**Completing one is an audited act that leaves the original intact** (owner F3, revision 12).
+"A person fills it in" was the loose phrase; filling in would mutate the row, and the row is
+evidence of what a customer submitted. So completion is **two facts, not an edit** — the same
+shape as the `corrected` outcome below and as D2's statements:
+
+1. **The original report exposure is immutable.** It stays exactly as submitted, as the record of
+   what was reported, and is marked **superseded by** the exposure that completed it. It is never
+   rewritten and never deleted.
+2. **A replacement exposure is created and linked to the original**, carrying the component the
+   investigation established. The link is both ways, so the completed exposure always says what
+   it came from and the original says where it went.
+3. **The act records actor, time, reason and the source of the component identity** — which
+   inventory, SBOM, scanner report or person's determination supplied the component. "Who says
+   this is the component" is the question the original report could not answer, so the answer is
+   recorded rather than implied.
+4. **Completion establishes no engine verdict and opens no Finding.** A replacement exposure
+   still carries evidence kind `report` until the **engine** associates that component with the
+   release — only an actual engine association produces a verdict and takes the ordinary
+   `component_matched` path (D5). A person naming a component is a better-informed report, not a
+   match.
+
+The failure this forbids is small and corrosive: an implementation that wrote the component onto
+the original row would leave a record claiming the customer had named a component they never
+named, and every later audit would read the report as more precise than it was.
+
 **A report-sourced exposure is unconfirmed, and says so.** Its evidence kind is `report`, not a
 rung and not a match: **a customer-provided component name is never an engine-confirmed match.**
 It carries no version verdict (`unknown`, as any unjudged association does), it opens no Finding,
@@ -1574,33 +1690,35 @@ case for an issue that already has one.
 
 ## 5. Open choices for the owner
 
-**All ten are open, and none is resolved by being written down here** (the owner's note, every
+**All eleven are open, and none is resolved by being written down here** (the owner's note, every
 round since revision 7). A proposal below is what this record recommends and what an
 implementation will assume **if nothing is said** — never a decision, and none of it becomes one
-by having survived twelve revisions. Each is confirmed, changed or refused by the owner at its
+by having survived thirteen revisions. Each is confirmed, changed or refused by the owner at its
 step:
 
 | Confirmed at | Choices |
 | --- | --- |
+| I0 | O11 — whether the baseline approval itself is conditional on F1-F4 |
 | I1 | O2, O4, O5, O6 — and O1 for index rows |
 | I4 | O3, O8 |
 | I6 | O9 |
 | I8 | O7 |
 | I9 | O10 — and O1 again, for correlation-referenced records |
 
-Design approval of this record is approval of the **shape** — not of these ten and not of any
+Design approval of this record is approval of the **shape** — not of these eleven and not of any
 table. The domain-model gates at I1, I3, I4, I5 and I9 stay separate. Where the owner's reviews
 said what a proposal must *cover*, the proposal was sharpened rather than answered: O1 and O5 on
 what retention may never prune, O7 on notification eligibility, O9 on what an acceptance must
 name. **O3 is a special case** — the owner's revision-6 P1 restated its proposal as the required
 behaviour and D5 is written to match, but it stays open and is confirmed at I4 like the rest.
 
-**O7 carries five sub-questions and each needs its own answer** (owner, revision 11): which
-association states are eligible, which **verdict transitions** are eligible, whether re-entering
-a state after a reversal re-notifies, whether **reactivating** a retired association re-notifies,
-and the audience — plus whether the explicit **re-announce** of D9 is permitted at all. Answering
-O7 means answering those, not picking one; a partial answer leaves an implementer choosing the
-rest. **O10 is not among them** and is answered separately, for the reason its row gives.
+**O7 carries six independent dimensions and each needs its own answer** (owner, revisions 11 and
+12, which both singled it out): which **association states** are eligible, which **verdict
+transitions** are eligible, whether **re-entering** a state after a reversal re-notifies, whether
+**reactivating** a retired association re-notifies, the **audience**, and whether the explicit
+**re-announce** of D9 is permitted at all. Answering O7 means answering all six; **a partial
+answer leaves an implementer choosing the rest**, which is the one outcome this choice exists to
+prevent. **O10 is not among them** and is answered separately, for the reason its row gives.
 
 | # | Choice | Proposal |
 | --- | --- | --- |
@@ -1614,21 +1732,22 @@ rest. **O10 is not among them** and is answered separately, for the reason its r
 | O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
 | O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
 | O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
+| O11 | **New in revision 13.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately (owner's closing check, revision 12) | **Conditional, and recorded as conditional.** F1 (the Case-event contract) and F2/F3 (the disposition vocabulary, the completion audit) are settled at **I9**'s domain-model approval; F4 (the atomic write set and the occurrence lock) at **I8**, and at **I4** where the verdict path is built. Reason: the owner's own concern is the failure mode — an unconditional baseline lets four clarifications be read as permission to proceed, which is the one reading that converts 'approved design' into 'approved implementation'. Recording the condition costs nothing and removes the ambiguity; the alternative needs F1-F4 tracked somewhere outside this record, and this record is where they are. **This choice is about the approval, not about the four contracts** — those are written into section 4 either way |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
 | Step | Scope | Result |
 | --- | --- | --- |
-| I0 | This record | The design is agreed |
+| I0 | This record. **O11 is asked here** — whether baseline approval is conditional on F1-F4 | The design is agreed, and the condition on it is recorded rather than assumed |
 | I1 | Knowledge: the slim source records with their history, the world index over them, the worker with checkpoints, per-source health; `GET /psirt/alerts` reads the index (**owner approval required** — new tables + API). Migrations under `internal/knowledge/adapters/store/migrations/`; the endpoint exists already and its new fields are spec-first in `api/knowledge.openapi.yaml`, handlers generated by `make generate-api-knowledge` | No CVE is lost to a read limit. Closes `PSIRT-WINDOW-1` |
 | I2 | Knowledge: the CVE.org enrichment queue | No lookups on a page view; skipped lookups are gone |
 | I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
-| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated" |
+| I4 | Knowledge: candidate to card to engine; re-check on a new SBOM; the **assessment generation** with its atomic write set and the occurrence lock (D9, **F4**). O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated"; a verdict transition is announced once and never on a recalculation |
 | I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
 | I6 | GUI: the Overview as in D8, including the completeness qualification of §2/D8. **O9 is asked here** — whether this ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, and if so that acceptance is recorded | The view shows action, and says both what it could not check and what it cannot vouch for |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
-| I8 | Communication: the association event and its route (D9) — `knowledge.psirt_associated.v1` with its checked-in schema and contract test, the **state-entry table** keyed `(association_id, state_key)`, the second subscription on the `knowledge` stream, a second reader in `cmd/communication`, and O7's routing rule once the owner has answered it. **The state-entry table is seeded with the current state of every association that already exists**, so switching notification on tells people about what happens next instead of replaying the backlog | The team is told, and only about what the owner chose to be told about |
-| I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, the report-intake paths including the **`case_required`** branch and the full combination matrix, report-sourced exposures and their investigation outcomes, **duplicate-case consolidation** with its four linking rules, and the **Case-lifecycle event family** of D9 (`psirt_case_opened` · `reopened` · `required` · `closed`). **O10 is asked here** (D9, D11, D12, D14, D15) | Reports and non-CVE issues enter the same lifecycle; a report can never land without an investigation being asked for; two cases for one issue can be consolidated by a person |
+| I8 | Communication: the association event and its route (D9) — `knowledge.psirt_associated.v1` with its checked-in schema and contract test, the **state-entry table** keyed `(association_id, state_key)`, the second subscription on the `knowledge` stream, a second reader in `cmd/communication`, and O7's routing rule once the owner has answered it. **F4's write set and concurrency control are a gate here**, since this is where the notification side of the transaction lands. **The state-entry table is seeded with the current state of every association that already exists**, so switching notification on tells people about what happens next instead of replaying the backlog | The team is told, and only about what the owner chose to be told about |
+| I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, the report-intake paths including the **`case_required`** branch and the full combination matrix, report-sourced exposures and their investigation outcomes, **duplicate-case consolidation** with its four linking rules, and the **Case-lifecycle event family** of D9 (`psirt_case_opened` · `reopened` · `required` · `closed`). **O10 is asked here**, and **F1, F2 and F3 are settled at this step's domain-model approval** — the four Case-event payloads, the `disposition_code` set, and the completion audit contract (D9, D11, D12, D14, D15) | Reports and non-CVE issues enter the same lifecycle; a report can never land without an investigation being asked for; two cases for one issue can be consolidated by a person |
 
 The domain model of section 4 is settled before the sequence, not by it. I1 and I2 come first
 because they are the base and fix the reported fault, and they are built so that D11 and D12
@@ -1637,6 +1756,20 @@ the first row (D2). I1, I3, I4, I5 and I9 each add tables or change a domain mod
 so **each is asked again, with its why, alternatives, impact and files, before it is built**
 (CLAUDE.md "must ask"). The order of the sequence is not what makes that approval unnecessary:
 the design being agreed at I0 is agreement about shape, never about a table.
+
+**The four final clarifications of revision 13 and where each is gated** (owner F1-F4, revision
+12). They are written into section 4 now; what is gated is their incorporation into the
+implementation contract of the step that builds them:
+
+| | Clarification | Settled at |
+| --- | --- | --- |
+| F1 | The Case-lifecycle event contract — payloads, actors, `case_version`, idempotency boundary, schema registration | **I9**, before implementation approval |
+| F2 | The workstream `disposition_code` vocabulary, as a governed set | **I9**'s domain-model approval |
+| F3 | The completion audit contract for an incomplete report exposure | **I9**'s domain-model approval |
+| F4 | The atomic write set and the occurrence-row concurrency control | **I4** where the verdict path is built, and **I8** for the notification side |
+
+Whether baseline approval is **conditional** on these is **O11**, asked at I0 — because the owner's
+own closing check was that an unconditional approval could be read as permission to proceed.
 
 ## Appendix A — Review record
 
@@ -1995,3 +2128,33 @@ audience, O10 governs who is told that work has been *assigned*, which is the ca
 workstream owners. Answering one must not be read as answering the other. O1 to O9 are untouched
 and unanswered; the owner's note that O7 must explicitly settle verdict-transition eligibility,
 re-entry, reactivation, audience and the re-announce permission is recorded in O7's own row.
+
+#### Round 12 — the owner's review of revision 12 (2026-12-02)
+
+A consolidated review. Disposition: **core architecture retained, design-baseline approval
+recommended** — the first round not to send the record back for a defect. All five revision-11
+findings were assessed **resolved**, with the `assessment_generation` correction singled out as
+substantive: it "handles a return to previously observed evidence without confusing that return
+with an unchanged recalculation". Twelve cross-section consistency checks came back sound. **No
+new architectural defect**, and four final clarifications, all about buildability rather than
+design.
+
+| | Owner finding | Settled as | Where |
+| --- | --- | --- | --- |
+| F1 (P1) | **The Case-lifecycle events were named but not specified.** Reusing the Governance stream, envelope ids and intent keys does not specify a payload or a business idempotency boundary — the association event got that precision and this family did not | A per-event contract table: required identifiers, what else each carries, when an actor and reason are required, the **`case_version`** stamp referencing the case's append-only lifecycle history, when each is emitted, and the idempotency boundary. The boundary is **at the write, not the wire**: the command carries the expected `case_version` and is refused on mismatch, so a repeated command cannot become a second transition — which is why this family needs no generation marker, a closure being an act rather than a recomputation. `case_version` plays the role `PositionVersion` already plays in `proposal_accepted.v1`. Schemas under `internal/governance/adapters/store/schemas/`, pinned in that store's `schemaRefByEventType` beside the nineteen events already there. **`psirt_case_required` is the odd one out and says so**: no `case_id` and no version because no case exists, no decider because nobody has taken it on, and it must identify the report and the reason — it is the one event describing an *absence*, and the one whose non-delivery means a customer report sits unworked | D9 |
+| F2 (P2) | **The disposition had examples, not a vocabulary.** "Work moved to a ticket", "out of support" and "exposure not confirmed" cannot be told apart by a reporting query over free text | Five fields: **`disposition_code`** (a closed governed set — the only field anything queries), `reason` (free text, required, never parsed), `evidence_refs`, `recorded_by`/`recorded_at`, and the disposition's own `version`. The code set is **the owner's to agree at I9**, not an implementer's to invent; a candidate set is offered there. It is deliberately **separate from D14's `closure_reason`**: one case closing `remediation_in_tickets` can hold one workstream `work_in_tickets` and another `exposure_not_confirmed`, and collapsing the axes loses which product was in which state | D14 |
+| F3 (P2) | **Completing an incomplete report exposure had no audit contract.** "A person fills it in" would mutate a row that is evidence of what a customer submitted | Completion is **two facts, not an edit**: the original stays immutable and is marked superseded-by; a **replacement exposure** is created and linked both ways; the act records actor, time, reason and **the source of the component identity**; and completion establishes **no engine verdict and opens no Finding** — only an actual engine association does, so a replacement still carries evidence kind `report` until the engine matches it. The failure forbidden is a record claiming the customer named a component they never named | D15 |
+| F4 (P2) | **The consistency boundary named three writes and left out the verdict and the digest**, so an implementer could persist a generation whose verdict never landed, or publish a transition computed from a half-updated assessment | The write set is enumerated — verdict state/grade/reason, both staleness stamps, `assessment_generation`, `assessment_input_digest`, the state-entry row, and both outbox notes — **six items, one transaction, no partial commit**, with the reason no partial state is usable. Concurrency control is **on the occurrence row**, taken for update before the digest comparison so read-compare-mint cannot interleave between the correlation path and the re-judge sweep. And the judging happens **before** the transaction opens: a write transaction held across those reads pins the cluster-wide `pg_snapshot_xmin` horizon and stalls every bus reader (EDR-EVENTBUS-01 D5's read/write phase separation) | D9 |
+
+**One new owner choice, O11**, from the owner's own closing check: whether design-baseline
+approval is **conditional** on F1-F4 being incorporated into the implementation contracts they
+govern. Recommendation: **conditional, and recorded as conditional** — F1/F2/F3 at I9's
+domain-model approval, F4 at I4 and I8 — because the owner's stated concern is exactly the
+failure mode of not recording it, where four clarifications are read as permission to proceed.
+Section 6 now carries a gate table naming where each is settled.
+
+**On the ten existing choices:** the owner reviewed each and offered a view on every one, while
+keeping all ten open. Those views are not written into the proposals — a view is not an answer,
+and the standing rule since revision 7 is that nothing here becomes policy by being documented.
+The owner's emphasis on **O7** is recorded in its row and in section 5: it has six independent
+dimensions and a partial answer leaves implementation decisions unresolved.
