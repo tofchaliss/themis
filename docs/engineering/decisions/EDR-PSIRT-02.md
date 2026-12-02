@@ -1,6 +1,6 @@
 # EDR-PSIRT-02 — PSIRT intelligence and triage: a stored world index, candidates, and cases
 
-Status: **PROPOSED — 2026-12-02, revision 9.** Design only, nothing is built. The owner answered
+Status: **PROPOSED — 2026-12-02, revision 10.** Design only, nothing is built. The owner answered
 the four framing questions (section 3). Revisions 1 to 7 were each reviewed and each sent back
 to revise before approval. Revision 2 took in the first review and five policy answers
 (section 3.1), revision 3 took in the second review and two more answers (section 3.2),
@@ -14,10 +14,18 @@ duplicate consolidation, full timestamp precision in the digest, and association
 retirement — and nothing else.** No new owner choices. Each step in section 6 waits for the
 owner's go.
 
-**Revision 9 (2026-12-02) adds one thing and changes no decision:** a note in section 2 naming
+**Revision 9 (2026-12-02) added one thing and changed no decision:** a note in section 2 naming
 the two **tracked** defects this record inherits by reusing the engine match and Governance's
-verdict mirror — KN-CLAIM-1 and GOV-MIRROR-1. It is a dependency disclosure, not a review round,
-which is why it has no `3.x` section: no review of revision 8 has been received.
+verdict mirror — KN-CLAIM-1 and GOV-MIRROR-1. It was a dependency disclosure, not a review round.
+
+**Revision 10 (2026-12-02) takes in the owner's review of revision 9 (section 3.8)** and is
+limited to the three changes that review scoped: the **many-to-many** relationship between a
+source record and the CVE identifiers it names, so one vendor advisory naming three CVEs is one
+record with one history and three index links (D2, D3 item 9); what happens to an **existing
+Finding** when the engine verdict turns `not_affected` — it is retained, and only the derived
+queue view moves (D5, D7, D8); and the statement that **PSIRT completeness cannot be claimed**
+while the two inherited defects are open or unaccepted (§2, D8), with the shipping question
+raised as the one new owner choice, **O9**. No decision outside those is touched.
 
 **The owner's standing on revision 7:** the architecture is **coherent and accepted** — the four
 responsibility boundaries, the three identities, append-only source history with source-specific
@@ -35,10 +43,9 @@ corrections the owner would approve the **design baseline** — and *design* app
 5), and the domain-model approvals at I1, I3, I4, I5 and I9 remain separate gates (section 6).
 
 **On the revision number** (raised by the fifth review). Each round's task asks for "revision 4".
-This is **revision 8** because there have been five review rounds since revision 3: revision 4
-took the third review, 5 the fourth, 6 the fifth, 7 the owner's review of 6, 8 the owner's review
-of 7. The number counts revisions of this document, which is what sections 3.1 to 3.7 are a
-record of; renumbering each round back to 4 would overwrite settled findings and leave the §3.x
+This is **revision 10** because there have been six review rounds since revision 3, plus one
+revision (9) that was a dependency disclosure rather than a review round. The number counts
+revisions of this document, which is what sections 3.1 to 3.8 are a record of; renumbering each round back to 4 would overwrite settled findings and leave the §3.x
 sections unable to say which review they answered.
 Date: 2026-12-01, last revised 2026-12-02
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
@@ -105,6 +112,12 @@ reconciliation, which belongs to EDR-VERDICT-01's line of work, and the classifi
 EDR-CORRELATION-01 D3/D4. They are named here because a PSIRT queue built on a classifier that
 can mark a carrier `scope` inherits a false negative, and because D8's two filter families are
 only as honest as the mirror behind them.
+
+**What follows for this design** (owner P2, revision 9): **PSIRT completeness and queue
+correctness cannot be claimed while either defect is unresolved or not explicitly accepted.** A
+clean PSIRT Overview is not proof that every relevant component was classified correctly or that
+the Governance mirror is current. D8 states what the view therefore says about itself, and
+whether step I6 ships under that qualification is open choice **O9**.
 
 **The real gaps are five** (it said four through revision 3, while already listing five — the
 fifth arrived with D11 in revision 2 and the count was not corrected; third review):
@@ -326,6 +339,33 @@ which each is confirmed. The reactivation default of the fourth finding is recor
 sub-question under O7 rather than as a new choice, because it is the same policy family as the
 flapping question already there: how much a returning association should say.
 
+### 3.8 The owner's review of revision 9 (2026-12-02)
+
+The owner reviewed revision 9. Disposition: **revise before design approval — core architecture
+retained**, with the revision-9 dependency disclosure assessed as correct and to be kept. Two
+**contract gaps**, both P1, neither reopening the architecture or the sequence; one P2. The owner
+scoped the revision to exactly these three and told it not to redesign the ingestion worker,
+change the ladder, reopen the case model, or resolve O1-O8 by implication. Revision 10 is that.
+
+| Owner finding | Settled as | Where |
+| --- | --- | --- |
+| **P1 — one advisory can name many CVEs, and the source-record model did not express it.** D2 said "the CVE id it names when it names one" — true of an NVD or CVE.org record, insufficient for a vendor advisory. `ADV-2026-001` naming CVE-A, CVE-B and CVE-C is one record with one vendor id, and the index needs three lines. The singular wording could yield three copies of the advisory, or only its first CVE kept | The cardinality is stated: **source record → CVE is zero, one or many; CVE line → source records is many**. The advisory is never copied — identity stays `(source, source_id)`, one history — and each `(cve_id, source, source_id)` link records which **statement** asserted it. Because the named set is class-1 content it is inside the digest, so a revision is a new statement: an added CVE gains a link and a line if new, a dropped CVE loses the link **from the current projection only** while the superseded statement keeps it, the line is never deleted, and only the affected lines are rebuilt. Zero is deliberate — a report or an advisory naming no CVE is the source record an issue without a CVE (D11, D15) is built on | D2, D3 item 9 |
+| **P1 — "no active Finding" was ambiguous for an occurrence that already has one.** It could read as "do not create one", "deactivate the existing one", or "drop it from a queue" — materially different, and the second would let an engine verdict delete a Finding, close a Case or overwrite a Position | Split in two. **No Finding exists** ⇒ a not-affected result does not create one, and the occurrence is still *recorded with its verdict*, because EDR-VERDICT-01 D2 exists so "checked and fine" stays distinguishable from "never looked". **A Finding exists** ⇒ it is **retained with its history**; the verdict is mirrored through `knowledge.component_verdict_changed` and nothing else happens — no deletion, no archival, no Case closure, no Position change. Queue visibility is **derived at read time** from the open-carrier set (EDR-VERDICT-01 D7), so the Finding leaving the queue is a consequence of the verdict rather than an act on the Finding, and it reverses if the verdict reopens. D7's optional levels are marked "not yet, never no longer"; D8 says the queue filter is a view moving, not a decision | D5, D7, D8 |
+| **P2 — state that PSIRT completeness depends on the two inherited defects** being resolved or explicitly accepted; a clean Overview is not proof of correct classification or a current mirror | Stated in both places the owner offered. §2 carries the consequence; D8 says what the view claims about itself and what each defect bounds — `KN-CLAIM-1` means an empty queue does not mean nothing is exposed, `GOV-MIRROR-1` means a row's absence may be the projection's lag — and applies the view's own standing rule to itself: a list is never presented as complete when it is not | §2, D8 |
+
+**One new owner choice, O9.** The owner's P2 turns on "resolution or **explicit acceptance**", and
+acceptance has to be a recorded act by someone at some gate or the caveat has no owner. Whether
+I6 ships with its completeness qualified or waits for the two fixes is therefore put to the owner
+(recommendation: ship with the qualification shown), confirmed at I6, and it pre-empts neither
+fix — those stay with EDR-CORRELATION-01's classifier and EDR-VERDICT-01's reconciliation. The
+two P1 corrections are **not** choices: one is a data-model contract, the other a lifecycle
+clarification, and both are settled in section 4.
+
+**The approval gate, restated from the owner's review:** with these corrections the owner would
+approve the **design baseline only**, subject to the open owner choices and to the separate
+domain-model approvals at I1, I3, I4, I5 and I9. **Implementation stays unauthorised** until the
+relevant step receives explicit approval.
+
 ## 4. Decisions
 
 ### D1 — Four responsibilities, four owners
@@ -360,6 +400,40 @@ a view for listing; it is not the store of the source records and it is not the 
 registry. The first build may hold the source records in a compact form, but the three keys
 above are fixed from the first row, so nothing is re-keyed when advisories and reports come.
 
+**A source record names zero, one or many CVEs, and the relationship is many-to-many** (owner P1,
+revision 9). The three keys above are right, but revision 9 described the CVE reference in the
+singular — "the CVE id it names when it names one" — which is true of an NVD or CVE.org record
+and **false of a vendor advisory**, the case D3 item 9 and step I7 exist for. An advisory
+`ADV-2026-001` naming CVE-A, CVE-B and CVE-C is **one** source record with **one** vendor-owned
+identifier and **one** history, and the index needs **three** lines. Written in the singular, an
+implementer could reasonably store three copies of the advisory or keep only the first CVE id.
+Neither is correct, so the cardinality is stated:
+
+| | Rule |
+| --- | --- |
+| **Source record → CVE** | **Zero, one or many.** The named-CVE set is a field of the statement, not part of the record's key. Zero is legitimate and necessary: a customer report (D15) or an advisory that names no CVE is a source record with no index line, which is what an issue with no CVE (D11) is built on |
+| **CVE line → source records** | **Many.** A line is referenced by every source record whose current statement names it — the NVD record, the CVE.org record and each advisory that lists it, each with its own score beside its own source |
+| **The advisory is never copied** | Its identity stays `(source, source_id)` and its history stays one chain. Three index lines reference one record; they do not own fragments of it. There is no per-CVE advisory row |
+| **The link carries provenance** | Each `(cve_id, source, source_id)` link records which **statement** of that record asserted it and when Themis read it, so "which version of this advisory first named CVE-B" is answerable from the link, not only from the record |
+
+**An advisory revision changes the links without touching the record's identity.** The named-CVE
+set is class-1 source-stated content, so it is **inside the digest**: adding CVE-D is a new
+statement under D3.3 — the current row is superseded, the new one becomes current, and the
+identity and history are untouched, which is exactly the behaviour already specified. What
+follows from it:
+
+- **A CVE added** by the new statement gains a link, and its index line is created if no source
+  had named it yet — the `named_only` path of the identifier-keyed block below.
+- **A CVE dropped** by the new statement loses the link **from the current projection only**. The
+  superseded statement keeps it, so "this advisory used to name CVE-C" stays answerable, and the
+  **index line is never deleted** — it is a known identifier whatever any one source now says,
+  and O1/O5 retention protects a line and the records behind it while anything references them.
+- **Only the affected lines are rebuilt.** The projection is derived per link, so a revision that
+  changes one CVE of three does not disturb the other two.
+
+This is a data-model contract, not a new decision: the index was already a projection over source
+records (above), and this says what its grain is when one record speaks about several CVEs.
+
 **An index line is keyed by a CVE *identifier*, not by a CVE having been published** (owner P2,
 revision 6). Revision 6 said "one line per published CVE" and then allowed a vendor advisory to
 create a line before NVD or CVE.org had the CVE at all — two different ideas under one word. The
@@ -385,7 +459,8 @@ second (owner P1, revision 6):
 **Class 1 — source-stated content.** What the source said. This is the statement, and it is what
 the content digest of D3.3 covers:
 
-- the source, the source's own id, and the CVE id it names when it names one;
+- the source, the source's own id, and **the CVE identifiers it names — zero, one or many** (the
+  many-to-many rule above; the set is content, so it is inside the digest);
 - `published`, `modified` (as the source states them);
 - the source status (a rejected or withdrawn record keeps its row and says so);
 - a short summary;
@@ -558,6 +633,13 @@ Retention: open choices O1 and O5.
 9. **Vendor advisories (Q1)** enter the same index as another source: an advisory lists its
    CVEs, each becomes or updates an index row with the vendor's names and severity beside the
    vendor as source. Built as its own step (I7), on the vendor feeds that exist.
+   **One advisory is one source record with one history, however many CVEs it names** (owner P1,
+   revision 9): the worker stores it once under `(vendor, advisory id)` and writes one index link
+   per named CVE, per D2's many-to-many rule. It does **not** store the advisory once per CVE —
+   that would give one document several identities and several histories, and a later revision
+   would then have to be applied N times and could half-fail. A revision that changes the named
+   set is one new statement whose links are recomputed; the checkpoint and the digest rules of
+   items 2 and 3 apply unchanged, because this is one record like any other.
 
 ### D4 — Matching is a ladder, and only the engine gives a version verdict
 
@@ -615,12 +697,40 @@ Today a name match is shown and nothing follows. New:
    | Engine result | Treatment |
    | --- | --- |
    | Affected | A Finding in Governance, as for any CVE |
-   | Not affected by the stated range | The evidence and the association are kept in the history; no active Finding, not in the queue |
+   | Not affected by the stated range | The occurrence is **recorded with its verdict**; it is not an open carrier, so it does not put a Finding in the queue. What happens to a Finding that **already exists** is the next block — never a deletion |
    | Cannot tell | An **open Finding labelled "cannot tell"**. It is undecided, has priority and a deadline like any open Finding, and is never shown or counted as affected |
 
    The third row keeps the standing rule that a gap in evidence must never hide a live
    vulnerability (EDR-KNOWLEDGE-01 D13-D14: an undecidable range is never cleared;
    EDR-CORRELATION-01 D3: an unknown claim class acts as carrier).
+
+   **"Not affected" is two different situations, and revision 9 described only one of them**
+   (owner P1, revision 9). It said "no active Finding, not in the queue", which reads correctly
+   for an occurrence being assessed for the first time and dangerously for one that already has a
+   Finding — "no active Finding" could be read as deactivating it. A later vendor fix or a
+   re-judged range turning the verdict `not_affected` must never delete a Finding, close a Case
+   or touch a Position. So:
+
+   | | Then |
+   | --- | --- |
+   | **No Finding exists** | A not-affected engine result **does not create one.** The occurrence is still recorded with its verdict — EDR-VERDICT-01 D2 exists precisely so that "checked and fine" stays distinguishable from "never looked", which is what silently dropping the match used to destroy |
+   | **A Finding already exists** | It is **retained**, with all of its history. The occurrence verdict is mirrored through the existing `knowledge.component_verdict_changed` seam onto the Finding's component row (`OnComponentVerdictChanged`), and **nothing else happens**: no deletion, no archival, no Case closure, no change to any Position |
+
+   **Queue visibility is derived, not decided.** A Finding leaves the triage queue when every
+   carrier occurrence is cleared or covered by the Position, and cleared occurrences contribute
+   zero to priority while open ones are never discounted — re-derived from the mirrored state **at
+   read time**, which is how `000012_component_verdict` and EDR-VERDICT-01 D7 already define it.
+   So the Finding leaving the queue is a *consequence* of the verdict, not an act performed on the
+   Finding, and it reverses by itself if the verdict reopens.
+
+   **The line this protects is the one the whole record is built on.** An engine verdict is a fact
+   about software; a Position is an authorised decision. The engine may therefore remove a Finding
+   from a queue and must never *answer* it: a cleared occurrence is not a `not_affected` Position,
+   and only a Position suppresses (D8's two filter families say which a reader is looking at). The
+   acknowledged **GOV-MIRROR-1** dependency makes this sharper rather than softer — the mirror has
+   to converge, and convergence must stay a projection catching up, never an implicit governance
+   decision. A reconciler that may overwrite Governance's mirrored verdict must not be able to
+   reach a Finding's lifecycle or its Position.
 
    **Who opens the Finding: Governance, over the path that already exists** (third review).
    Nothing here is a new write seam, and **Knowledge never writes Governance** — there are no
@@ -769,6 +879,11 @@ P2, revision 6; the hierarchy read as though every exposure had a Finding under 
 - Therefore a **candidate must never be read as a Finding, and an exposure without a Finding is
   not an affected release**. An exposure with no Finding and an exposure whose Finding is decided
   `not_affected` are different states, and the Overview names which (D8).
+- **Optional means "not yet", never "no longer"** (owner P1, revision 9). An exposure that has a
+  Finding keeps it: a later engine verdict of `not_affected` does not take the level away, close
+  the workstream or close the case (D5). The bracket marks a level a candidate has not reached,
+  not one an engine result can remove. So the exposure's **version status** may change while its
+  Finding and Position stand — which is the same separation one level down.
 
 This is a clarification of the relationship, not a change to the domain model.
 
@@ -831,12 +946,35 @@ The PSIRT view reads stored rows only. It triggers no source call.
   ruled"; a row with a `not_affected` Position is "a person or policy decided". Only the second
   is a governed answer, and only the second suppresses. Collapsing them would let an engine
   clearance read as an enterprise decision — the one confusion this whole record exists to
-  prevent.
+  prevent. **A Finding whose engine verdict turned `not_affected` therefore leaves the queue
+  while keeping its Finding, its history and whatever Position it has** (D5): the queue filter
+  reads the derived open-carrier set, not a changed Finding, so it is a view moving and not a
+  decision being made.
 - **Intelligence health:** per source "current" or "behind since" and "covered up to", and the
   enrichment queue length. An empty list with a source behind reads "not covered", never "no
   matching issues".
 - The default list stays Critical and High. Every other row is one filter away.
 - The bulletin register of EDR-PSIRT-01 revision 3 is unchanged and joins the rows as today.
+
+**What a clean Overview does and does not prove** (owner P2, revision 9). The health line above
+covers the sources; it says nothing about the two inherited defects of section 2, and those bound
+what this view may claim:
+
+- **PSIRT completeness and queue correctness cannot be claimed while `KN-CLAIM-1` or
+  `GOV-MIRROR-1` is unresolved or not explicitly accepted.** An empty or short queue is not proof
+  that every relevant component was classified correctly, nor that Governance's mirror is current.
+- Each bounds a different claim. **`KN-CLAIM-1`** means a genuine carrier may be classified
+  `scope`, and a scope-only Finding is forced to priority 0 and leaves the ranked queue — so "the
+  queue is empty" does not mean "nothing is exposed". **`GOV-MIRROR-1`** means the mirrored
+  verdict may be stale, and because the queue derives from it, a row's absence may be the
+  projection's lag rather than the world's answer.
+- So the Overview applies its own standing rule to itself: **a list is never presented as complete
+  when it is not**. While either defect is open, the view says so where it would otherwise imply
+  completeness — the same way a source behind reads "not covered" and never "no matching issues".
+- This record does not fix either, and must not appear to: the fixes belong to
+  EDR-CORRELATION-01's classifier and EDR-VERDICT-01's reconciliation. What belongs here is the
+  honesty of the claim. **Whether I6 ships with the qualification shown or waits for the two
+  fixes is the owner's call — open choice O9.**
 
 The view reads `GET /psirt/alerts`, which **already exists** in `api/knowledge.openapi.yaml`:
 the path is declared at line 115 and `operationId: getPSIRTAlerts` at line 117, with a summary
@@ -1255,13 +1393,21 @@ that uses it. **O3 in particular stays open**, even though the owner's P1 restat
 as the required behaviour; D5 is now written to match it, and the owner confirms it at I4.
 
 **Revision 8 adds no new owner choice, and — restating the owner's own note of revision 7 —
-writing a proposal down has not resolved it.** O1 to O8 are all still open. A proposal in the
+writing a proposal down has not resolved it.** O1 to O9 are all still open. A proposal in the
 table below is what this record recommends and what the implementation will assume **if nothing
-is said**; it is not a decision, and none of it becomes one by having survived eight revisions.
+is said**; it is not a decision, and none of it becomes one by having survived ten revisions.
 Each is confirmed, changed or refused by the owner at its step: O2, O4, O5 and O6 at I1, O3 and
-O8 at I4, O1 at I1 for index rows and again at I9 for correlation-referenced records, O7 at I8.
-Design approval of this record is approval of the **shape**, and explicitly not of these eight
-nor of any table — the domain-model gates at I1, I3, I4, I5 and I9 are separate and stay so.
+O8 at I4, O1 at I1 for index rows and again at I9 for correlation-referenced records, O7 at I8,
+O9 at I6. Design approval of this record is approval of the **shape**, and explicitly not of
+these nine nor of any table — the domain-model gates at I1, I3, I4, I5 and I9 are separate and
+stay so.
+
+**Revision 10 adds one: O9**, raised by the owner's own revision-9 note that PSIRT completeness
+depends on the "resolution or explicit acceptance" of the two inherited defects. Acceptance has
+to be somebody's recorded act at some gate, or the caveat has no owner — so the question is put
+where it belongs rather than left as a disclaimer. The two **P1 corrections of revision 10 are
+not choices**: advisory cardinality is a data-model contract and the existing-Finding rule is a
+lifecycle clarification, both settled below. O1 to O8 are untouched and unanswered.
 
 | # | Choice | Proposal |
 | --- | --- | --- |
@@ -1273,6 +1419,7 @@ nor of any table — the domain-model gates at I1, I3, I4, I5 and I9 are separat
 | O6 | A historical backfill beyond the first 30 days (review) | A separate, operator-started run; decided at I1 |
 | O7 | **New in revision 4.** Which association **states** are told to anyone, and which audience (D9) | **Which states are notification-eligible:** `match` (rung 1) and `candidate:3`, the person-confirmed alias; rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. Since revision 7 this is read as **states, not first associations** (owner P1): an association that is born at rung 4 and later confirmed to rung 3, or judged to rung 1, notifies **on entering** each eligible state, so an escalation is never silent. Three sub-questions ride with it, each one column from either answer: whether re-entering a state after a reversal notifies again (proposal: **no** — announce once per state, so a contested alias cannot mail the team on every toggle); whether **reactivating a retired association** re-announces the states it already announced (proposal: **no** — it is the same association with the same id and the same history, which is the owner's stated default in D9; the opposite reading would make a retirement-and-return a fresh alert); and the audience (proposal: the one the release already resolves to, as a release evaluation does; no new audience). The event carries the rung and the previous rung either way, so every answer here is a routing rule and never a contract change |
 | O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
+| O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call to make. Either way **explicit acceptance is a recorded act**, not an outcome of shipping; confirmed at I6, and it does not pre-empt the two fixes, which land on their own workstreams |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
@@ -1284,7 +1431,7 @@ nor of any table — the domain-model gates at I1, I3, I4, I5 and I9 are separat
 | I3 | Knowledge: the alias list, stored candidates, the ladder (**owner approval required** — new tables + API); alias writes behind `RequireScope(ScopeAdmin)` (D6) | Matches say how strong they are; a false alarm can be rejected for good |
 | I4 | Knowledge: candidate to card to engine; re-check on a new SBOM. O8 (the closed "cannot tell" reason code) is asked here — it is a **domain-model change** | Version verdicts; "newly associated" |
 | I5 | Governance: the PSIRT Case, workstreams, exposures, triage state; opening rule and closing guard (D7, D13, D14). **Owner approval required — a new domain model**, and none is on record (D7) | An issue has one case across products, with owners |
-| I6 | GUI: the Overview as in D8 | The view shows action, and says what it could not check |
+| I6 | GUI: the Overview as in D8, including the completeness qualification of §2/D8. **O9 is asked here** — whether this ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, and if so that acceptance is recorded | The view shows action, and says both what it could not check and what it cannot vouch for |
 | I7 | Vendor advisories as a discovery source | An advisory starts an alert before NVD has the details |
 | I8 | Communication: the association event and its route (D9) — `knowledge.psirt_associated.v1` with its checked-in schema and contract test, the **state-entry table** keyed `(association_id, state_key)`, the second subscription on the `knowledge` stream, a second reader in `cmd/communication`, and O7's routing rule once the owner has answered it. **The state-entry table is seeded with the current state of every association that already exists**, so switching notification on tells people about what happens next instead of replaying the backlog | The team is told, and only about what the owner chose to be told about |
 | I9 | Knowledge and Governance: issue identity without a CVE, correlation with merge and split, the report-intake paths including the **`case_required`** branch for an issue with no case, and **duplicate-case consolidation** with its four linking rules (D11, D12, D14, D15) | Reports and non-CVE issues enter the same lifecycle; a report can never land without an investigation being asked for; two cases for one issue can be consolidated by a person |
