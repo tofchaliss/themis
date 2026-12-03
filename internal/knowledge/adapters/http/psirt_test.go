@@ -300,3 +300,74 @@ func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 		t.Errorf("empty queue = %+v: %s", e, body)
 	}
 }
+
+type downEstate struct{}
+
+func (downEstate) ReleaseProducts(context.Context) (map[string]app.ProductRef, error) {
+	return nil, errors.New("registry down")
+}
+
+// The warm-up (PSIRT-COLD-READ-1) does ahead of time what the first reader would wait for: after
+// it, the Overview's opening view is answered from memory, and another view is not. A walk that
+// fails is reported, and the answer is still kept, saying the inventory could not be read. An
+// index that cannot be read keeps nothing.
+func TestWarmPSIRT(t *testing.T) {
+	ctx := context.Background()
+	newHandler := func() *knhttp.Handler {
+		repo := fakeRepo{card: sampleCard(t), found: true}
+		return knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{}))
+	}
+	if err := newHandler().WarmPSIRT(ctx); err != nil {
+		t.Errorf("a node without the alert has nothing to warm: %v", err)
+	}
+	rows := []app.PublishedCVE{{CVE: "CVE-2026-1", Published: time.Unix(1_700_000_000, 0).UTC(), Severity: "critical", Score: 9.8, Affected: []string{"libfoo"}}}
+	var out struct {
+		Alerts []struct {
+			Matches []struct{} `json:"matches"`
+		} `json:"alerts"`
+		EstateUnavailable bool `json:"estate_unavailable"`
+	}
+
+	src := &fakePublishedSrc{rows: rows}
+	h := newHandler().WithPSIRT(psirtFromIndex(fakeWorldIndex{src: src}, true))
+	srv := httptest.NewServer(h.Router())
+	defer srv.Close()
+	if err := h.WarmPSIRT(ctx); err != nil || src.calls != 1 {
+		t.Fatalf("warm: %v, index reads %d", err, src.calls)
+	}
+	status, body := get(t, srv.URL+"/psirt/alerts")
+	if err := json.Unmarshal(body, &out); err != nil || status != http.StatusOK {
+		t.Fatalf("status %d, %v", status, err)
+	}
+	if src.calls != 1 || len(out.Alerts) != 1 || len(out.Alerts[0].Matches) != 1 || out.EstateUnavailable {
+		t.Errorf("the opening view is answered from memory: index reads %d, %+v", src.calls, out)
+	}
+	if s, _ := get(t, srv.URL+"/psirt/alerts?days=30"); s != http.StatusOK || src.calls != 2 {
+		t.Errorf("another view is read when asked: status %d, index reads %d", s, src.calls)
+	}
+	// The next warm-up replaces the kept answer with a fresh one.
+	if err := h.WarmPSIRT(ctx); err != nil || src.calls != 3 {
+		t.Errorf("second warm: %v, index reads %d", err, src.calls)
+	}
+
+	// The inventory cannot be read: reported, and the kept answer says so.
+	src = &fakePublishedSrc{rows: rows}
+	world := app.NewWorldIndexService(fakeWorldIndex{src: src}, feedClock{}, true, time.Hour)
+	h = newHandler().WithPSIRT(app.NewPSIRTService(world, downEstate{}, psirtSBOMs{}, psirtInv{}, feedClock{}))
+	down := httptest.NewServer(h.Router())
+	defer down.Close()
+	if err := h.WarmPSIRT(ctx); err == nil {
+		t.Error("a failed inventory walk is reported")
+	}
+	_, body = get(t, down.URL+"/psirt/alerts")
+	if err := json.Unmarshal(body, &out); err != nil || !out.EstateUnavailable || len(out.Alerts) != 1 || src.calls != 1 {
+		t.Errorf("kept answer with the inventory marked unread: %+v, %v, index reads %d", out, err, src.calls)
+	}
+
+	// The index cannot be read: an error, and nothing kept.
+	src = &fakePublishedSrc{err: errors.New("db down")}
+	h = newHandler().WithPSIRT(psirtFromIndex(fakeWorldIndex{src: src}, true))
+	if err := h.WarmPSIRT(ctx); err == nil {
+		t.Error("an unreadable index is an error")
+	}
+}

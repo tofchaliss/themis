@@ -6,6 +6,7 @@
 package wiring
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -118,6 +119,10 @@ type Knowledge struct {
 	// canonical twin is already recorded leaves the active projection. Always set — it rides
 	// only Knowledge's own store; the composition root runs it.
 	Retire *app.RetireService
+	// PSIRTWarm does ahead of time what a PSIRT alert read with nothing in memory would wait
+	// for: the product inventory walk and the answer of the Overview's opening view (backlog
+	// PSIRT-COLD-READ-1). The composition root calls it on a period; it is never nil.
+	PSIRTWarm func(ctx context.Context) error
 	// PSIRTIngest is the worker that stores the world's source records for the PSIRT index
 	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
 	// its loop.
@@ -373,8 +378,10 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	}
 	world := app.NewWorldIndexService(st, sysClock{}, psirt.IngestEnabled, psirt.PollInterval).WithEnrichment(feed.CVEOrgSourceName)
 	psirtSvc := app.NewPSIRTService(world, estate, evClient, evClient, sysClock{}).WithEngine(st)
+	handler := knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
 	kn := Knowledge{
-		Handler:     knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{})).Router(),
+		Handler:     handler.Router(),
+		PSIRTWarm:   handler.WarmPSIRT,
 		Store:       st,
 		Consumer:    inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc)),
 		Correlation: corr,

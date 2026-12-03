@@ -2599,6 +2599,34 @@ section 7.6 unchanged (`THEMIS_PSIRT_ENRICH_LIMIT` left at its default of 2000).
    VM.** The queue was empty by the time the GUI was to be opened. Its text is covered by the
    card's tests only.
 
+### 8.7 After the check: the alert is prepared ahead of a read (2026-12-03)
+
+Point 1 of 8.6 was taken up the same day, on the owner's go, as a small step before I3. It adds
+no table and changes no API answer.
+
+- **Knowledge prepares the alert on a period** (`THEMIS_PSIRT_WARM_INTERVAL`, default 4 minutes;
+  `0` or `off` disables it). Each time, it walks the product inventory when the kept copy is
+  older than 8 minutes, and it computes the answer of the view the Overview opens with (7 days,
+  High and above) and keeps it exactly as a read would.
+- **A read is no longer held up by a walk under way.** The kept inventory and the walk had one
+  lock; they have two now. A read during a refresh is answered from the copy already kept, and
+  two readers that both find nothing kept cause one walk, not two.
+- **Nothing a read would not do itself is done**: the same service, the same memory, only
+  earlier. So the staleness is unchanged (an answer up to 5 minutes old, an inventory up to 15),
+  and so is the honesty: a walk that fails is logged once, the old copy serves for the rest of
+  its 15 minutes, and after that the read says the inventory could not be read.
+- **What it costs**: one inventory walk about every 8 minutes and one 7-day index read every 4,
+  whether or not anybody looks. On the test VM that is about 34 seconds of one-at-a-time reads
+  from Evidence per walk.
+- **What it does not fix**: the other views (1 day, 30 days, Critical only) are computed when
+  first asked, about 8 seconds for 30 days on the test VM, and then kept 5 minutes. And the walk
+  still exists; it has only moved off the read. The stored candidates of I3 remove it.
+
+Where: `PSIRTService.RefreshEstate` (`internal/knowledge/app/psirt.go`), `Handler.WarmPSIRT`
+(`internal/knowledge/adapters/http/psirt.go`), the loop in `cmd/knowledge/main.go`. Tests:
+`TestPSIRT_RefreshEstate`, `TestPSIRT_OneWalkAtATimeAndReadsDoNotWait`, `TestWarmPSIRT`. VM
+check: not run yet (backlog `PSIRT-COLD-READ-1`).
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing

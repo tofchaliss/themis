@@ -634,8 +634,12 @@ three angles, and two of them proposed fixes that would not have worked.
   where the 34 seconds go (the number of releases, the size of each inventory, the key check on
   every call). **The fix of record is step I3** (stored candidates: no walk on a read). A
   smaller step before it: Knowledge refreshes the inventory memory in the background before it
-  expires, so no page read pays for it. Neither is started; each waits for the owner's go.
-  EDR-PSIRT-02 section 8.6, point 1.
+  expires, so no page read pays for it. EDR-PSIRT-02 section 8.6, point 1. **The smaller
+  step is built 2026-12-03** (owner go; section 8.7): Knowledge walks the inventory in the
+  background when its copy is older than 8 minutes and keeps the answer of the Overview's
+  opening view ready (`THEMIS_PSIRT_WARM_INTERVAL`, default 4m); a read no longer waits for a
+  walk under way. Stays open until the VM check (the card opens fast after a quiet half hour),
+  and after that for I3, which removes the walk; the other views still cost their first read.
 
 - [x] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
   2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
