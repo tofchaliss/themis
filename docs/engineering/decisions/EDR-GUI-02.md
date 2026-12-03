@@ -370,6 +370,9 @@ every Finding of that band.
 **Not done, on purpose.** One row per CVE with its releases folded (D13's shape) is not used here:
 the chart counts Findings, so the list shows Findings. The old GUI's chart is not changed (D11).
 
+**VM check (owner, 2026-12-03): passed.** On the test VM a click on a band opens the list, and
+the count on the chart matches the number of rows.
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and
