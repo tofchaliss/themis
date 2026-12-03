@@ -607,7 +607,7 @@ three angles, and two of them proposed fixes that would not have worked.
   the VM check** (EDR-PSIRT-02 section 7.6): the worker stored 18,918 records for 30 days, the
   missing CVE is in the index and in the list, and the checkpoint survived a restart.
 
-- [ ] **The CVE.org gap lookup still runs on the PSIRT page view** (id `PSIRT-LOOKUP-1`,
+- [x] **The CVE.org gap lookup still runs on the PSIRT page view** (id `PSIRT-LOOKUP-1`,
   2026-12-03, found by the I1 VM check, S2: the list is incomplete and says so only as a count).
   With the whole window stored, the 30-day read counted 8,549 rows that needed a CVE.org lookup
   and did not get one (200 lookups per read, 20 seconds, answers kept 6 hours). 1,744 stored
@@ -620,9 +620,24 @@ three angles, and two of them proposed fixes that would not have worked.
   fixed by raising the cap. See EDR-PSIRT-02 section 7.6. **Fix built 2026-12-03** (step I2,
   EDR-PSIRT-02 section 8): the lookup is a queue on the stored records, the read makes none,
   the answer is CVE.org's own source record, and a failed lookup is counted and kept with its
-  error. Stays open until the VM check (task 2.5).
+  error. **Closed 2026-12-03 by the VM check** (EDR-PSIRT-02 section 8.6): 16,861 waiting
+  records and the ones that arrived meanwhile asked about in 2 hours 6 minutes, every one
+  answered, none failed; the read makes no
+  lookup and `lookups_skipped` is gone; 8,593 alerts on 30 days where the morning had 8,121.
 
-- [ ] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
+- [ ] **The PSIRT card waits about 40 seconds when nothing is in memory** (id
+  `PSIRT-COLD-READ-1`, 2026-12-03, found by the I2 VM check, S2: the first person on the
+  Overview after 15 quiet minutes waits, every time). With the lookups gone the rest of the cost
+  shows: the product inventory walk, which reads every release's SBOM from Evidence one after
+  the other inside the page read, took about 34 seconds on the test VM; the index read and the
+  matching took about 8 (30 days). The walk is kept 15 minutes and the answer 5. Not measured:
+  where the 34 seconds go (the number of releases, the size of each inventory, the key check on
+  every call). **The fix of record is step I3** (stored candidates: no walk on a read). A
+  smaller step before it: Knowledge refreshes the inventory memory in the background before it
+  expires, so no page read pays for it. Neither is started; each waits for the owner's go.
+  EDR-PSIRT-02 section 8.6, point 1.
+
+- [x] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
   2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
   connection, for every node and for the operator). pgx sizes a pool by the host's CPU count. A
   node holds up to three pools (its own database, the bus, the auth store), an unused connection
@@ -634,8 +649,11 @@ three angles, and two of them proposed fixes that would not have worked.
   stated bound that does not follow the machine: `THEMIS_DB_POOL_MAX` (default 8) for a node's
   own database, 3 for the bus pool and 3 for the auth pool, so a full installation asks for at
   most 84 (`internal/platform/health/pool.go`, `internal/platform/auth/open.go`, every
-  `cmd/<node>/main.go`). Each node logs `db pool bounded` at start. Stays open until the VM
-  check: after a restart and a busy GUI page, the count per database stays inside the bounds.
+  `cmd/<node>/main.go`). Each node logs `db pool bounded` at start. **Closed 2026-12-03 by the
+  VM check:** all seven nodes active, six log `max_conns 8`; the installation held 43
+  connections right after the restart, 46 half an hour later and 40 two hours later (auth 11
+  to 13, evidence 9, governance 8, bus 6 to 8, knowledge 3 to 4, communication 2 to 3), every
+  database inside its bound. The owner also raised `max_connections` to 400 on that VM.
   Raising `max_connections` on the server is the operator's other lever and needs no code.
 
 - [ ] **No metric for the PSIRT enrichment queue length** (id `PSIRT-ENRICH-METRIC-1`,
@@ -662,7 +680,8 @@ three angles, and two of them proposed fixes that would not have worked.
   O1, O2, O4, O5, O6 answered as proposed): the stored source records with history, the world
   index, the ingest worker, and the alert reading the index (EDR-PSIRT-02 section 7). **I1 VM
   check passed 2026-12-03** (section 7.6). **Step I2 built 2026-12-03** (owner go): the CVE.org
-  enrichment queue (section 8); its VM check is open, and `PSIRT-LOOKUP-1` closes with it.
+  enrichment queue (section 8). **I2 VM check passed 2026-12-03** (section 8.6);
+  `PSIRT-LOOKUP-1` is closed, `PSIRT-COLD-READ-1` is what it left visible.
   Next: I3 (the alias list, stored candidates, the ladder), which needs its own ask.
 
 - [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,

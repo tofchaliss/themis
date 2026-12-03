@@ -16,7 +16,7 @@ design above is unchanged.
 **Step I2 is built (2026-12-03), on the owner's go for that step alone** — the CVE.org enrichment
 queue: the lookup is a background job with state, attempts and last error per record, and the
 alert read makes no lookup. What was built and every reading made while building it are in
-**section 8**; its VM check is not run yet. **I3 to I9 are not authorised**, and O3 and O7 to O10
+**section 8**, with the VM check (**passed 2026-12-03**, section 8.6). **I3 to I9 are not authorised**, and O3 and O7 to O10
 stay open for their steps.
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
@@ -2549,13 +2549,55 @@ row and changes no digest.
 | The wire: `enrichment` present, `lookups_skipped` absent | `TestGetPSIRTAlerts_FedCoverageAndSources` |
 | The card: the count, one failed lookup, a failing check, an older node | `enrichmentNote` tests in `web/dashboard/src/components/psirt-card.test.tsx` |
 
-### 8.6 VM check (task 2.5) — not run yet
+### 8.6 VM check (task 2.5) — passed 2026-12-03
 
-To be run by the owner on the test VM after the merge: migration 16; the queue's size by state;
-the worker's log lines; `pending` going down; the alert read timed cold and warm with no lookup
-in it (the measurement section 7.6 point 3 left open); `lookups_skipped` gone; the count of
-alerts before and after the queue has drained. The result is recorded here, and
-`PSIRT-LOOKUP-1` is closed with it.
+Run by the owner on the test VM, on main after the merge of step I2, with the settings of
+section 7.6 unchanged (`THEMIS_PSIRT_ENRICH_LIMIT` left at its default of 2000).
+
+| Point of the check | Result |
+| --- | --- |
+| The migration | version 16, not dirty. A minute after the start 16,861 stored NVD records were in the queue (113 of them already answered) and 2,532 needed nothing |
+| **No lookup on a page view** | the read answers from the index. A repeated read took 0.26 seconds (7 days) and 0.32 seconds (30 days); a first 30-day read with the product inventory already in memory took 8.2 seconds |
+| **Skipped lookups are gone** | `lookups_skipped` is not in the answer; `enrichment` is: `source: cveorg`, `pending`, `failing: 0`, `last_success_at` |
+| **The queue drains at the source's pace** | about 2.3 lookups a second. A pass of 2,000 took 14 to 16 minutes. The whole queue was empty 2 hours 6 minutes after the start, across at least two restarts of the node |
+| **Its length is visible** | `pending` went 16,748 · 13,748 · 11,351 · 10,912 · 8,957 · 0 over the two hours, read from the table and from the answer of the read |
+| Answers | every lookup was answered: 0 not found, 0 failed, no error text on any record. 16,927 CVE.org records stored, one per waiting record, none merged into NVD's |
+| After the queue | 14,705 records `done`; 2,222 `recheck` (answered, still without a score or names, younger than 30 days: asked again daily) |
+| The alert list, 30 days, High and above | 8,593 alerts with the queue empty; 8,121 at the I1 check the same morning. 7,423 carry CVE.org's score and 1,170 NVD's (on an equal score CVE.org is named, reading 7 of 8.3). 229 alerts name a component of ours |
+| A restart in the middle of a pass | nothing lost and nothing asked twice: each lookup's result is on its record at once, and the next pass starts from the table |
+
+`PSIRT-LOOKUP-1` is closed with this result.
+
+**What the check also showed.**
+
+1. **A read with nothing in memory is still slow, and it is the product inventory walk.** A
+   7-day read 30 seconds after a restart took 34.3 seconds. A 30-day read two and a half hours
+   later, with no restart but with the 15-minute inventory memory and the 5-minute answer memory
+   both expired, took 42.5 seconds. The 30-day read with the inventory in memory took 8.2
+   seconds, so the walk is about 34 seconds and the index read with the matching about 8. That
+   8 is the number section 7.6 point 3 could not measure. The walk reads every release's SBOM
+   from Evidence, one release after the other, inside the page read (8.4). So whoever opens the
+   Overview first after 15 quiet minutes waits about 40 seconds for this card. The figures of
+   section 7.6 (48 and 13.7 seconds) are not a baseline for it: they held lookups, and the
+   13.7 may have had the inventory in memory. Where the 34 seconds go was **not measured** (the
+   number of releases, the size of each inventory, the key check on every call). Backlog
+   `PSIRT-COLD-READ-1`. The stored candidates of I3 take the walk off the read.
+2. **Postgres ran out of connections during the check, and the queue was not the cause.** The
+   VM has 24 CPUs, pgx sizes a pool by the CPU count, and the nodes together held 94 idle
+   connections against a limit of 100 (Knowledge 4 of them). Fixed the same day: every pool has
+   a stated bound (backlog `OPS-PGPOOL-1`); after it the installation held 40 to 46.
+3. **`last_success_at` is the start of the last complete pass**, and a pass of 2,000 takes 14
+   minutes. So while the queue is long the value looks up to a quarter of an hour old, and a
+   node restarted in the middle of a pass writes neither that value nor a log line for the
+   part it did. The records themselves are right. Not changed: the value is the health of the
+   source, and the queue's length is the live number.
+4. **The scored records went first, as D3.7 orders.** With a third of the queue done the alert
+   count had not moved (8,111); it rose only when the unscored records at the end were asked
+   about (8,241 with half done, 8,593 at the end). The last two passes show it: 1,242 and 957
+   of their records stayed `recheck`, because CVE.org had no score for them either.
+5. **The line on the card ("N records wait for the cve.org check") was not looked at on the
+   VM.** The queue was empty by the time the GUI was to be opened. Its text is covered by the
+   card's tests only.
 
 ## Appendix A — Review record
 
