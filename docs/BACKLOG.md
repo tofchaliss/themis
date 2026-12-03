@@ -589,7 +589,7 @@ three angles, and two of them proposed fixes that would not have worked.
   (EDR-PSIRT-01 revision 3, design #248): B1 (Knowledge table, history, API) and B2 (Bulletins
   tab, Bulletin column, admin form) built 2026-11-24. Next: B3 VM check.
 
-- [ ] **The PSIRT alert reads only the newest part of its window** (id `PSIRT-WINDOW-1`, found
+- [x] **The PSIRT alert reads only the newest part of its window** (id `PSIRT-WINDOW-1`, found
   2026-11-30 on the test VM by the owner, S2: an alert that looks wider than it is). A CVE
   published 11 days before, with a High source score, was not in the alert table. On the
   30-day window the read answered `older_not_read: 14457`: the world published about 16,500
@@ -603,8 +603,21 @@ three angles, and two of them proposed fixes that would not have worked.
   EDR-PSIRT-02 (a stored world index filled by a background worker). See EDR-PSIRT-01, P4
   second round, cause 1. **Fix built 2026-12-03 (step I1):** the alert reads a
   stored index that a worker fills in one-day slices with a checkpoint, so there is no page
-  budget left to cut a window; `older_not_read` is gone from the API. **Stays open until the
-  VM check** (EDR-PSIRT-02 section 7.6): the 11-day-old High CVE must be in the list.
+  budget left to cut a window; `older_not_read` is gone from the API. **Closed 2026-12-03 by
+  the VM check** (EDR-PSIRT-02 section 7.6): the worker stored 18,918 records for 30 days, the
+  missing CVE is in the index and in the list, and the checkpoint survived a restart.
+
+- [ ] **The CVE.org gap lookup still runs on the PSIRT page view** (id `PSIRT-LOOKUP-1`,
+  2026-12-03, found by the I1 VM check, S2: the list is incomplete and says so only as a count).
+  With the whole window stored, the 30-day read counted 8,549 rows that needed a CVE.org lookup
+  and did not get one (200 lookups per read, 20 seconds, answers kept 6 hours). 1,744 stored
+  records carry no NVD score yet, and an unscored row is not an alert, so a High CVE that only
+  its CNA has scored is missing until its lookup happens. A cold read took 48 seconds (30 days)
+  and 13.7 seconds (7 days). A failed lookup is neither counted nor shown: `fillOne` reports a
+  failure as done. One CVE.org record took about one second from the VM, so 200 lookups do not
+  fit the 20-second bound on a new connection. **Fix: step I2 of EDR-PSIRT-02** (the enrichment queue: lookups in the
+  background, with state, attempts and last error per record), on the owner's go. Not to be
+  fixed by raising the cap. See EDR-PSIRT-02 section 7.6.
 
 - [ ] **PSIRT intelligence and triage** (id `PSIRT-INTEL-1`, owner 2026-12-01, feature). The
   alert does discovery, matching and showing in one page read, stores nothing and matches by
@@ -622,8 +635,9 @@ three angles, and two of them proposed fixes that would not have worked.
   a reason on every close, a duplicate check at report intake (P-6, P-7). Open choices O1-O6. Steps I0
   (this record) to I9, each on the owner's go. **Step I1 built 2026-12-03** (owner go, with
   O1, O2, O4, O5, O6 answered as proposed): the stored source records with history, the world
-  index, the ingest worker, and the alert reading the index (EDR-PSIRT-02 section 7). Next: the
-  I1 VM check, then I2 (the CVE.org enrichment queue) on the owner's go.
+  index, the ingest worker, and the alert reading the index (EDR-PSIRT-02 section 7). **I1 VM
+  check passed 2026-12-03** (section 7.6). Next: I2 (the CVE.org enrichment queue) on the
+  owner's go; `PSIRT-LOOKUP-1` is what it fixes.
 
 - [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
   2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13

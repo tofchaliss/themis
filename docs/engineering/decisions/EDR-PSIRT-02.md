@@ -10,8 +10,8 @@ answers none of them.
 **Step I1 is built (2026-12-03), on the owner's go for that step alone** — the stored source
 records, the world index, the ingest worker and `GET /psirt/alerts` reading the index. The owner
 answered **O1, O2, O4, O5 and O6** with it ("go for all 5"). What was built, every reading made
-while building it, and what is still to check on the VM are in **section 7**. The design above is
-unchanged. **I2 to I9 are not authorised**, and O3 and O7 to O10 stay open for their steps.
+while building it, and the VM check (**passed 2026-12-03**, section 7.6) are in **section 7**. The
+design above is unchanged. **I2 to I9 are not authorised**, and O3 and O7 to O10 stay open for their steps.
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
@@ -2341,11 +2341,56 @@ so the owner sees them, not so they stand unseen.
 | The wire: `fed`, `coverage`, `sources`; not fed is 200 | `TestGetPSIRTAlerts_FedCoverageAndSources` |
 | The migration goes down and up | `TestMigration_DownUp` |
 
-### 7.6 VM check (task 1.13) — not run yet
+### 7.6 VM check (task 1.13) — passed 2026-12-03
 
-To be filled in when the owner has run it: the 11-day-old High CVE of section 1 is in the index;
-no row is lost to a read limit; "stored from … to …" is stated per source; the checkpoint survives
-a restart. `PSIRT-WINDOW-1` closes with that result, not before.
+Run by the owner on the test VM, on main after the merge of step I1, with
+`THEMIS_PSIRT_INGEST_ENABLED=1`, `THEMIS_PSIRT_POLL_INTERVAL=1h` and an NVD API key set.
+
+| Point of the check | Result |
+| --- | --- |
+| The migration | version 15, not dirty |
+| The first run | 30 one-day slices, 18,918 records read and 18,918 created, in 52 seconds; `first_backfill` and `reconciled` both true |
+| What is stored | 18,918 statements, all current, 18,918 index lines |
+| **The CVE of section 1 is in the index** | yes: stored as published, Critical 9.8, published 14 days before the check; listed by `GET /psirt/alerts?days=30&min_severity=high` with 6 component matches |
+| **No row lost to a read limit** | 8,121 alerts on the 30-day window, the oldest published on the first day of the window and the newest minutes before the read; `older_not_read` is not in the answer |
+| **Coverage stated per source** | `fed: true`; `nvd`, status `ok`, covered from 30 days before to the run's start, changes up to the same instant |
+| **The checkpoint survives a restart** | after a restart the next run read 2 slices and 10 records, all `unchanged`, with `first_backfill: false` and `reconciled: false` |
+| Health | no failure, no error text |
+| The GUI | the owner saw the "stored index" badge on the PSIRT card of the Overview |
+
+`PSIRT-WINDOW-1` is closed with this result.
+
+**What the check also showed.** Step I1 took the world list off the page view. Two other things
+are still done on the page view, the CVE.org gap lookup and the product inventory walk, and they
+now show at their real size:
+
+1. **The CVE.org gap lookup is the incomplete part of the list.** The 30-day read answered
+   `lookups_skipped: 8549`: rows that needed a lookup and did not get one. The stored records
+   say what they are: of 18,365 published records, 1,744 carry no NVD score yet (1,311 of them
+   from the last 7 days), so at least 6,800 of the skipped rows are High or Critical rows NVD
+   has scored but not given product names. The read asks CVE.org about
+   200 rows per call, inside 20 seconds, and keeps an answer 6 hours, so the list can no longer
+   fill in "over a few page views" as the bound once assumed. An unscored row is not an alert, so
+   a High CVE that only its CNA has scored is missing until its lookup happens. Before I1 the
+   same gap was 660 rows of the newest 2,000 and the rest was not read at all. This is the work
+   of step I2 (the enrichment queue), not a defect of I1.
+2. **A cold read is slow.** The first 30-day read after a start took 48 seconds, and a first
+   7-day read 13.7 seconds. A repeated read inside the handler's 5-minute memory took 0.25
+   seconds. The cold cost is the product inventory walk (kept 15 minutes) and the CVE.org
+   lookups; the index read was not measured alone.
+3. **One number is not explained.** A first 30-day read, a minute after a restart, took 0.3
+   seconds, and 200 CVE.org lookups cannot finish that fast. A direct check twenty minutes later
+   found CVE.org answering normally, about one second per record on a new connection, so "CVE.org
+   refused the lookups" has no support. The likelier reading, not proven: the answer was already
+   in the handler's 5-minute memory, because an open Overview page had asked for the same window
+   (the page asks again when its window gets the focus). The read of the index and the matching
+   were therefore **not measured alone**; that is to be measured when I2 takes the lookups off
+   the read.
+4. **A failed lookup is silent** (read from the code, not seen on the VM): `fillOne` reports a
+   failed CVE.org call as done, so it is neither counted in `lookups_skipped` nor shown. At about
+   one second per record, 200 lookups by 4 workers also do not fit the 20-second bound on a new
+   connection. Both the wait and the silence go away with the I2 queue, which has its own state
+   and error per record (D4). Backlog `PSIRT-LOOKUP-1`.
 
 ## Appendix A — Review record
 

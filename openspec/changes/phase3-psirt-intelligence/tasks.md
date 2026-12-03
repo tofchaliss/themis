@@ -41,7 +41,7 @@ agreement about shape, never about a table.
 
 > **Built 2026-12-03** on the owner's go ("go for all 5": I1 with O1, O2, O4, O5 and O6 as
 > proposed). 1.1 to 1.12 are done; what was built and every reading made while building it are in
-> EDR-PSIRT-02 section 7. **1.13, the VM check, is open.** Two notes on the boxes below: 1.7's
+> EDR-PSIRT-02 section 7. **1.13, the VM check, passed 2026-12-03** (section 7.6). Two notes on the boxes below: 1.7's
 > answer is that the NVD modified-since watch no longer runs, so there was no walk to share; and
 > 1.10's "triggers no source call" is true of the world list — the CVE.org gap lookup on the read
 > stays until I2, as section 6 of the record gives that to I2.
@@ -104,7 +104,7 @@ agreement about shape, never about a table.
   separate operator-started run.
 - [x] 1.12 Any new package registered in `scripts/check-coverage.sh` at its tier; `make check` and
   `make vet-tags` green.
-- [ ] 1.13 VM check: the 11-day-old High CVE of §1 is in the index, **no row lost to a read
+- [x] 1.13 VM check: the 11-day-old High CVE of §1 is in the index, **no row lost to a read
   limit**, per-source "covered up to" stated, and the worker's checkpoint survives a restart.
   Closes `PSIRT-WINDOW-1`. Result recorded in the EDR as "Step I1 as built".
 
