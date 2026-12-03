@@ -84,6 +84,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   product/project/release facts, "Open in Themis" button). `json` (default) is unchanged, so
   Slack and generic receivers see no difference. The signature covers the bytes sent.
 ### Fixed
+- **The PSIRT card no longer waits for the product inventory walk** (PSIRT-COLD-READ-1). The
+  first reader after a quiet quarter of an hour waited about 40 seconds on the test VM while
+  Knowledge read every release's SBOM from Evidence. Knowledge now does that walk in the
+  background and keeps the answer of the Overview's opening view (7 days, High and above)
+  ready, on a period (`THEMIS_PSIRT_WARM_INTERVAL`, default 4m, `0` disables). A read during a
+  refresh is answered from the copy already kept. No table, no API change.
 - **A node's database pools have a stated size** (OPS-PGPOOL-1). The pool size followed the
   host's CPU count, so on a large host the nodes together could hold more connections than
   Postgres allows (100 by default) and every new connection was refused. Now: at most

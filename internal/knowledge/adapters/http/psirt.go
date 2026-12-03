@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,8 +22,7 @@ func (h *Handler) WithPSIRT(p *app.PSIRTService) *Handler {
 }
 
 // psirtCache memoizes one alert answer per (window, floor) for publishedCacheTTL: a page
-// reload must not re-read the index, re-match the estate and re-ask CVE.org. A transport
-// economy, not a rule.
+// reload must not re-read the index and re-match the estate. A transport economy, not a rule.
 type psirtCache struct {
 	mu   sync.Mutex
 	at   map[string]time.Time
@@ -55,6 +56,37 @@ func (c *psirtCache) put(key string, res app.PSIRTResult) {
 	c.at[key], c.rows[key] = now(), res
 }
 
+func psirtKey(floor string, days int) string { return floor + "/" + strconv.Itoa(days) }
+
+// The view the Overview opens with: High and above, the default window.
+const psirtWarmFloor = "high"
+
+// PSIRTEstateRefreshAge is how old the kept product inventory may get before WarmPSIRT walks
+// the estate again. It is about half of app.PSIRTEstateTTL, so one failed refresh still leaves
+// a read a copy inside its time.
+const PSIRTEstateRefreshAge = 8 * time.Minute
+
+// WarmPSIRT does, ahead of any page read, the two things a read with nothing in memory would
+// have to wait for (backlog PSIRT-COLD-READ-1): it walks the product inventory when the kept
+// copy is getting old, and it computes the answer of the view the Overview opens with and
+// keeps it as a read would. The composition root calls it on a period shorter than
+// publishedCacheTTL, so that answer never runs out between two calls. It changes nothing a
+// read would not do itself: the same service, the same memory, only earlier. A failed walk is
+// returned, and the answer is still computed, from the copy kept or with the inventory marked
+// as not read.
+func (h *Handler) WarmPSIRT(ctx context.Context) error {
+	if h.psirt == nil {
+		return nil
+	}
+	walkErr := h.psirt.RefreshEstate(ctx, PSIRTEstateRefreshAge)
+	res, err := h.psirt.Alerts(ctx, app.PublishedDefaultDays, psirtWarmFloor)
+	if err != nil {
+		return errors.Join(walkErr, err)
+	}
+	h.psirtCache.put(psirtKey(psirtWarmFloor, app.PublishedDefaultDays), res)
+	return walkErr
+}
+
 // GetPSIRTAlerts handles GET /psirt/alerts. It reads the stored world index and walks no
 // source (EDR-PSIRT-02 I1). An unwired alert is a 503; an index that cannot be read is a 502. A
 // node whose ingest worker is off still answers 200, with fed=false: "not fed" is a fact the
@@ -86,7 +118,7 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 			return
 		}
 	}
-	key := floor + "/" + strconv.Itoa(days)
+	key := psirtKey(floor, days)
 	res, hit := h.psirtCache.get(key)
 	if !hit {
 		var err error

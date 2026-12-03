@@ -283,3 +283,119 @@ func TestPSIRT_EngineMatchesForCardedRows(t *testing.T) {
 		t.Errorf("asked without an estate: %v", unwired.got)
 	}
 }
+
+// The background refresh (PSIRT-COLD-READ-1): it walks when the kept inventory is older than
+// the age it is given and not before; a page read after it pays for no walk; a failed refresh
+// keeps the old copy until its time is over, and only then does the read say the inventory
+// could not be read.
+func TestPSIRT_RefreshEstate(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now, Score: 9.8, Severity: "critical", Affected: []string{"openssl"}}}}
+	estate, sboms, inv := psirtEstateFixture()
+	ctx := context.Background()
+
+	// Nothing to refresh on a node with no estate source: no error to log every few minutes.
+	if err := app.NewPSIRTService(world, nil, sboms, inv, &movingClock{now: now}).RefreshEstate(ctx, time.Minute); err != nil {
+		t.Errorf("unwired: %v", err)
+	}
+
+	clock := &movingClock{now: now}
+	svc := app.NewPSIRTService(world, estate, sboms, inv, clock)
+	const age = 8 * time.Minute
+	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 1 {
+		t.Fatalf("first refresh: %v, walks %d", err, estate.calls)
+	}
+	res, err := svc.Alerts(ctx, 7, "high")
+	if err != nil || res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 || estate.calls != 1 {
+		t.Fatalf("a read after the refresh walks nothing: %+v, %v, walks %d", res, err, estate.calls)
+	}
+	clock.now = now.Add(4 * time.Minute)
+	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 1 {
+		t.Fatalf("a young copy is not walked again: %v, walks %d", err, estate.calls)
+	}
+	clock.now = now.Add(9 * time.Minute)
+	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 2 {
+		t.Fatalf("an old copy is walked again: %v, walks %d", err, estate.calls)
+	}
+
+	// Registry goes down. The refresh says so; the read keeps the copy of minute 9.
+	estate.err = errors.New("registry down")
+	clock.now = now.Add(18 * time.Minute)
+	if err := svc.RefreshEstate(ctx, age); err == nil {
+		t.Fatal("a failed walk is an error")
+	}
+	if res, _ := svc.Alerts(ctx, 7, "high"); res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
+		t.Errorf("the kept copy still serves inside its time: %+v", res)
+	}
+	clock.now = now.Add(9*time.Minute + app.PSIRTEstateTTL + time.Second)
+	if res, _ := svc.Alerts(ctx, 7, "high"); !res.EstateUnavailable {
+		t.Errorf("past its time the read says the inventory could not be read: %+v", res)
+	}
+}
+
+// gatedEstate holds a walk open until it is released, and says when a walk has entered.
+type gatedEstate struct {
+	*psirtEstate
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedEstate) ReleaseProducts(ctx context.Context) (map[string]app.ProductRef, error) {
+	g.entered <- struct{}{}
+	<-g.release
+	return g.psirtEstate.ReleaseProducts(ctx)
+}
+
+// A read is not held up by a refresh that is under way: it is answered from the copy already
+// kept. And two readers that both find nothing kept cause one walk, not two.
+func TestPSIRT_OneWalkAtATimeAndReadsDoNotWait(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now, Score: 9.8, Severity: "critical", Affected: []string{"openssl"}}}}
+	inner, sboms, inv := psirtEstateFixture()
+	estate := &gatedEstate{psirtEstate: inner, entered: make(chan struct{}), release: make(chan struct{})}
+	svc := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now})
+	ctx := context.Background()
+	read := func(done chan<- app.PSIRTResult) {
+		res, _ := svc.Alerts(ctx, 7, "high")
+		done <- res
+	}
+
+	// Two cold readers: the first is inside the walk, the second starts while it is.
+	first, second := make(chan app.PSIRTResult, 1), make(chan app.PSIRTResult, 1)
+	go read(first)
+	<-estate.entered
+	go read(second)
+	estate.release <- struct{}{}
+	for _, done := range []chan app.PSIRTResult{first, second} {
+		select {
+		case res := <-done:
+			if res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
+				t.Errorf("cold reader = %+v", res)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a cold reader did not return")
+		}
+	}
+	if inner.calls != 1 {
+		t.Fatalf("two cold readers walked %d times, want once", inner.calls)
+	}
+
+	// A forced refresh is held inside its walk; a read meanwhile returns at once.
+	refreshed := make(chan error, 1)
+	go func() { refreshed <- svc.RefreshEstate(ctx, 0) }()
+	<-estate.entered
+	during := make(chan app.PSIRTResult, 1)
+	go read(during)
+	select {
+	case res := <-during:
+		if res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
+			t.Errorf("read during a refresh = %+v", res)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a read waited for the refresh under way")
+	}
+	estate.release <- struct{}{}
+	if err := <-refreshed; err != nil || inner.calls != 2 {
+		t.Fatalf("refresh: %v, walks %d", err, inner.calls)
+	}
+}

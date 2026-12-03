@@ -112,7 +112,7 @@ agreement about shape, never about a table.
 
 Built 2026-12-03 on the owner's go (EDR-PSIRT-02 section 8). The queue is columns on the statement
 row (migration 000016), not a new table; `lookups_skipped` left the API and `enrichment` joined
-it. 2.5, the VM check, is open.
+it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
 - [x] 2.1 The queue replaces the page-view lookup (D3.7): rows with no score or no names wait in
   it, paced to the source's limit, retried on error, and **the queue length is visible**. The cap
@@ -128,7 +128,7 @@ it. 2.5, the VM check, is open.
 - [x] 2.3 Section 6 records no separate owner approval for I2; it waits for the owner's go like
   every step, and CLAUDE.md's "must ask" still governs the queue's table and any API field.
 - [x] 2.4 `make check` and `make vet-tags` green.
-- [ ] 2.5 VM check: no lookup happens on a page view, skipped lookups are gone, and the queue
+- [x] 2.5 VM check: no lookup happens on a page view, skipped lookups are gone, and the queue
   drains at the source's pace with its length visible. Result recorded in the EDR as "Step I2 as
   built".
 

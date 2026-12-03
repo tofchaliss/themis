@@ -99,6 +99,7 @@ type config struct {
 	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
 	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
 	psirtEnrichLimit   int           // THEMIS_PSIRT_ENRICH_LIMIT — how many waiting records one pass of the PSIRT enrichment queue asks CVE.org about (default 2000; EDR-PSIRT-02 I2). The queue runs under THEMIS_PSIRT_INGEST_ENABLED and asks THEMIS_CVEORG_URL, at most five lookups a second; a pass that leaves records due is followed by the next after a few seconds.
+	psirtWarmInterval  time.Duration // THEMIS_PSIRT_WARM_INTERVAL — how often Knowledge prepares the PSIRT alert ahead of a page read: the product inventory walk and the answer of the Overview's opening view (default 4m; "0" or "off" disables; backlog PSIRT-COLD-READ-1). Keep it under 5m, which is how long an answer is kept; a longer period leaves gaps in which the first reader waits again.
 	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
 
 	alpineEnabled      bool          // THEMIS_ALPINE_ENABLED=1 — enable the scheduled Alpine secdb feed (branch-DB fetch, fixed apk version bounds folded onto already-carded CVEs; EDR-VEX-01 D7; default off).
@@ -179,6 +180,7 @@ func loadConfig() config {
 		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
 		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
 		psirtEnrichLimit:   envIntDefault("THEMIS_PSIRT_ENRICH_LIMIT", app.DefaultPSIRTEnrichLimit),
+		psirtWarmInterval:  warmInterval(os.Getenv("THEMIS_PSIRT_WARM_INTERVAL")),
 		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
 
 		alpineEnabled:      os.Getenv("THEMIS_ALPINE_ENABLED") == "1",
@@ -450,6 +452,15 @@ func main() {
 		logger.Info("psirt enrichment queue enabled", observability.Int("limit_per_pass", cfg.psirtEnrichLimit))
 	} else {
 		logger.Info("psirt ingest worker DISABLED — the PSIRT alert lists only what an earlier run stored (set THEMIS_PSIRT_INGEST_ENABLED=1)")
+	}
+
+	// The PSIRT alert is prepared ahead of a page read (PSIRT-COLD-READ-1): the first reader
+	// after a quiet quarter of an hour used to wait for the whole product inventory walk.
+	if cfg.psirtWarmInterval > 0 {
+		go psirtWarmLoop(kn.PSIRTWarm, cfg.psirtWarmInterval, logger.Component("psirt-warm"))
+		logger.Info("psirt alert warm-up enabled", observability.String("interval", cfg.psirtWarmInterval.String()))
+	} else {
+		logger.Info("psirt alert warm-up DISABLED — the first page read does the product inventory walk itself (THEMIS_PSIRT_WARM_INTERVAL)")
 	}
 
 	// The bus reader drives correlation off the Evidence stream (EB-07/08). Without a bus it
@@ -845,6 +856,51 @@ func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger
 			observability.Default().RecordFeedRecords(source, observability.FeedRecordsFolded, rep.Created+rep.Revised)
 		}
 		time.Sleep(app.NextIngestDelay(interval, failures))
+	}
+}
+
+// defaultPSIRTWarmInterval is under the five minutes an alert answer is kept, so the answer of
+// the Overview's opening view never runs out between two warm-ups.
+const defaultPSIRTWarmInterval = 4 * time.Minute
+
+// psirtWarmTimeout bounds one warm-up: a walk that hangs must not hold the next one back
+// for ever.
+const psirtWarmTimeout = 5 * time.Minute
+
+// warmInterval reads THEMIS_PSIRT_WARM_INTERVAL: "0" or "off" disables the warm-up, anything
+// that is not a duration above zero selects the default.
+func warmInterval(value string) time.Duration {
+	switch v := strings.ToLower(strings.TrimSpace(value)); v {
+	case "0", "off":
+		return 0
+	default:
+		return parseDurationDefault(v, defaultPSIRTWarmInterval)
+	}
+}
+
+// psirtWarmLoop prepares the PSIRT alert on a period (PSIRT-COLD-READ-1). It logs the first
+// warm-up with the time it took, and after that only a change: the first failure, and the
+// first success after failures. A warm-up that works every few minutes is not news, and one
+// that fails every few minutes says it once.
+func psirtWarmLoop(warm func(context.Context) error, interval time.Duration, logger *observability.Logger) {
+	time.Sleep(10 * time.Second) // let the HTTP clients' peers come up after a common restart
+	first, failing := true, false
+	for {
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), psirtWarmTimeout)
+		err := warm(ctx)
+		cancel()
+		took := time.Since(started)
+		switch {
+		case err != nil && !failing:
+			logger.Warn("psirt alert warm-up failed; a page read does the work itself until it works again",
+				observability.Err(err), observability.Int("took_ms", int(took.Milliseconds())))
+		case err == nil && (first || failing):
+			logger.Info("psirt alert warm-up complete", observability.Int("took_ms", int(took.Milliseconds())))
+		}
+		first, failing = false, err != nil
+		// At least a short pause, so a walk slower than the period does not run without a break.
+		time.Sleep(max(interval-took, 10*time.Second))
 	}
 }
 

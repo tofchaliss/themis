@@ -105,11 +105,16 @@ type PSIRTService struct {
 	engine    EngineMatches // may be nil: carded rows get name matches only
 	clock     Clock
 
+	// mu guards the kept inventory below. It is never held across a walk, so a read is not
+	// held up by a refresh that is under way.
 	mu       sync.Mutex
 	cachedAt time.Time
 	cached   []productComponents
 	// releaseOf maps a release to its product, from the same walk as cached.
 	releaseOf map[string]ProductRef
+	// walkMu lets one walk run at a time: a read that finds nothing kept waits for the walk
+	// that is under way instead of starting a second one.
+	walkMu sync.Mutex
 }
 
 type productComponents struct {
@@ -234,15 +239,51 @@ func (s *PSIRTService) addEngineMatches(ctx context.Context, alerts []PSIRTAlert
 // reused for PSIRTEstateTTL. Any failure is an error: a partial estate would silently read as
 // "no product matched".
 func (s *PSIRTService) products(ctx context.Context) ([]productComponents, map[string]ProductRef, error) {
+	return s.estateWithin(ctx, PSIRTEstateTTL)
+}
+
+// RefreshEstate walks the product inventory now unless the kept copy is younger than maxAge,
+// so that a page read finds it in memory and does not pay for the walk itself (backlog
+// PSIRT-COLD-READ-1). It is called from a background loop; a read that arrives while it walks
+// is answered from the copy already kept. A failed walk keeps the old copy for the rest of
+// its PSIRTEstateTTL. On a node with no estate source there is nothing to refresh.
+func (s *PSIRTService) RefreshEstate(ctx context.Context, maxAge time.Duration) error {
+	if s.estate == nil || s.sboms == nil || s.inventory == nil {
+		return nil
+	}
+	_, _, err := s.estateWithin(ctx, maxAge)
+	return err
+}
+
+// kept returns the inventory in memory when it is younger than maxAge.
+func (s *PSIRTService) kept(maxAge time.Duration) ([]productComponents, map[string]ProductRef, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached != nil && s.clock.Now().Sub(s.cachedAt) < maxAge {
+		return s.cached, s.releaseOf, true
+	}
+	return nil, nil, false
+}
+
+// estateWithin returns the kept inventory when it is younger than maxAge, and walks the estate
+// otherwise. One walk runs at a time: the kept copy is looked at once before waiting for a walk
+// under way and once after, so the caller that waited uses that walk's result.
+func (s *PSIRTService) estateWithin(ctx context.Context, maxAge time.Duration) ([]productComponents, map[string]ProductRef, error) {
 	if s.estate == nil || s.sboms == nil || s.inventory == nil {
 		return nil, nil, errEstateUnwired
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.clock.Now()
-	if s.cached != nil && now.Sub(s.cachedAt) < PSIRTEstateTTL {
-		return s.cached, s.releaseOf, nil
+	unlock := func() {}
+	defer func() { unlock() }()
+	for pass := 0; pass < 2; pass++ {
+		if comps, releaseOf, ok := s.kept(maxAge); ok {
+			return comps, releaseOf, nil
+		}
+		if pass == 0 {
+			s.walkMu.Lock()
+			unlock = s.walkMu.Unlock
+		}
 	}
+	now := s.clock.Now()
 	releases, err := s.estate.ReleaseProducts(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -293,7 +334,9 @@ func (s *PSIRTService) products(ctx context.Context) ([]productComponents, map[s
 		}
 		return out[i].ref.ID < out[j].ref.ID
 	})
+	s.mu.Lock()
 	s.cached, s.cachedAt, s.releaseOf = out, now, releases
+	s.mu.Unlock()
 	return out, releases, nil
 }
 
