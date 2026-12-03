@@ -347,6 +347,29 @@ The AI still only proposes. Its proposal is `inferred` and no rule can accept it
 The first build (2026-11-24) asked on opening and held the form until the answer. The owner
 withdrew that the next day: it spent a model call on Findings that need none.
 
+### D16 — The Overview's estate risk chart opens the list behind each count (owner, 2026-12-03)
+
+**Ask.** The owner wants to click a band of the Estate risk chart (critical, high+, …) and see
+every Finding of that band.
+
+**Decision.**
+
+1. Every legend row and every slice of the Overview's chart is a link to `#/risk?band=<id>`, the
+   new **Estate risk** page: one row per CVE **and release**, across the whole estate, most urgent
+   first (`residual_priority`, as on the release page). A row opens the same read-only drawer
+   (D13); the release name opens that release. Buttons on the page switch band without going back.
+2. **The click filters by what the chart counts**: Knowledge's exploitability band, not the CVSS
+   severity (owner choice, 2026-12-03). The page says so in its description, because "critical"
+   here means CVSS 9 or more *and* KEV-listed. `unbanded` is a band like the others.
+3. **No backend change.** The page reads what the chart reads: the same query, the same cache,
+   one posture per release (D5). So the count on the chart and the rows on the page cannot
+   disagree, and coming from the Overview costs no new request. The sweep now also keeps which
+   project and version each release is, so a row can name its release.
+4. The `Donut` takes an optional `hrefFor`; without it (the release page) nothing changes.
+
+**Not done, on purpose.** One row per CVE with its releases folded (D13's shape) is not used here:
+the chart counts Findings, so the list shows Findings. The old GUI's chart is not changed (D11).
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and

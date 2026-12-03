@@ -7,11 +7,14 @@ export function Donut({
   total,
   label = "findings by exploitability band",
   compact = false,
+  hrefFor,
 }: {
   slices: Slice[];
   total: number;
   label?: string;
   compact?: boolean;
+  /** When given, every slice and every legend row is a link to the list behind its count. */
+  hrefFor?: (s: Slice) => string;
 }) {
   const R = 74;
   const r = 46;
@@ -36,11 +39,21 @@ export function Donut({
         role="img"
         aria-label={`${total} ${label}: ${slices.map((s) => `${s.label} ${s.n}`).join(", ")}`}
       >
-        {arcs.map(({ d, s }) => (
-          <path key={s.id} d={d} fill={s.color}>
-            <title>{`${s.label}: ${s.n}`}</title>
-          </path>
-        ))}
+        {arcs.map(({ d, s }) => {
+          const slice = (
+            <path key={s.id} d={d} fill={s.color}>
+              <title>{`${s.label}: ${s.n}`}</title>
+            </path>
+          );
+          // The legend rows are the named links; the slices are the same links for the mouse only.
+          return hrefFor ? (
+            <a key={s.id} href={hrefFor(s)} tabIndex={-1} aria-hidden className="hover:opacity-80">
+              {slice}
+            </a>
+          ) : (
+            slice
+          );
+        })}
         <text x="84" y="82" textAnchor="middle" className="fill-ink text-[22px] font-semibold">
           {total}
         </text>
@@ -49,15 +62,32 @@ export function Donut({
         </text>
       </svg>
       <ul className={compact ? "flex min-w-[120px] flex-col gap-0.5 text-xs" : "flex min-w-[160px] flex-col gap-1.5"}>
-        {slices.map((s) => (
-          <li key={s.id} className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-2">
-              <span className={compact ? "size-2 rounded-full" : "size-2.5 rounded-full"} style={{ background: s.color }} aria-hidden />
-              {s.label}
-            </span>
-            <span className="font-semibold tabular-nums">{s.n}</span>
-          </li>
-        ))}
+        {slices.map((s) => {
+          const row = (
+            <>
+              <span className="flex items-center gap-2">
+                <span className={compact ? "size-2 rounded-full" : "size-2.5 rounded-full"} style={{ background: s.color }} aria-hidden />
+                {s.label}
+              </span>
+              <span className="font-semibold tabular-nums">{s.n}</span>
+            </>
+          );
+          return (
+            <li key={s.id}>
+              {hrefFor ? (
+                <a
+                  href={hrefFor(s)}
+                  aria-label={`${s.label}: ${s.n}, show the list`}
+                  className="-mx-1 flex items-center justify-between gap-4 rounded px-1 hover:bg-hover hover:underline"
+                >
+                  {row}
+                </a>
+              ) : (
+                <div className="flex items-center justify-between gap-4">{row}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

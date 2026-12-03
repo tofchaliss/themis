@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyTheme, isTheme, loadTheme } from "./theme";
-import { classicHref, decideHash, parseHash, releaseHash, scanHash } from "./router";
+import { classicHref, decideHash, parseHash, releaseHash, riskHash, scanHash } from "./router";
 import { asArray, initials } from "./utils";
 import { bandSlices } from "@/components/bands";
 
@@ -45,6 +45,9 @@ describe("router", () => {
     expect(parseHash("")).toEqual({ view: "overview" });
     expect(parseHash("#/")).toEqual({ view: "overview" });
     expect(parseHash("#/estate")).toEqual({ view: "estate" });
+    expect(parseHash("#/risk?band=high%2B")).toEqual({ view: "risk", band: "high+" });
+    expect(parseHash("#/risk")).toEqual({ view: "risk", band: "" });
+    expect(riskHash("high+")).toBe("#/risk?band=high%2B");
     expect(parseHash("#/release/r1?v=1.0")).toEqual({ view: "release", id: "r1", version: "1.0" });
     expect(parseHash("#/release/r%2F1")).toEqual({ view: "release", id: "r/1", version: "" });
     expect(parseHash("#/watches")).toEqual({ view: "watches" });

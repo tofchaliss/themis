@@ -8,6 +8,7 @@ import { Loading } from "@/components/states";
 
 // EDR-GUI-02 D8: one lazy chunk per screen; the first load carries the shell and the screen opened.
 const Overview = lazy(() => import("@/routes/overview").then((m) => ({ default: m.Overview })));
+const Risk = lazy(() => import("@/routes/risk").then((m) => ({ default: m.Risk })));
 const Estate = lazy(() => import("@/routes/estate").then((m) => ({ default: m.Estate })));
 const Decide = lazy(() => import("@/routes/decide").then((m) => ({ default: m.Decide })));
 const Sbom = lazy(() => import("@/routes/sbom").then((m) => ({ default: m.Sbom })));
@@ -26,6 +27,7 @@ const Release = lazy(() => import("@/routes/release").then((m) => ({ default: m.
 const CRUMBS: Record<string, Crumb[]> = {
   overview: [{ label: "Overview" }],
   estate: [{ label: "Overview", href: "#/" }, { label: "Estate" }],
+  risk: [{ label: "Overview", href: "#/" }, { label: "Estate risk" }],
   sbom: [{ label: "Overview", href: "#/" }, { label: "SBOM manager" }],
   compare: [{ label: "Overview", href: "#/" }, { label: "Compare releases" }],
   new: [{ label: "Overview", href: "#/" }, { label: "What's new" }],
@@ -61,6 +63,7 @@ function crumbsFor(route: Route): Crumb[] {
 function railFor(route: Route): string {
   if (route.view === "release" || route.view === "decide" || route.view === "scan") return "estate";
   if (route.view === "cve") return "new";
+  if (route.view === "risk") return "overview";
   if (route.view === "watch") return "watches";
   return route.view;
 }
@@ -100,6 +103,7 @@ export function App() {
           <Suspense fallback={<Loading what="screen" />}>
             {route.view === "overview" && <Overview />}
             {route.view === "estate" && <Estate />}
+            {route.view === "risk" && <Risk band={route.band} />}
             {route.view === "decide" && <Decide key={route.findingId} findingId={route.findingId} releaseId={route.releaseId} version={route.version} />}
             {route.view === "release" && <Release key={route.id} id={route.id} version={route.version} />}
             {route.view === "sbom" && <Sbom />}
