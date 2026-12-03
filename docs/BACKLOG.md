@@ -617,7 +617,16 @@ three angles, and two of them proposed fixes that would not have worked.
   failure as done. One CVE.org record took about one second from the VM, so 200 lookups do not
   fit the 20-second bound on a new connection. **Fix: step I2 of EDR-PSIRT-02** (the enrichment queue: lookups in the
   background, with state, attempts and last error per record), on the owner's go. Not to be
-  fixed by raising the cap. See EDR-PSIRT-02 section 7.6.
+  fixed by raising the cap. See EDR-PSIRT-02 section 7.6. **Fix built 2026-12-03** (step I2,
+  EDR-PSIRT-02 section 8): the lookup is a queue on the stored records, the read makes none,
+  the answer is CVE.org's own source record, and a failed lookup is counted and kept with its
+  error. Stays open until the VM check (task 2.5).
+
+- [ ] **No metric for the PSIRT enrichment queue length** (id `PSIRT-ENRICH-METRIC-1`,
+  2026-12-03, S4). The number of waiting records is on `GET /psirt/alerts` (`enrichment`) and
+  in `psirt_source_statements.enrichment_state`, and the worker logs each pass, but there is no
+  gauge to alert on. Add one when the queue has run on the estate long enough to know what a
+  normal length is. EDR-PSIRT-02 section 8.4.
 
 - [ ] **PSIRT intelligence and triage** (id `PSIRT-INTEL-1`, owner 2026-12-01, feature). The
   alert does discovery, matching and showing in one page read, stores nothing and matches by
@@ -636,8 +645,9 @@ three angles, and two of them proposed fixes that would not have worked.
   (this record) to I9, each on the owner's go. **Step I1 built 2026-12-03** (owner go, with
   O1, O2, O4, O5, O6 answered as proposed): the stored source records with history, the world
   index, the ingest worker, and the alert reading the index (EDR-PSIRT-02 section 7). **I1 VM
-  check passed 2026-12-03** (section 7.6). Next: I2 (the CVE.org enrichment queue) on the
-  owner's go; `PSIRT-LOOKUP-1` is what it fixes.
+  check passed 2026-12-03** (section 7.6). **Step I2 built 2026-12-03** (owner go): the CVE.org
+  enrichment queue (section 8); its VM check is open, and `PSIRT-LOOKUP-1` closes with it.
+  Next: I3 (the alias list, stored candidates, the ladder), which needs its own ask.
 
 - [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
   2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13

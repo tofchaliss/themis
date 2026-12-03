@@ -16,9 +16,14 @@ type indexStore struct {
 	carded      map[string]struct{}
 	checkpoints []app.IngestCheckpoint
 	health      []app.IngestHealth
+	enrich      app.EnrichCounts
 	since       time.Time
 	asked       []string
 	failOn      string
+}
+
+func (s *indexStore) EnrichCounts(context.Context) (app.EnrichCounts, error) {
+	return s.enrich, s.fail("enrich")
 }
 
 func (s *indexStore) fail(op string) error {
@@ -173,10 +178,70 @@ func TestWorldIndex_CoverageIsStatedPerSource(t *testing.T) {
 	}
 }
 
+// EDR-PSIRT-02 I2: the answer of the enrichment queue is CVE.org's own record beside NVD's. A
+// record NVD left without a score takes CVE.org's and names it; the names of both join; nothing
+// is merged into NVD's record. The queue's source is asked per record, so it has a queue state
+// and no coverage line.
+func TestWorldIndex_EnrichedLineAndQueueState(t *testing.T) {
+	now := day(10)
+	st := &indexStore{
+		enrich: app.EnrichCounts{Pending: 12, Recheck: 3, Failing: 2},
+		checkpoints: []app.IngestCheckpoint{
+			{Source: "nvd", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: now},
+		},
+		health: []app.IngestHealth{
+			{Source: "nvd", LastSuccessAt: now},
+			{Source: "cveorg", LastSuccessAt: day(9), LastError: "cveorg: 5 lookups failed in a row", ConsecutiveFailures: 1},
+		},
+	}
+	st.records = []app.WorldRecord{
+		record(t, "CVE-2026-1", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-1", CVEs: []string{"CVE-2026-1"},
+			Published: domain.CanonicalTime("2026-12-09T00:00:00Z"), Summary: "the NVD text"}),
+		record(t, "CVE-2026-1", domain.SourceStatement{Source: "cveorg", SourceID: "CVE-2026-1", CVEs: []string{"CVE-2026-1"},
+			Published: domain.CanonicalTime("2026-12-08T22:00:00Z"), Summary: "the CNA text", Score: 9.1, Severity: "critical", Affected: []string{"acme:widget"}}),
+		// NVD scored it higher than the CNA: NVD's score stays the line's, the CNA's names join.
+		record(t, "CVE-2026-2", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-2", CVEs: []string{"CVE-2026-2"},
+			Published: domain.CanonicalTime("2026-12-09T00:00:00Z"), Score: 8.8, Severity: "high"}),
+		record(t, "CVE-2026-2", domain.SourceStatement{Source: "cveorg", SourceID: "CVE-2026-2", CVEs: []string{"CVE-2026-2"},
+			Published: domain.CanonicalTime("2026-12-09T00:00:00Z"), Score: 7.2, Severity: "high", Affected: []string{"acme:gadget"}}),
+	}
+	svc := app.NewWorldIndexService(st, &movingClock{now: now}, true, time.Hour).WithEnrichment("cveorg")
+	got, err := svc.Listing(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]app.WorldLine{}
+	for _, l := range got.Lines {
+		by[l.CVE] = l
+	}
+	one := by["CVE-2026-1"]
+	if one.Score != 9.1 || one.ScoreSource != "cveorg" || fmt.Sprint(one.AffectedRefs) != "[acme:widget]" || len(one.Sources) != 2 {
+		t.Errorf("an unscored NVD record takes the CNA's score and names: %+v", one)
+	}
+	if one.Sources[1].Source != "nvd" || one.Sources[1].Score != 0 {
+		t.Errorf("NVD's own record is not changed: %+v", one.Sources)
+	}
+	if two := by["CVE-2026-2"]; two.Score != 8.8 || two.ScoreSource != "nvd" || fmt.Sprint(two.AffectedRefs) != "[acme:gadget]" {
+		t.Errorf("the highest score names its source, the names join: %+v", two)
+	}
+	e := got.Enrichment
+	if e == nil || e.Source != "cveorg" || e.Pending != 12 || e.Failing != 2 || !e.LastSuccessAt.Equal(day(9)) || e.LastError != "cveorg: 5 lookups failed in a row" {
+		t.Fatalf("enrichment = %+v", e)
+	}
+	if len(got.Coverage) != 1 || got.Coverage[0].Source != "nvd" || got.Coverage[0].Status != app.CoverageOK {
+		t.Errorf("the queue's source has no coverage line: %+v", got.Coverage)
+	}
+	// Without a queue wired the same health row is an ordinary source's, and no state is given.
+	plain, err := app.NewWorldIndexService(st, &movingClock{now: now}, true, time.Hour).Listing(context.Background(), 7)
+	if err != nil || plain.Enrichment != nil || len(plain.Coverage) != 2 {
+		t.Errorf("no queue: enrichment %+v, coverage %+v, %v", plain.Enrichment, plain.Coverage, err)
+	}
+}
+
 func TestWorldIndex_StoreErrors(t *testing.T) {
-	for _, op := range []string{"records", "carded", "checkpoints", "health"} {
+	for _, op := range []string{"records", "carded", "checkpoints", "health", "enrich"} {
 		st := &indexStore{failOn: op}
-		if _, err := app.NewWorldIndexService(st, &movingClock{now: day(10)}, true, time.Hour).Listing(context.Background(), 7); !errors.Is(err, errStore) {
+		if _, err := app.NewWorldIndexService(st, &movingClock{now: day(10)}, true, time.Hour).WithEnrichment("cveorg").Listing(context.Background(), 7); !errors.Is(err, errStore) {
 			t.Errorf("%s: err = %v", op, err)
 		}
 	}

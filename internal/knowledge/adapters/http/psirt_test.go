@@ -38,6 +38,11 @@ type fakeWorldIndex struct {
 	src         *fakePublishedSrc
 	checkpoints []app.IngestCheckpoint
 	health      []app.IngestHealth
+	enrich      app.EnrichCounts
+}
+
+func (f fakeWorldIndex) EnrichCounts(context.Context) (app.EnrichCounts, error) {
+	return f.enrich, nil
 }
 
 func (f fakeWorldIndex) WorldRecordsPublishedSince(context.Context, time.Time) ([]app.WorldRecord, error) {
@@ -83,8 +88,8 @@ func (f fakeWorldIndex) IngestHealthRows(context.Context) ([]app.IngestHealth, e
 
 // psirtFromIndex wires the alert over a stored index.
 func psirtFromIndex(index app.WorldIndexStore, fed bool) *app.PSIRTService {
-	world := app.NewWorldIndexService(index, feedClock{}, fed, time.Hour)
-	return app.NewPSIRTService(world, psirtEstate{}, psirtSBOMs{}, psirtInv{}, nil, feedClock{})
+	world := app.NewWorldIndexService(index, feedClock{}, fed, time.Hour).WithEnrichment("cveorg")
+	return app.NewPSIRTService(world, psirtEstate{}, psirtSBOMs{}, psirtInv{}, feedClock{})
 }
 
 func psirtServer(t *testing.T, src *fakePublishedSrc, wirePSIRT bool) *httptest.Server {
@@ -175,7 +180,9 @@ func TestGetPSIRTAlerts(t *testing.T) {
 // EDR-PSIRT-02 I1: the read says whether the index is fed and what each source's worker has
 // stored, and every alert names the source records behind it, each with its own score and with
 // first-seen kept apart from published. A node whose worker is off answers 200 with fed=false
-// and an empty list: "not fed" is stated, never shown as "no alerts".
+// and an empty list: "not fed" is stated, never shown as "no alerts". Step I2: the read states
+// the enrichment queue (how many records wait for CVE.org, and the worker's last error) and
+// counts no skipped lookup, because it makes none.
 func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 	now := feedClock{}.Now()
 	src := &fakePublishedSrc{rows: []app.PublishedCVE{
@@ -190,7 +197,9 @@ func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 		health: []app.IngestHealth{
 			{Source: "nvd", LastSuccessAt: now.Add(-time.Minute)},
 			{Source: "vendor-a", LastError: "status 503", ConsecutiveFailures: 3},
+			{Source: "cveorg", LastSuccessAt: now.Add(-time.Hour), LastError: "5 lookups failed in a row", ConsecutiveFailures: 1},
 		},
+		enrich: app.EnrichCounts{Pending: 41, Recheck: 5, Failing: 3},
 	}
 	repo := fakeRepo{card: sampleCard(t), found: true}
 	serve := func(svc *app.PSIRTService) *httptest.Server {
@@ -227,7 +236,15 @@ func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 				LastSeenAt  *time.Time `json:"last_seen_at"`
 			} `json:"sources"`
 		} `json:"alerts"`
-		OlderNotRead *int `json:"older_not_read"`
+		OlderNotRead   *int `json:"older_not_read"`
+		LookupsSkipped *int `json:"lookups_skipped"`
+		Enrichment     *struct {
+			Source        string     `json:"source"`
+			Pending       *int       `json:"pending"`
+			Failing       *int       `json:"failing"`
+			LastSuccessAt *time.Time `json:"last_success_at"`
+			LastError     *string    `json:"last_error"`
+		} `json:"enrichment"`
 	}
 	status, body := get(t, serve(psirtFromIndex(index, true)).URL+"/psirt/alerts")
 	if status != http.StatusOK {
@@ -236,8 +253,12 @@ func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !out.Fed || len(out.Coverage) != 2 || len(out.Alerts) != 1 || out.OlderNotRead != nil {
+	if !out.Fed || len(out.Coverage) != 2 || len(out.Alerts) != 1 || out.OlderNotRead != nil || out.LookupsSkipped != nil {
 		t.Fatalf("out = %+v", out)
+	}
+	if e := out.Enrichment; e == nil || e.Source != "cveorg" || e.Pending == nil || *e.Pending != 41 || e.Failing == nil || *e.Failing != 3 ||
+		e.LastSuccessAt == nil || e.LastError == nil || *e.LastError != "5 lookups failed in a row" {
+		t.Fatalf("enrichment = %+v: %s", e, body)
 	}
 	if c := out.Coverage[0]; c.Source != "nvd" || c.Status != "ok" || c.CoveredFrom == nil || c.CoveredUpTo == nil || c.ChangesUpTo == nil || c.LastSuccessAt == nil || c.LastError != nil {
 		t.Errorf("nvd coverage = %+v", c)
@@ -258,14 +279,24 @@ func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
 	// The worker is off and nothing was ever stored.
 	status, body = get(t, serve(psirtFromIndex(fakeWorldIndex{src: &fakePublishedSrc{}}, false)).URL+"/psirt/alerts")
 	var empty struct {
-		Fed      *bool       `json:"fed"`
-		Coverage *[]coverage `json:"coverage"`
-		Alerts   *[]struct{} `json:"alerts"`
+		Fed        *bool       `json:"fed"`
+		Coverage   *[]coverage `json:"coverage"`
+		Alerts     *[]struct{} `json:"alerts"`
+		Enrichment *struct {
+			Pending       *int       `json:"pending"`
+			Failing       *int       `json:"failing"`
+			LastSuccessAt *time.Time `json:"last_success_at"`
+			LastError     *string    `json:"last_error"`
+		} `json:"enrichment"`
 	}
 	if err := json.Unmarshal(body, &empty); err != nil || status != http.StatusOK {
 		t.Fatalf("not fed: status %d, %v", status, err)
 	}
 	if empty.Fed == nil || *empty.Fed || empty.Coverage == nil || len(*empty.Coverage) != 0 || empty.Alerts == nil || len(*empty.Alerts) != 0 {
 		t.Errorf("not fed must be stated, with [] and not null lists: %s", body)
+	}
+	// An empty queue is stated as zero, and a worker that never ran states no time and no error.
+	if e := empty.Enrichment; e == nil || e.Pending == nil || *e.Pending != 0 || e.Failing == nil || *e.Failing != 0 || e.LastSuccessAt != nil || e.LastError != nil {
+		t.Errorf("empty queue = %+v: %s", e, body)
 	}
 }

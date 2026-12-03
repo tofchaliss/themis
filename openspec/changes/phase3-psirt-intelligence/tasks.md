@@ -110,20 +110,24 @@ agreement about shape, never about a table.
 
 ## Group 2 — I2 the CVE.org enrichment queue
 
-- [ ] 2.1 The queue replaces the page-view lookup (D3.7): rows with no score or no names wait in
+Built 2026-12-03 on the owner's go (EDR-PSIRT-02 section 8). The queue is columns on the statement
+row (migration 000016), not a new table; `lookups_skipped` left the API and `enrichment` joined
+it. 2.5, the VM check, is open.
+
+- [x] 2.1 The queue replaces the page-view lookup (D3.7): rows with no score or no names wait in
   it, paced to the source's limit, retried on error, and **the queue length is visible**. The cap
   of 200 per read and the 20-second budget go away — `PSIRTMaxCVEOrgLookups` and
   `PSIRTLookupBudget` in `internal/knowledge/app/psirt.go`. `THEMIS_PSIRT_ENRICH_LIMIT` bounds a
   pass, documented in `deploy/node.env.example`.
-- [ ] 2.2 The order is **total**, as D3.7 states it top to bottom: scored rows before unscored;
+- [x] 2.2 The order is **total**, as D3.7 states it top to bottom: scored rows before unscored;
   then the score the index already selected as this row's original **with its source named**,
   descending, never a fresh maximum across sources; then `published` descending; then `modified`
   descending; then the CVE id ascending. So two workers and two reads agree, a re-run is
   reproducible, and the unscored bucket is ordered newest-published first instead of falling off
   the end as it does today in `fillFromCVEOrg`. Known-exploited is **not** in this key.
-- [ ] 2.3 Section 6 records no separate owner approval for I2; it waits for the owner's go like
+- [x] 2.3 Section 6 records no separate owner approval for I2; it waits for the owner's go like
   every step, and CLAUDE.md's "must ask" still governs the queue's table and any API field.
-- [ ] 2.4 `make check` and `make vet-tags` green.
+- [x] 2.4 `make check` and `make vet-tags` green.
 - [ ] 2.5 VM check: no lookup happens on a page view, skipped lookups are gone, and the queue
   drains at the source's pace with its length visible. Result recorded in the EDR as "Step I2 as
   built".

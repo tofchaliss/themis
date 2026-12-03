@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { indexGaps, PSIRTCard, sourcesBehind } from "./psirt-card";
+import { enrichmentNote, indexGaps, PSIRTCard, sourceName, sourcesBehind } from "./psirt-card";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
 
 const URL7 = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
@@ -36,7 +36,7 @@ const otherHit = {
   published: "2026-11-22T10:00:00Z",
   original_score: 7.5,
   original_severity: "high",
-  score_source: "cve.org",
+  score_source: "cveorg",
   matches: [
     {
       product_id: "p2",
@@ -52,7 +52,7 @@ const worldOnly = {
   published: "2026-11-22T10:00:00Z",
   original_score: 8.1,
   original_severity: "high",
-  score_source: "cve.org",
+  score_source: "cveorg",
   matches: [],
   carded: false,
 };
@@ -80,11 +80,47 @@ describe("sourcesBehind", () => {
   });
 });
 
+describe("enrichmentNote", () => {
+  const page = (enrichment?: unknown) => ({ alerts: [], estate_unavailable: false, issue_type_table: "1", enrichment }) as never;
+
+  it("says nothing on an older node, with an empty queue, or with no data", () => {
+    expect(enrichmentNote(null)).toBeNull();
+    expect(enrichmentNote(page())).toBeNull();
+    expect(enrichmentNote(page({ source: "cveorg", pending: 0, failing: 0, last_success_at: "2026-12-03T11:00:00Z" }))).toBeNull();
+  });
+
+  it("counts the waiting records and the failed lookups", () => {
+    expect(enrichmentNote(page({ source: "cveorg", pending: 1, failing: 0 }))).toEqual({
+      text: "1 record waits for the cve.org check. A waiting record shows as NVD gave it; one without a score is not listed until it is checked.",
+      warn: false,
+    });
+    const some = enrichmentNote(page({ source: "cveorg", pending: 12, failing: 2 }));
+    expect(some?.warn).toBe(false);
+    expect(some?.text).toMatch(/^12 records wait for the cve.org check\..* 2 lookups failed and will be tried again\.$/);
+    expect(enrichmentNote(page({ source: "cveorg", pending: 5, failing: 1 }))?.text).toMatch(/1 lookup failed/);
+  });
+
+  it("warns when the checks themselves fail, with the reason", () => {
+    const down = enrichmentNote(page({ source: "cveorg", pending: 40, failing: 5, last_error: "5 lookups failed in a row" }));
+    expect(down?.warn).toBe(true);
+    expect(down?.text).toMatch(/^The cve.org check is failing \(5 lookups failed in a row\); it is tried again by itself\. 40 records wait/);
+    expect(enrichmentNote(page({ source: "cveorg", pending: 0, failing: 0, last_error: "refused" }))).toEqual({
+      text: "The cve.org check is failing (refused); it is tried again by itself.",
+      warn: true,
+    });
+  });
+
+  it("names a source by what people call it", () => {
+    expect(sourceName("cveorg")).toBe("cve.org");
+    expect(sourceName("nvd")).toBe("nvd");
+  });
+});
+
 describe("indexGaps", () => {
   const now = Date.parse("2026-12-03T12:00:00Z");
   const ok = { source: "nvd", status: "ok" as const, covered_from: "2026-11-03T00:00:00Z", covered_up_to: "2026-12-03T11:00:00Z" };
   const page = (fed: boolean | undefined, coverage?: unknown[]) =>
-    ({ alerts: [], estate_unavailable: false, lookups_skipped: 0, issue_type_table: "1", fed, coverage }) as never;
+    ({ alerts: [], estate_unavailable: false, issue_type_table: "1", fed, coverage }) as never;
 
   it("says nothing for a fed, current index, and nothing for an older node", () => {
     expect(indexGaps(page(true, [ok]), 7, now)).toEqual([]);
@@ -129,7 +165,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
           fed: true,
           coverage: [{ source: "nvd", status: "ok", covered_from: coveredFrom, covered_up_to: coveredUpTo }],
@@ -143,7 +179,7 @@ describe("PSIRTCard", () => {
     unmount();
 
     mockFetch({
-      [URL7]: [200, { alerts: [], estate_unavailable: false, lookups_skipped: 0, issue_type_table: "1", fed: false, coverage: [] }],
+      [URL7]: [200, { alerts: [], estate_unavailable: false, issue_type_table: "1", fed: false, coverage: [] }],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByText("No issue listed, but the PSIRT index is not complete")).toBeInTheDocument();
@@ -157,7 +193,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [hit, worldOnly, otherHit],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -196,7 +232,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -205,7 +241,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -214,7 +250,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -240,7 +276,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -257,7 +293,7 @@ describe("PSIRTCard", () => {
         {
           alerts: [worldOnly],
           estate_unavailable: false,
-          lookups_skipped: 0,
+         
           issue_type_table: "1",
         },
       ],
@@ -278,15 +314,15 @@ describe("PSIRTCard", () => {
         {
           alerts: [worldOnly],
           estate_unavailable: true,
-          lookups_skipped: 3,
           issue_type_table: "1",
+          enrichment: { source: "cveorg", pending: 3, failing: 0 },
         },
       ],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByText("Products could not be checked")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The product inventory could not be read");
-    expect(screen.getByText(/3 new records were not checked at CVE.org/)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "CVE.org checks" })).toHaveTextContent("3 records wait for the cve.org check");
     fireEvent.click(screen.getByRole("button", { name: /All world/ }));
     expect(screen.getByText("inventory not read")).toBeInTheDocument();
   });

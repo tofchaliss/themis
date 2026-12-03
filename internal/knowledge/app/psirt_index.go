@@ -48,6 +48,20 @@ type SourceCoverage struct {
 	LastError     string
 }
 
+// EnrichStatus is the enrichment queue as the reader must be told about it (D3.7): how many
+// stored records still wait for the second source's answer, and how that source's worker is
+// doing. A record that waits is listed as its first source gave it.
+type EnrichStatus struct {
+	Source string
+	// Pending is how many records wait for a first answer; Failing how many of the waiting
+	// records had their last lookup fail.
+	Pending       int
+	Failing       int
+	LastSuccessAt time.Time
+	// LastError is the last pass's error; empty when the last pass was good.
+	LastError string
+}
+
 // WorldIndexStore is the read side of the stored index.
 type WorldIndexStore interface {
 	// WorldRecordsPublishedSince returns every current link of every CVE that some current
@@ -57,6 +71,7 @@ type WorldIndexStore interface {
 	CardedCVEs(ctx context.Context, cves []string) (map[string]struct{}, error)
 	IngestCheckpoints(ctx context.Context) ([]IngestCheckpoint, error)
 	IngestHealthRows(ctx context.Context) ([]IngestHealth, error)
+	EnrichCounts(ctx context.Context) (EnrichCounts, error)
 }
 
 // LineSource is one source's own statement about a CVE, shown beside its source.
@@ -90,6 +105,8 @@ type WorldListing struct {
 	// whatever an earlier run left, and the view must say it is not fed.
 	Fed      bool
 	Coverage []SourceCoverage
+	// Enrichment is the state of the enrichment queue; nil when this service has none.
+	Enrichment *EnrichStatus
 }
 
 // WorldIndexService serves the listing.
@@ -99,6 +116,9 @@ type WorldIndexService struct {
 	fed   bool
 	// staleAfter is how old a source's last stored slice may be before it reads as behind.
 	staleAfter time.Duration
+	// enrichSource is the source that answers the enrichment queue ("" = no queue). It is
+	// asked per record and walks no window, so it has no coverage line; it has a queue state.
+	enrichSource string
 }
 
 // NewWorldIndexService wires the read. fed says whether the ingest worker runs on this node;
@@ -108,6 +128,13 @@ func NewWorldIndexService(store WorldIndexStore, clock Clock, fed bool, pollInte
 		pollInterval = 12 * time.Hour
 	}
 	return &WorldIndexService{store: store, clock: clock, fed: fed, staleAfter: 2*pollInterval + time.Hour}
+}
+
+// WithEnrichment names the source that answers the enrichment queue (D3.7), so a listing
+// states the queue beside the lines and that source is not read as a walked one.
+func (s *WorldIndexService) WithEnrichment(source string) *WorldIndexService {
+	s.enrichSource = source
+	return s
 }
 
 // Listing returns the lines of the CVEs published in the last `days` days (default 7, clamped
@@ -124,7 +151,7 @@ func (s *WorldIndexService) Listing(ctx context.Context, days int) (WorldListing
 	since := now.Add(-time.Duration(days) * 24 * time.Hour)
 	out := WorldListing{Fed: s.fed}
 	var err error
-	if out.Coverage, err = s.Coverage(ctx); err != nil {
+	if out.Coverage, out.Enrichment, err = s.state(ctx); err != nil {
 		return WorldListing{}, err
 	}
 	records, err := s.store.WorldRecordsPublishedSince(ctx, since)
@@ -227,13 +254,29 @@ func dedupeSorted(in []string) []string {
 // Coverage states, per source, what the worker has stored and how it is doing. A source with
 // health but no stored slice reads as not started (or failing, with its error).
 func (s *WorldIndexService) Coverage(ctx context.Context) ([]SourceCoverage, error) {
+	coverage, _, err := s.state(ctx)
+	return coverage, err
+}
+
+// state reads the coverage of every walked source and, when a queue is wired, the state of the
+// enrichment queue. The queue's source is asked per record: it has no slice, so it is not in
+// the coverage.
+func (s *WorldIndexService) state(ctx context.Context) ([]SourceCoverage, *EnrichStatus, error) {
 	cps, err := s.store.IngestCheckpoints(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	health, err := s.store.IngestHealthRows(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	var enrich *EnrichStatus
+	if s.enrichSource != "" {
+		counts, err := s.store.EnrichCounts(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		enrich = &EnrichStatus{Source: s.enrichSource, Pending: counts.Pending, Failing: counts.Failing}
 	}
 	bySource := map[string]*SourceCoverage{}
 	get := func(source string) *SourceCoverage {
@@ -254,6 +297,10 @@ func (s *WorldIndexService) Coverage(ctx context.Context) ([]SourceCoverage, err
 	}
 	failing := map[string]bool{}
 	for _, h := range health {
+		if enrich != nil && h.Source == enrich.Source {
+			enrich.LastSuccessAt, enrich.LastError = h.LastSuccessAt, h.LastError
+			continue
+		}
 		c := get(h.Source)
 		c.LastSuccessAt, c.LastError = h.LastSuccessAt, h.LastError
 		failing[h.Source] = h.ConsecutiveFailures > 0
@@ -274,5 +321,5 @@ func (s *WorldIndexService) Coverage(ctx context.Context) ([]SourceCoverage, err
 		out = append(out, *c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Source < out[j].Source })
-	return out, nil
+	return out, enrich, nil
 }

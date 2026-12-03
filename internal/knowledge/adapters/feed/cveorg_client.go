@@ -36,7 +36,10 @@ func NewCVEOrgClient(baseURL string, httpClient *http.Client) *CVEOrgClient {
 	return &CVEOrgClient{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient}
 }
 
-var _ app.CVERecordSource = (*CVEOrgClient)(nil)
+var (
+	_ app.CVERecordSource = (*CVEOrgClient)(nil)
+	_ app.EnrichSource    = (*CVEOrgClient)(nil)
+)
 
 type cveOrgCVSS struct {
 	Version      string  `json:"version"`
@@ -62,14 +65,24 @@ type cveOrgContainer struct {
 		Product     string `json:"product"`
 		PackageName string `json:"packageName"`
 	} `json:"affected"`
+	Descriptions []struct {
+		Lang  string `json:"lang"`
+		Value string `json:"value"`
+	} `json:"descriptions"`
+	ProblemTypes []struct {
+		Descriptions []struct {
+			CWEID string `json:"cweId"`
+		} `json:"descriptions"`
+	} `json:"problemTypes"`
 }
 
 type cveOrgRecord struct {
 	DataVersion string `json:"dataVersion"`
 	CVEMetadata struct {
-		CVEID       string `json:"cveId"`
-		State       string `json:"state"`
-		DateUpdated string `json:"dateUpdated"`
+		CVEID         string `json:"cveId"`
+		State         string `json:"state"`
+		DatePublished string `json:"datePublished"`
+		DateUpdated   string `json:"dateUpdated"`
 	} `json:"cveMetadata"`
 	Containers struct {
 		CNA cveOrgContainer   `json:"cna"`
@@ -80,32 +93,43 @@ type cveOrgRecord struct {
 // FetchRecord fetches and reads one record. 404 and a non-PUBLISHED record report found=false
 // (a REJECTED CVE is a card-level event, outside this record, EDR 3.4 item 6).
 func (c *CVEOrgClient) FetchRecord(ctx context.Context, cve value.CVEID) (domain.ObservationInput, bool, error) {
-	endpoint := c.baseURL + "/cve/" + cve.String()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return domain.ObservationInput{}, false, err
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return domain.ObservationInput{}, false, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusNotFound {
-		return domain.ObservationInput{}, false, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return domain.ObservationInput{}, false, fmt.Errorf("cveorg: GET cve/%s: status %d", cve.String(), resp.StatusCode)
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	body, meta, found, err := c.get(ctx, cve.String())
+	if err != nil || !found {
 		return domain.ObservationInput{}, false, err
 	}
 	obs, ok, err := CVEOrgObservation(body)
 	if err != nil {
 		return domain.ObservationInput{}, false, fmt.Errorf("cveorg: %s: %w", cve.String(), err)
 	}
-	obs.Fetch = domain.FetchMeta{Endpoint: endpoint, HTTPStatus: resp.StatusCode, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	obs.Fetch = meta
 	return obs, ok, nil
+}
+
+// get reads the raw record of one CVE. found is false on 404; any other status than 200 is an
+// error that names the status, so a refusal by the source is never read as "no record".
+func (c *CVEOrgClient) get(ctx context.Context, cve string) ([]byte, domain.FetchMeta, bool, error) {
+	endpoint := c.baseURL + "/cve/" + cve
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, domain.FetchMeta{}, false, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, domain.FetchMeta{}, false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, domain.FetchMeta{}, false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, domain.FetchMeta{}, false, fmt.Errorf("cveorg: GET cve/%s: status %d", cve, resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, domain.FetchMeta{}, false, err
+	}
+	meta := domain.FetchMeta{Endpoint: endpoint, HTTPStatus: resp.StatusCode, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	return body, meta, true, nil
 }
 
 // CVEOrgObservation reads a CVE JSON 5 record. Exported for its test.

@@ -11,7 +11,13 @@ answers none of them.
 records, the world index, the ingest worker and `GET /psirt/alerts` reading the index. The owner
 answered **O1, O2, O4, O5 and O6** with it ("go for all 5"). What was built, every reading made
 while building it, and the VM check (**passed 2026-12-03**, section 7.6) are in **section 7**. The
-design above is unchanged. **I2 to I9 are not authorised**, and O3 and O7 to O10 stay open for their steps.
+design above is unchanged.
+
+**Step I2 is built (2026-12-03), on the owner's go for that step alone** — the CVE.org enrichment
+queue: the lookup is a background job with state, attempts and last error per record, and the
+alert read makes no lookup. What was built and every reading made while building it are in
+**section 8**; its VM check is not run yet. **I3 to I9 are not authorised**, and O3 and O7 to O10
+stay open for their steps.
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
@@ -2324,6 +2330,7 @@ so the owner sees them, not so they stand unseen.
   allows. This was already so before I1; the worker adds one more. A refused call fails its slice,
   which is retried. Backlog `KN-NVD-PACE-1`.
 - **CVE.org is not an index source yet.** Its records enter the index with the queue in I2.
+  (Done with I2, section 8.)
 
 ### 7.5 What the tests prove
 
@@ -2391,6 +2398,164 @@ now show at their real size:
    one second per record, 200 lookups by 4 workers also do not fit the 20-second bound on a new
    connection. Both the wait and the silence go away with the I2 queue, which has its own state
    and error per record (D4). Backlog `PSIRT-LOOKUP-1`.
+
+## 8. Step I2 as built (2026-12-03)
+
+Built on the owner's go of 2026-12-03 for step I2. Knowledge only, plus one note on the card.
+The step adds four columns to a table and changes one API answer, so it was asked the same day
+with its why, alternatives, impact and files (CLAUDE.md "must ask"; task 2.3), and the owner
+answered "ok" on 2026-12-03.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+What it fixes is `PSIRT-LOOKUP-1` (section 7.6, points 1, 2 and 4): the CVE.org lookup ran inside
+the page read, 200 rows per read inside 20 seconds, and a failed lookup was silent.
+
+### 8.1 What exists
+
+| Part | Where |
+| --- | --- |
+| Who waits, what happens after an answer, the wait after a failure | `internal/knowledge/domain/enrichment.go` |
+| The queue worker: one pass, in order, spaced, stopped when the source is down | `internal/knowledge/app/psirt_enrich.go` |
+| CVE.org as a source of world records, one CVE per call | `internal/knowledge/adapters/feed/cveorg_world.go` (the HTTP read is shared with the ratings read in `cveorg_client.go`) |
+| The queue columns and the backfill of the rows I1 stored | migration `000016_psirt_enrichment_queue` (up and down) |
+| The queue in the store: the due rows in order, a lookup's result, the counts | `internal/knowledge/adapters/store/psirt_index.go` |
+| The ingest worker marks what it stores | `internal/knowledge/app/psirt_ingest.go` (`StatementWrite.Enrich`) |
+| The alert read makes no lookup and states the queue | `internal/knowledge/app/psirt.go`, `psirt_index.go`, `internal/knowledge/adapters/http/psirt.go`, `api/knowledge.openapi.yaml` |
+| The loop and the setting | `cmd/knowledge/main.go`, `deploy/node.env.example` |
+| The card says how many records wait, and when the check fails | `web/dashboard/src/components/psirt-card.tsx` |
+
+**No new table.** The queue is the statement row itself. Migration 000015 already had
+`enrichment_state` on `psirt_source_statements`; migration 000016 adds:
+
+| Column | Says |
+| --- | --- |
+| `enrichment_state` (from I1) | `none` · `pending` (waits for a first answer) · `recheck` (answered, still lacking, asked again later) · `done` |
+| `enrichment_failures` | failed lookups in a row; 0 after an answer |
+| `enrichment_error` | the last failed lookup's error, at most 300 characters; empty after an answer |
+| `enrichment_at` | when the record was last asked about |
+| `enrichment_next_at` | when it is due again; NULL means due now |
+
+All five are class 2 of D2: what Themis did, outside the digest. Writing them opens no history
+row and changes no digest.
+
+### 8.2 The life of one waiting record
+
+1. The ingest worker stores an NVD record. It is live and has no score, or no affected name: it
+   is written with `pending`.
+2. The queue worker picks the due rows in the order of D3.7 and asks CVE.org about each CVE, one
+   after the other.
+3. CVE.org has a record: it is stored as **CVE.org's own source record** (`source = cveorg`,
+   `source_id` = the CVE id), by the same rule as every statement (D3.3). The NVD row is not
+   touched. The index line of the CVE now has two sources side by side, and the alert reads the
+   higher score with its source named.
+4. Score and names are both known between the two records: the row is `done`. One is still
+   missing and the CVE was published less than 30 days ago: the row is `recheck`, due again in
+   24 hours. Older than that: `done`.
+5. The lookup fails: the row keeps its state, counts the failure, keeps the error text, and is
+   due again after 5 minutes, doubling up to 6 hours.
+
+### 8.3 Readings made while building
+
+1. **The queue is columns, not a table.** D2 already lists the enrichment state as class-2
+   metadata of the record, and there is exactly one waiting item per current statement. A
+   revision is a new row, so it gets a fresh state by construction and the old row can never be
+   asked about again. A separate table would have needed its own key and its own cleanup for the
+   same facts.
+2. **Who waits** is one rule, `SourceStatement.NeedsEnrichment`: a record with status
+   `published` and either no score or no affected name. A rejected record never waits. Only the
+   ingest worker marks rows, so today only NVD records wait; CVE.org's answer is written with
+   `none` and is never itself asked about.
+3. **The answer is a source record, never a merge** (D2). A retry that reads the same answer
+   writes nothing (`unchanged`); a changed answer supersedes the earlier one and keeps it as
+   history.
+4. **One score per source record, and a CVE.org record can state several** (the CNA's and each
+   ADP's, in several CVSS versions). The highest base score is taken, which is what the page
+   read did before this step and what the owner chose for the alert (EDR-PSIRT-01, owner A).
+   Which assessor stated it is kept by the ratings record of EDR-SCORING-01, not by this line.
+5. **What is taken from the record**: the id, the published and updated times, published or
+   rejected, the CNA's English description (else its first), the CNA's CWE ids, the CNA's
+   affected products as `vendor:product:package`. A reserved id states nothing and counts as
+   "no record".
+6. **`score_source` now reads `cveorg`**, the stored source key; it read `cve.org` when the read
+   made the lookup itself. The card shows it as "cve.org".
+7. **On an equal score the first source by key is named**, so `cveorg` before `nvd`. A source
+   takes the line's score only by stating a strictly higher one after that.
+8. **The order is D3.7's, on the waiting row's own stored score**: scored before unscored; that
+   score, descending; published, descending; modified, descending; the CVE id, ascending. It is
+   one `ORDER BY`, so two passes and two nodes agree. Known-exploited is not in it.
+9. **"Not found" is an answer.** CVE.org answering 404, or holding only a reserved id, fills
+   nothing and is not an error: the row goes to `recheck` or `done` by rule 4 of 8.2.
+10. **A record with no orderable publication time is asked once.** It cannot be shown to be
+    younger than 30 days, so it does not recheck.
+11. **What a failure is**: a refusal, any status other than 200 and 404, a transport error, or a
+    body that is not JSON. It is written on the record. A pass that ends because the node stops
+    writes no failure on any record.
+12. **The pass stops after 5 failed lookups in a row** and reports it as the source's health, so
+    a source that is down is asked 5 times per pass and not once per waiting record. The next
+    pass waits one minute, doubling up to one hour.
+13. **The pace is ours, not the source's.** CVE.org publishes no rate limit. Lookups run one at a
+    time with at least 200 ms between the end of one and the start of the next, so never more
+    than five a second. D3.7
+    says "paced to the source's limit"; with no stated limit this is a polite bound, and it is
+    one constant (`enrichSpacing`).
+14. **One pass asks about at most `THEMIS_PSIRT_ENRICH_LIMIT` records** (2000). A pass that used
+    its whole limit is followed by the next after 5 seconds; otherwise the worker looks again
+    every 5 minutes. A pass that asked about nothing writes no log line.
+15. **No new switch.** The queue runs under `THEMIS_PSIRT_INGEST_ENABLED`. A node whose index is
+    not fed makes **no** CVE.org call for the alert at all; before this step every read made up
+    to 200.
+16. **The API**: `lookups_skipped` is gone from `GET /psirt/alerts` (it was a required field; the
+    card was its only reader). The answer gains `enrichment`: `source`, `pending` (rows waiting
+    for a first answer), `failing` (waiting rows whose last lookup failed), and when known
+    `last_success_at` and `last_error` of the last pass. It is absent on a node without a queue.
+17. **The queue length on a read can be 5 minutes old**, because the handler keeps an answer
+    that long (unchanged from before). The table is exact at any time.
+18. **CVE.org's health row is not in `coverage[]`.** It is stored in `psirt_ingest_health` under
+    `cveorg` like every source's, but CVE.org is asked per record and has no slices, so "stored
+    from" and "stored up to" would mean nothing for it. It is read as `enrichment` instead.
+19. **The rows I1 stored are marked by the migration**: every current, published NVD record
+    with no score or no `affected` key in its content becomes `pending`. It is the rule of
+    reading 2, said once in SQL. The down migration sets every state back to `none`.
+20. **A record that names several CVEs would be one queue item per CVE with one state per
+    record.** No such record waits today (an NVD record names one CVE). It has to be looked at
+    again when vendor advisories become a source (I7).
+21. **The 6-hour answer memory of the read is gone** with the lookup. The 15-minute memory of
+    the product inventory walk stays; that walk is still done on the page read.
+
+### 8.4 Not done, on purpose
+
+- **The product inventory walk is still on the page read.** It is the other cost section 7.6
+  measured. It is not part of I2; the stored candidates of I3 are what take it off the read.
+- **No metric for the queue length.** It is on the API and in the table; a gauge is backlog
+  `PSIRT-ENRICH-METRIC-1`.
+- **CVE.org is asked by two clients** (this queue, and the per-card ratings read of
+  EDR-SCORING-01), each with its own pace. Same shape as `KN-NVD-PACE-1`.
+- **Recheck is by the clock**, 24 hours, not by CVE.org's own change feed.
+- **Retention** is unchanged from 7.4: nothing is pruned.
+
+### 8.5 What the tests prove
+
+| Claim | Test |
+| --- | --- |
+| Who waits; done versus recheck, all crossings; the wait after a failure | `TestNeedsEnrichment`, `TestEnrichmentAfterAnswer`, `TestEnrichmentBackoff` |
+| A CVE.org record read as a slim statement: highest score, CNA fields, states, 404, refusal | `TestCVEOrgSourceStatement`, `TestCVEOrgSourceStatement_States`, `TestCVEOrgClient_Record` |
+| One pass: answers stored, counts, health; a failed lookup waits and is retried; the pass stops when the source is down; a stopped pass writes no failure; the spacing | `internal/knowledge/app/psirt_enrich_test.go` |
+| The ingest worker marks what needs asking | `TestPSIRTIngest_MarksWhatNeedsEnrichment` |
+| The alert makes no lookup, reads the enriched line and states the queue | `TestPSIRT_ReadsEnrichedLinesAndStatesTheQueue`, `TestWorldIndex_EnrichedLineAndQueueState` |
+| On real Postgres: the total order, the limit, the due time, a lookup's result, no history row for any of it | `TestEnrichQueue_OrderDueAndResults` |
+| On real Postgres: a revision waits in its own right, history never waits, a result for a superseded row is dropped | `TestEnrichQueue_RevisionAndHistory` |
+| On real Postgres: the worker end to end; the answer beside NVD's record; the line reads the CVE.org score; CVE.org not in the coverage | `TestPSIRTEnrich_OverPostgres` |
+| The migration marks the rows stored before it, and goes down and up with a filled queue | `TestMigration_EnrichmentBackfill`, `TestMigration_DownUp` |
+| The wire: `enrichment` present, `lookups_skipped` absent | `TestGetPSIRTAlerts_FedCoverageAndSources` |
+| The card: the count, one failed lookup, a failing check, an older node | `enrichmentNote` tests in `web/dashboard/src/components/psirt-card.test.tsx` |
+
+### 8.6 VM check (task 2.5) — not run yet
+
+To be run by the owner on the test VM after the merge: migration 16; the queue's size by state;
+the worker's log lines; `pending` going down; the alert read timed cold and warm with no lookup
+in it (the measurement section 7.6 point 3 left open); `lookups_skipped` gone; the count of
+alerts before and after the queue has drained. The result is recorded here, and
+`PSIRT-LOOKUP-1` is closed with it.
 
 ## Appendix A — Review record
 

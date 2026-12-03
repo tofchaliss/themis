@@ -122,10 +122,11 @@ paths:
         hit by name match (Q1; version ignored). Read from the STORED world index (EDR-PSIRT-02
         I1): the read walks no source, so no CVE is lost to a read limit. `fed` says whether this
         node's ingest worker is on, and `coverage` what each source's worker has stored — a list
-        is never complete beyond its coverage. Gaps NVD left are still filled from CVE.org on
-        the read (a queue in step I2). No Themis score: the team assesses after the alert and
-        the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502
-        when the index cannot be read.
+        is never complete beyond its coverage. The read asks no source anything: what NVD left
+        without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and
+        `enrichment` says how many stored records still wait for that answer. No Themis score:
+        the team assesses after the alert and the engine decides. Unscored CVEs are not listed.
+        503 when the alert is not wired; 502 when the index cannot be read.
       parameters:
         - name: days
           in: query
@@ -563,7 +564,7 @@ components:
             against product component names (EDR-PSIRT-01 Q1).
     PSIRTAlerts:
       type: object
-      required: [alerts, estate_unavailable, lookups_skipped, fed, coverage, issue_type_table]
+      required: [alerts, estate_unavailable, fed, coverage, issue_type_table]
       properties:
         alerts:
           type: array
@@ -575,11 +576,6 @@ components:
             The product inventory could not be read (Registry or Evidence unreachable, or not
             wired). Rows are still listed, but none carries matches, so the page must not read
             "no product hit".
-        lookups_skipped:
-          type: integer
-          description: >-
-            Rows that needed a CVE.org lookup (NVD had no score or no affected names) beyond the
-            per-read cap; those rows are shown as NVD gave them.
         fed:
           type: boolean
           description: >-
@@ -593,9 +589,36 @@ components:
           description: >-
             Per source, what the worker has stored and how it is doing. A window that reaches
             outside a source's covered range is not covered there, which is never "no match".
+        enrichment:
+          $ref: '#/components/schemas/PSIRTEnrichment'
         issue_type_table:
           type: string
           description: The version of the CWE-to-issue-type table behind every issue_type.
+    PSIRTEnrichment:
+      type: object
+      required: [source, pending, failing]
+      description: >-
+        The enrichment queue (EDR-PSIRT-02 D3.7). A stored record NVD left without a score or
+        without affected names waits here until the source was asked about its CVE in the
+        background. A waiting record is listed as NVD gave it, and one without a score is not
+        an alert yet, so the list is not complete while `pending` is above zero.
+      properties:
+        source:
+          type: string
+          description: The source the queue asks (cveorg).
+        pending:
+          type: integer
+          description: Stored records that still wait for a first answer.
+        failing:
+          type: integer
+          description: Waiting records whose last lookup failed; each is tried again later.
+        last_success_at:
+          type: string
+          format: date-time
+          description: When a pass of the queue last ended without an error.
+        last_error:
+          type: string
+          description: The last pass's error; absent when the last pass was good.
     PSIRTSourceCoverage:
       type: object
       required: [source, status]
@@ -679,7 +702,7 @@ components:
           description: The CVSS qualitative rating of original_score.
         score_source:
           type: string
-          description: Where original_score came from (the index source that stated it, or cve.org).
+          description: Which stored source stated original_score, the highest of the line (nvd, cveorg).
         sources:
           type: array
           items:

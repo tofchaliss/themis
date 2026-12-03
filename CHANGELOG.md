@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **PSIRT: CVE.org is asked in the background, not when the page opens** (EDR-PSIRT-02 step
+  I2). A stored NVD record without a score or without affected names waits in a queue; a
+  second worker (same switch, `THEMIS_PSIRT_INGEST_ENABLED=1`) asks CVE.org about it and stores
+  the answer as CVE.org's own source record beside NVD's. Highest scored first, at most five
+  lookups a second, a failed lookup kept with its error and tried again (5 minutes, doubling
+  to 6 hours), a record still lacking asked again daily for 30 days. `GET /psirt/alerts` makes
+  no lookup any more: `lookups_skipped` is **removed**, `enrichment` (`source`, `pending`,
+  `failing`, `last_success_at`, `last_error`) is new, and `score_source` reads `cveorg` where
+  it read `cve.org`. Knowledge migration 000016 (four columns, no new table; it marks the
+  records already stored). Setting `THEMIS_PSIRT_ENRICH_LIMIT` (2000 per pass). The card says
+  how many records wait and when the check fails (PSIRT-LOOKUP-1).
 - **PSIRT: a stored world index instead of a live read** (EDR-PSIRT-02 step I1). A worker
   (`THEMIS_PSIRT_INGEST_ENABLED=1`, off by default) stores a slim record of every CVE NVD
   publishes, with every earlier version: it walks one-day slices by publish date and by
