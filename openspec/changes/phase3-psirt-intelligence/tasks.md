@@ -4,8 +4,9 @@ No `specs/` deltas — archive with `openspec archive phase3-psirt-intelligence 
 Every step waits for the owner's go and lands as its own PR, with its VM check.
 
 **Acceptance of the conditional design baseline authorises none of this.** The owner accepted
-EDR-PSIRT-02 **revision 16** as the accepted conditional design baseline (O11, 2026-12-02): I1, I3, I4, I5 and I9 each add tables or
-change a domain model and an API, so each is asked again — why, alternatives, impact, files —
+EDR-PSIRT-02 **revision 16** as the accepted conditional design baseline (O11, 2026-12-02): I1,
+I3, I4, I5 and I9 each add tables or change a domain model and an API, so each is asked again —
+why, alternatives, impact, files —
 before it is built (CLAUDE.md "must ask"), and **F1–F4 are gates on the steps named below**, not
 advice. The order of the sequence is not what makes an approval unnecessary: agreement at I0 is
 agreement about shape, never about a table.
@@ -172,10 +173,15 @@ agreement about shape, never about a table.
   and triggers the next assessment; an assessment that takes the lock **after** the change reads
   it, fails revalidation and **discards**. The previous round corrected only (iii); correcting one
   race does not complete the clarification.
-- [ ] 4.0b **The corrected record also states the isolation level and the failure handling**
-  (owner's review, 2026-12-03, PSIRT-R7), because the outcomes above are only true at a stated
-  level: they belong in D9's implementation contract, not in a driver default. The level, the
-  bounded wait and what every failure path does are spelled out in 4.7a and tested with the rest.
+- [ ] 4.0b **The corrected record also states what the outcomes above silently depend on** —
+  each of these belongs in D9's implementation contract rather than in a driver default, a word
+  like "bounded", or an implementer's reading:
+  - the **isolation level** and what every failure path does (PSIRT-R7) — 4.7a;
+  - the **two bounds as named parameters with defaults**, including the input writer's own wait
+    policy (PSIRT-R11) — 4.7b;
+  - the **order in which startup evaluates a pinned fence**, pin first (PSIRT-R10) — 4.9;
+  - that the regression **asserts the isolation level at runtime** rather than asserting that it
+    is documented (PSIRT-R12) — scenario S9 of 4.11.
 - [ ] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
   is a domain-model change**.
 - [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
@@ -231,10 +237,10 @@ agreement about shape, never about a table.
   designed discard-and-recompute path would become an error path and would never be exercised.
   The failure paths, each defined and each ending the same way:
   - **the bounded wait** is enforced explicitly — a `SET LOCAL lock_timeout` on the transaction
-    that takes the locks, its value named in the contract (the repository's one precedent
-    deliberately sets none, where waiting *was* the designed outcome:
+    that takes the locks (the repository's one precedent deliberately sets none, where waiting
+    *was* the designed outcome:
     `internal/registry/adapters/store/uniqueness_migration_integration_test.go`) — and a timeout
-    (`55P03`) **discards**: nothing committed, retried under the bounded count of S8;
+    (`55P03`) **discards**: nothing committed, retried under the bounded count below;
   - **a deadlock (`40P01`) must be impossible** by the fixed lock order of 4.7 plus the rule that
     an input writer never takes an occurrence row; if one is ever observed it is a defect, is
     logged with the order observed, and is still **never** a commit;
@@ -244,6 +250,19 @@ agreement about shape, never about a table.
   - every failure path ends identically: **nothing committed, no generation minted, no state entry
     and no outbox note** — the write set is all-or-nothing (4.5), so there is no partial outcome
     to reason about.
+- [ ] 4.7b **F4, the two bounds, as named parameters with defaults** (PSIRT-R11) — "bounded" is
+  not a value, and an undefined bound is an implementer's choice made silently. Named in the
+  convention the other knobs use, documented inline in `deploy/node.env.example` (CONVENTIONS.md
+  R2), and **agreed with the owner at I4 before implementation**, like O3 and O8:
+
+  | Parameter | Proposal | Why that way round, and its limits |
+  | --- | --- | --- |
+  | `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` | **2s** | The assessment holds its locks only across the short write phase, so a wait of seconds means something else is already slow; discarding costs only a recomputation, because the verdict is computed outside the transaction (4.7). **`0` (wait forever) is refused**: the fail-safe is to discard, not to queue |
+  | `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` | **3** consecutive discards per occurrence | D9's "a small number of discards", after which the occurrence falls through to the re-judge sweep (S8) and is judged against whatever is current then. **Minimum 1**: `0` would mean a single contended attempt never retries |
+  | `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` | **5s**, then retry with backoff | The input writer's own wait policy (the gap this finding names). It is **deliberately the larger of the two**: an assessment that gives up loses only a recomputation, while a writer that gives up defers the truth, so the writer waits longer and **retries** rather than discarding. It never commits content without its stamp — the whole transaction aborts (4.8) — and a writer that keeps timing out is **surfaced** on worker health with the stamp it could not advance, never silently dropped |
+
+  Neither side waits indefinitely, so neither can be blocked forever by the other, and both
+  outcomes are failures with a defined shape rather than a hang.
 - [ ] 4.8 **F4, the input writer's own contract**: content and stamp advance in **one**
   transaction, with the exclusive lock held for the whole of it, so no assessment can read new
   content under an old stamp. For the inventory that transaction is Knowledge's own record that
@@ -252,22 +271,36 @@ agreement about shape, never about a table.
   D3). A writer whose exclusive request **waits** behind an assessment's shared lock invalidates
   nothing: its advance lands after that assessment commits, and the advanced stamp is what makes
   the **next** assessment necessary (4.0a). The writer is never expected to cancel an assessment
-  that was current when it committed.
+  that was current when it committed. Its own wait is bounded too, with its own timeout and a
+  retry rather than a discard — 4.7b.
 - [ ] 4.9 **F4, the fence.** `active_verdict_generation` as a single-row table (migration up and
   down) plus `verdict_fence_audit`; the binary's implemented generation becomes a *claim*, not the
   authority. Seeding by the first process to reach it (`ON CONFLICT (id) DO NOTHING`, then the row
   under `FOR UPDATE` and the **same** three-way comparison, so the seed path has no separate
   logic). **Compare-and-advance under the row lock**, the comparison reading the value *after* the
-  lock and never the startup read: less ⇒ advance then assess, equal ⇒ assess, greater ⇒ refuse to
-  assess loudly (start, serve reads, run no assessment worker). The startup path contains no
-  branch that can lower the fence.
+  lock and never the startup read. **Startup has one order of evaluation and `pinned` is checked
+  first** (PSIRT-R10), because the normal rule is the wrong rule after a deliberate rollback:
+
+  | Under the lock | The process |
+  | --- | --- |
+  | **pinned**, implemented **equal** to `generation` | **assesses normally**, advances nothing — this is the rollback target, and it must not be locked out by its own fence |
+  | **pinned**, implemented **greater** | **refuses to assess and does not advance** — the estate is deliberately held below this binary |
+  | **pinned**, implemented **less** | **refuses, as always** — below the fence is below the fence, pinned or not. Bringing the estate down to it is a *second* audited lowering, never a startup's decision |
+  | **not pinned** | the three-way comparison: less ⇒ advance then assess · equal ⇒ assess · greater ⇒ refuse to assess loudly (start, serve reads, run no assessment worker) |
+
+  The three pinned rows are the record's own table, not new policy. The startup path contains no
+  branch that can lower the fence, and none that can advance a **pinned** one.
 - [ ] 4.10 **F4, the administrative lowering.** The fence records whether its value was chosen
   deliberately — `pinned`, `pinned_by`, `pinned_at`, `pinned_reason`, a reason required
-  (`actorProvenance`, D6). While pinned, only an exact match assesses and **nothing advances**, so
-  a deploy of a higher generation refuses rather than undoing the operator's rollback. The
-  lowering is `admin`-scoped: lock the row, check the operator's **expected** current value, refuse
-  a stale expectation and refuse a raise, and commit the fence change **and its audit row in one
-  transaction**. Clearing the pin to resume roll-forward is a second, separate audited act.
+  (`actorProvenance`, D6). While pinned, only an exact match assesses and **nothing advances** (the
+  evaluation order is in 4.9), so a deploy of a higher generation refuses rather than undoing the
+  operator's rollback — while the binary the operator rolled **back to** assesses normally, which
+  is the point of the exercise and is what case 6d-ii proves. An in-flight assessment at exactly
+  the pinned generation also commits: its revalidation finds the fence still equal to its
+  implemented generation, so the lowering fences out the generations above it and not the one it
+  selected. The lowering is `admin`-scoped: lock the row, check the operator's **expected** current
+  value, refuse a stale expectation and refuse a raise, and commit the fence change **and its audit
+  row in one transaction**. Clearing the pin to resume roll-forward is a second, separate audited act.
   **Against an in-flight assessment the outcome follows the lock order and nothing else** (4.0a):
   the lowering's `FOR UPDATE` and the assessment's `FOR SHARE` on the fence row serialize, and
   whichever transaction takes the row first decides — a lowering that is still *waiting* changes
@@ -279,9 +312,10 @@ agreement about shape, never about a table.
   acceptance gate: a **scenario** is one logical concurrency property, and a **test case** is one
   concrete transaction ordering with its asserted result. D9's table has thirteen rows — twelve
   scenarios plus row 7, which is a property asserted in every case — and they expand to
-  **12 scenarios / 20 test cases**, because a row that says "both orders" or "and, as a control"
-  is more than one execution, and because the seed race has three comparisons rather than two
-  (6c-iii, PSIRT-R8). The enumeration **is** the gate:
+  **13 scenarios / 24 test cases**: a row that says "both orders" or "and, as a control" is more
+  than one execution, the seed race has three comparisons rather than two (6c-iii, PSIRT-R8), a
+  pinned fence has three (6d-i to 6d-iii, PSIRT-R10), and the isolation contract is a scenario of
+  its own (S9, PSIRT-R12). The enumeration **is** the gate:
 
   | Scenario | Case | The ordering driven | Asserted |
   | --- | --- | --- | --- |
@@ -299,12 +333,16 @@ agreement about shape, never about a table.
   | S6c seeding an empty fence, all three comparisons | 6c-i | two processes race to seed; the loser's implemented generation is **below** the seeded value | one wins on the key; the loser re-reads under the lock and **refuses to assess** |
   | | 6c-ii | the loser's implemented generation is **above** it | the loser re-reads under the lock and **advances**, then assesses; the winning row is never overwritten — the unique key guarantees **one fence row**, which is not the same as one assessing process |
   | | 6c-iii | both processes implement the **same** generation (PSIRT-R8) | the loser re-reads under the lock, recognises **equality**, **advances nothing and lowers nothing**, and **assesses**; the single fence row is unchanged, `advanced_at` included. Several replicas at the fence's generation all assess, and that is correct — D9's "replicas on one generation never contend" |
-  | S6d lowering vs a higher generation at **startup** | 6d | the lowering commits, then the process starts | the fence change and its audit row commit together; the process finds the fence **pinned** and neither advances nor assesses, so the rollback stands |
-  | S6e lowering vs an **in-flight** assessment | 6e-i | the **assessment** holds the fence shared first; the operator's `FOR UPDATE` waits | the assessment **commits — verdict and notification**; the lowering then applies and pins, and from there the higher generation neither advances nor assesses (the committed verdict stands — 4.13a) |
-  | | 6e-ii | the **lowering** commits first | the assessment waits, reads the lowered and pinned row, and **discards**: nothing committed, no notification, no generation minted — and it does not recompute, because this binary is superseded |
+  | S6d a **pinned** fence at **startup**, all three comparisons (PSIRT-R10) | 6d-i | the lowering to 11 commits, then a process implementing **12** starts | it finds the fence **pinned** and **neither advances nor assesses**, so the rollback stands |
+  | | 6d-ii | the same fence, then a process implementing **11** — the generation the operator rolled back to — starts | it **assesses normally and advances nothing**: the rollback target is not locked out by its own fence, which is what makes the rollback usable |
+  | | 6d-iii | the same fence, then a process implementing **10** starts | it **refuses**, as below the fence always does; nothing is advanced, nothing lowered, and bringing the estate to 10 would be a second audited lowering |
+  | S6e lowering vs an **in-flight** assessment of a **higher** generation | 6e-i | an assessment at **12** holds the fence shared first; the operator's lowering to 11 waits | the assessment **commits — verdict and notification**; the lowering then applies and pins, and from there generation 12 neither advances nor assesses (the committed verdict stands — 4.13a) |
+  | | 6e-ii | the **lowering to 11** commits first; the in-flight assessment is at **12**, above the newly pinned value | the assessment waits, reads the lowered and pinned row, finds the fence no longer equal to its implemented 12, and **discards**: nothing committed, no notification, no generation minted — and it does not recompute, because this binary is superseded. An in-flight assessment at **11** would instead revalidate equal and commit (4.10) |
   | S6f a refused lowering leaves no trace | 6f-i | `expected` no longer matches the current value | refused, the fence unchanged, **no audit row written** |
   | | 6f-ii | the operation would **raise** the generation | refused, the fence unchanged, no audit row written |
-  | S8 churn is bounded | 8 | an input advancing repeatedly under a retrying assessment | the retry count is **bounded** and the occurrence falls through to the re-judge sweep rather than spinning |
+  | S8 churn is bounded | 8 | an input advancing repeatedly under a retrying assessment | the discard count stops at `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` (4.7b) and the occurrence falls through to the re-judge sweep rather than spinning; the bound is read from the parameter, so a changed default cannot silently unbound it |
+  | S9 the isolation contract is pinned **at runtime**, not in a comment (PSIRT-R12) | 9-i | the assessment transaction, mid-transaction, on its own connection | `SHOW transaction_isolation` / `current_setting('transaction_isolation')` inside that live transaction reads **`read committed`** — the actual session setting in force, not a Go constant |
+  | | 9-ii | an input-writer transaction, the same way | the same, and if the configured level is ever changed these two cases **fail** — which is what makes "the regression must fail rather than the behaviour quietly changing" true in practice rather than asserted |
 
   **P7, asserted in every case above and not a case of its own:** no stale generation is minted — a
   discarded assessment leaves the counter where it was — and no stale notification reaches the
@@ -316,16 +354,30 @@ agreement about shape, never about a table.
   (`-tags=integration`, `make test-integration`), because the property under test is a property of
   the database. **The gate is this test, not a reading of the paragraph.**
 - [ ] 4.12a **The ordering in each case is established deterministically, never by a sleep**
-  (PSIRT-R9) — otherwise a case passes while exercising the opposite order, or neither. The
-  repository already owns the instrument: two dedicated connections and a goroutine, with a poll
-  on `pg_locks` for `NOT l.granted` to prove the second transaction is **blocked on the contested
-  row** before the first is allowed to proceed — `waitForLockWait` in
-  `internal/registry/adapters/store/uniqueness_migration_integration_test.go`, whose own comment
-  states the point: it "is what makes 'it has not completed yet' a statement about the lock and
-  not about scheduling". Every case that depends on an order therefore **asserts that order was
-  reached** (the holder holds, the waiter waits) before releasing the next step, and a case that
-  cannot prove its ordering within its deadline **fails** rather than passing. No case concludes
-  from elapsed time, and the timing-sensitive wait loop is the only place a sleep appears.
+  (PSIRT-R9) — otherwise a case passes while exercising the opposite order, or neither. Two
+  dedicated connections and a goroutine, as
+  `internal/registry/adapters/store/uniqueness_migration_integration_test.go` already does, whose
+  `waitForLockWait` states the principle: polling the catalog "is what makes 'it has not completed
+  yet' a statement about the lock and not about scheduling". That test is the **pattern, not the
+  assertion** — it waits on relation locks taken by a migration, while these cases wait on row
+  locks, and **an ungranted lock is not by itself proof of waiting for the intended row**
+  (PSIRT-R13): a row-lock wait usually appears as a wait on the holder's `transactionid`, not on
+  the tuple. So each ordered case establishes the specific relationship itself, in four parts:
+  1. **who holds** — capture the holder's backend pid and its `backend_xid` from
+     `pg_stat_activity` after it has taken the row lock, so the holder is identified by
+     transaction, not by assumption;
+  2. **who waits** — the waiter's own pid, with `pg_blocking_pids(waiter_pid)` containing
+     **exactly** that holder pid;
+  3. **that the wait is the intended one** — the waiter's ungranted `pg_locks` row is on the
+     holder's `transactionid` (or a `tuple` lock on the intended relation), and the waiter's
+     statement in `pg_stat_activity` is the scenario's own statement against the **target row's
+     key**, which is captured before the race starts;
+  4. **release only afterwards** — the holder commits only once 1–3 have been observed, and the
+     case then asserts the waiter saw the holder's committed value, which is the behavioural proof
+     that it was waiting for *that* row and not merely for something.
+
+  A case that cannot establish 1–3 within its deadline **fails** rather than passing. No case
+  concludes anything from elapsed time; the catalog poll loop is the only place a sleep appears.
 - [ ] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
   and whether a closed reason code is stored beside the occurrence verdict so "cannot tell" can be
   labelled and filtered.
@@ -347,8 +399,9 @@ agreement about shape, never about a table.
   recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as
   built".
 - [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
-  same thing about every one of the 20 cases, the isolation level and the failure paths of 4.7a
-  included — the gate is the agreement of contract and test, and
+  same thing about every one of the 24 cases, the pinned-startup order of 4.9, the isolation level
+  and failure paths of 4.7a and the two bounds of 4.7b included — the gate is the agreement of
+  contract and test, and
   a correction that landed in only one of them is the defect 4.0 exists to close.
 
 ## Group 5 — I5 the PSIRT Case in Governance (**owner approval required** — a new domain model, and none is on record)
