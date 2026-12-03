@@ -118,6 +118,10 @@ type Knowledge struct {
 	// canonical twin is already recorded leaves the active projection. Always set — it rides
 	// only Knowledge's own store; the composition root runs it.
 	Retire *app.RetireService
+	// PSIRTIngest is the worker that stores the world's source records for the PSIRT index
+	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
+	// its loop.
+	PSIRTIngest *app.PSIRTIngestService
 }
 
 // RediscoveryConfig tunes the KN-RECOR-1 sweep. Zero values select the app defaults
@@ -185,14 +189,26 @@ type CVEOrgConfig struct {
 	HTTP    *http.Client // optional; nil → http.DefaultClient
 }
 
-// PSIRTConfig configures the PSIRT early alert (EDR-PSIRT-01 P2). The alert is explicit like the
-// latest-published read (a page view, never a schedule), so it has no enable flag. RegistryURL is
-// the product source for the name match: empty ⇒ the alert lists the world rows with
-// estate_unavailable set, never a silent "no product hit".
+// PSIRTConfig configures the PSIRT early alert (EDR-PSIRT-01 P2, EDR-PSIRT-02 I1). The alert
+// itself is a read of the stored world index and has no enable flag. RegistryURL is the product
+// source for the name match: empty ⇒ the alert lists the world rows with estate_unavailable set,
+// never a silent "no product hit".
+//
+// IngestEnabled switches on the worker that FEEDS the index (opt-in like every outbound feed:
+// no silent outbound calls). Without it the alert answers with fed=false and whatever an
+// earlier run stored. The worker reads NVD with the NVD client settings (URL, API key).
 type PSIRTConfig struct {
 	RegistryURL string
 	CVEOrgURL   string       // "" → the public CVE Services API (fills gaps NVD has not analysed yet)
 	HTTP        *http.Client // optional; nil → http.DefaultClient
+
+	IngestEnabled bool
+	// BackfillDays is how far back the worker's first run reaches (0 → 30, owner choice O2).
+	BackfillDays int
+	// ReconcileLookbackDays is how many days the daily reconcile walks again (0 → 3).
+	ReconcileLookbackDays int
+	// PollInterval is the worker's cadence; the read derives "behind" from it (0 → 12h).
+	PollInterval time.Duration
 }
 
 // RockyConfig configures the optional Rocky errata feeds (GUI-5, EDR-VEX-01 D11; KN-MODULE-4).
@@ -337,14 +353,16 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	// The live latest-published read (GUI-16 layer 2) is explicit like the gather — a button
 	// press, never a schedule — so it needs no enable flag either, and it stores nothing.
 	published := app.NewPublishedService(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP), st, sysClock{})
-	// The PSIRT early alert (EDR-PSIRT-01 P2) reads that same world list, fills NVD's gaps from
-	// CVE.org, and name-matches it against the products' components: Registry names the
-	// products, the same Evidence client supplies each release's SBOM inventory.
+	// The PSIRT early alert (EDR-PSIRT-01 P2) reads the STORED world index (EDR-PSIRT-02 I1: no
+	// source is walked on a page view), fills NVD's gaps from CVE.org, and name-matches it
+	// against the products' components: Registry names the products, the same Evidence client
+	// supplies each release's SBOM inventory.
 	var estate app.EstateProducts
 	if strings.TrimSpace(psirt.RegistryURL) != "" {
 		estate = registry.NewClient(psirt.RegistryURL, psirt.HTTP).WithAPIKey(readAPIKey)
 	}
-	psirtSvc := app.NewPSIRTService(published, estate, evClient, evClient, feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), sysClock{}).WithEngine(st)
+	world := app.NewWorldIndexService(st, sysClock{}, psirt.IngestEnabled, psirt.PollInterval)
+	psirtSvc := app.NewPSIRTService(world, estate, evClient, evClient, feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), sysClock{}).WithEngine(st)
 	kn := Knowledge{
 		Handler:     knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{})).Router(),
 		Store:       st,
@@ -411,6 +429,13 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 			rocky.BackfillLimit, rocky.StaleAfter)
 	}
 	kn.Ratings = ratings
+	if psirt.IngestEnabled {
+		// Its own client: the HTTP timeout and the pacing are the NVD client's, and a failed
+		// slice is retried by the worker, never skipped.
+		kn.PSIRTIngest = app.NewPSIRTIngestService(feed.NVDSourceName,
+			feed.NewNVDWorldSource(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP)),
+			st, sysClock{}, psirt.BackfillDays, psirt.ReconcileLookbackDays)
+	}
 	if cveorg.Enabled {
 		kn.CVEOrg = app.NewCVEOrgEnrichmentService(feed.NewCVEOrgClient(cveorg.BaseURL, cveorg.HTTP), st, ratings)
 	}

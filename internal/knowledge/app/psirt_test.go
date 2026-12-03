@@ -14,14 +14,24 @@ import (
 )
 
 type psirtWorld struct {
-	rows  []app.PublishedCVE
-	older int
-	err   error
+	rows     []app.PublishedCVE
+	fed      bool
+	coverage []app.SourceCoverage
+	err      error
 }
 
-func (w *psirtWorld) LatestPublished(context.Context, int) ([]app.PublishedCVE, int, error) {
-	out := append([]app.PublishedCVE(nil), w.rows...)
-	return out, w.older, w.err
+// Listing serves the rows as index lines: a scored row is one NVD stated, as the stored index
+// would name it.
+func (w *psirtWorld) Listing(context.Context, int) (app.WorldListing, error) {
+	out := app.WorldListing{Fed: w.fed, Coverage: w.coverage}
+	for _, r := range w.rows {
+		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: []app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}}}
+		if r.Score > 0 {
+			l.ScoreSource = "nvd"
+		}
+		out.Lines = append(out.Lines, l)
+	}
+	return out, w.err
 }
 
 type psirtEngine struct {
@@ -316,11 +326,12 @@ func TestPSIRT_TieOrder(t *testing.T) {
 
 // EDR-PSIRT-01 P4: a CVE Themis already filed shows the products its own correlation found,
 // marked "themis" and listed first; a name match for the same component is not repeated; a
-// release outside the estate walk is left out; only carded rows are asked about; the source's
-// "older not read" count is passed on.
+// release outside the estate walk is left out; only carded rows are asked about. The index's
+// "fed" flag, its coverage and each line's own sources are passed on (EDR-PSIRT-02 I1).
 func TestPSIRT_EngineMatchesForCardedRows(t *testing.T) {
 	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
-	world := &psirtWorld{older: 42, rows: []app.PublishedCVE{
+	cov := []app.SourceCoverage{{Source: "nvd", Status: app.CoverageOK, CoveredFrom: now.Add(-720 * time.Hour), CoveredUpTo: now}}
+	world := &psirtWorld{fed: true, coverage: cov, rows: []app.PublishedCVE{
 		{CVE: "CVE-2026-30", Score: 8.2, Published: now, Carded: true, Affected: []string{"libxml2", "openssl"}},
 		{CVE: "CVE-2026-31", Score: 7.5, Published: now, Carded: true},
 		{CVE: "CVE-2026-32", Score: 7.5, Published: now, Affected: []string{"openssl"}},
@@ -333,8 +344,11 @@ func TestPSIRT_EngineMatchesForCardedRows(t *testing.T) {
 	estate, sboms, inv := psirtEstateFixture()
 	svc := app.NewPSIRTService(world, estate, sboms, inv, nil, &movingClock{now: now}).WithEngine(engine)
 	res, err := svc.Alerts(context.Background(), 7, "high")
-	if err != nil || res.OlderNotRead != 42 || res.EstateUnavailable {
+	if err != nil || !res.Fed || len(res.Coverage) != 1 || res.Coverage[0].Status != app.CoverageOK || res.EstateUnavailable {
 		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if a := res.Alerts[0]; a.FirstNamedBy != "nvd" || len(a.Sources) != 1 || a.Sources[0].SourceID != a.CVE || a.ScoreSource != "nvd" {
+		t.Errorf("the line's sources were not passed on: %+v", a)
 	}
 	if fmt.Sprint(engine.got) != "[CVE-2026-30 CVE-2026-31]" {
 		t.Errorf("asked about %v, want the carded rows at or above the floor", engine.got)

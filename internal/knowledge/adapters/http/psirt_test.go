@@ -11,6 +11,7 @@ import (
 
 	knhttp "github.com/themis-project/themis/internal/knowledge/adapters/http"
 	"github.com/themis-project/themis/internal/knowledge/app"
+	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
 type psirtEstate struct{}
@@ -31,16 +32,67 @@ func (psirtInv) GetInventory(context.Context, string) (app.Inventory, error) {
 	return app.Inventory{Components: []app.InventoryComponent{{Name: "libfoo"}}}, nil
 }
 
-func psirtServer(t *testing.T, src app.PublishedSource, wirePSIRT bool) *httptest.Server {
+// fakeWorldIndex is the stored world index, served from a fakePublishedSrc's rows as NVD
+// source records (EDR-PSIRT-02 I1). It counts reads on the same counter and fails the same way.
+type fakeWorldIndex struct {
+	src         *fakePublishedSrc
+	checkpoints []app.IngestCheckpoint
+	health      []app.IngestHealth
+}
+
+func (f fakeWorldIndex) WorldRecordsPublishedSince(context.Context, time.Time) ([]app.WorldRecord, error) {
+	f.src.calls++
+	if f.src.err != nil {
+		return nil, f.src.err
+	}
+	seen := time.Unix(1_700_000_500, 0).UTC()
+	var out []app.WorldRecord
+	for _, r := range f.src.rows {
+		refs := append([]string(nil), r.AffectedRefs...)
+		for _, name := range r.Affected {
+			refs = append(refs, ":"+name)
+		}
+		modified := ""
+		if !r.Modified.IsZero() {
+			modified = r.Modified.Format(time.RFC3339Nano)
+		}
+		st, err := domain.NewSourceStatement(domain.SourceStatement{
+			Source: "nvd", SourceID: r.CVE, CVEs: []string{r.CVE}, Summary: r.Summary, Score: r.Score, Severity: r.Severity,
+			Published: domain.CanonicalTime(r.Published.Format(time.RFC3339Nano)), Modified: domain.CanonicalTime(modified),
+			CWEs: r.Weaknesses, Affected: refs,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, app.WorldRecord{CVE: r.CVE, Statement: st, FirstSeenAt: seen, LastSeenAt: seen, FirstNamedBy: "nvd", FirstNamedAt: seen})
+	}
+	return out, nil
+}
+
+func (fakeWorldIndex) CardedCVEs(context.Context, []string) (map[string]struct{}, error) {
+	return map[string]struct{}{}, nil
+}
+
+func (f fakeWorldIndex) IngestCheckpoints(context.Context) ([]app.IngestCheckpoint, error) {
+	return f.checkpoints, nil
+}
+
+func (f fakeWorldIndex) IngestHealthRows(context.Context) ([]app.IngestHealth, error) {
+	return f.health, nil
+}
+
+// psirtFromIndex wires the alert over a stored index.
+func psirtFromIndex(index app.WorldIndexStore, fed bool) *app.PSIRTService {
+	world := app.NewWorldIndexService(index, feedClock{}, fed, time.Hour)
+	return app.NewPSIRTService(world, psirtEstate{}, psirtSBOMs{}, psirtInv{}, nil, feedClock{})
+}
+
+func psirtServer(t *testing.T, src *fakePublishedSrc, wirePSIRT bool) *httptest.Server {
 	t.Helper()
 	repo := fakeRepo{card: sampleCard(t), found: true}
 	h := knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{}))
-	if src != nil {
-		pub := app.NewPublishedService(src, repo, feedClock{})
-		h = h.WithPublished(pub)
-		if wirePSIRT {
-			h = h.WithPSIRT(app.NewPSIRTService(pub, psirtEstate{}, psirtSBOMs{}, psirtInv{}, nil, feedClock{}))
-		}
+	if src != nil && wirePSIRT {
+		h = h.WithPSIRT(psirtFromIndex(fakeWorldIndex{src: src}, true))
 	}
 	srv := httptest.NewServer(h.Router())
 	t.Cleanup(srv.Close)
@@ -48,8 +100,8 @@ func psirtServer(t *testing.T, src app.PublishedSource, wirePSIRT bool) *httptes
 }
 
 // EDR-PSIRT-01 P2: the alert answers original score + rating, the CWE word, the matched
-// components, never a Themis score; it validates the floor, caches a repeat, and answers 503 /
-// 502 like the world read it is built on.
+// components, never a Themis score; it validates the floor, caches a repeat, and answers 503
+// when it is not wired and 502 when the stored index cannot be read (EDR-PSIRT-02 I1).
 func TestGetPSIRTAlerts(t *testing.T) {
 	src := &fakePublishedSrc{rows: []app.PublishedCVE{
 		{CVE: "CVE-2026-1", Published: time.Unix(1_700_000_000, 0).UTC(), Summary: "flaw", Severity: "critical", Score: 9.8,
@@ -80,11 +132,12 @@ func TestGetPSIRTAlerts(t *testing.T) {
 		} `json:"alerts"`
 		EstateUnavailable bool   `json:"estate_unavailable"`
 		Table             string `json:"issue_type_table"`
+		Fed               *bool  `json:"fed"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Alerts) != 2 || out.EstateUnavailable || out.Table == "" {
+	if len(out.Alerts) != 2 || out.EstateUnavailable || out.Table == "" || out.Fed == nil || !*out.Fed {
 		t.Fatalf("out = %+v", out)
 	}
 	a := out.Alerts[0]
@@ -108,13 +161,111 @@ func TestGetPSIRTAlerts(t *testing.T) {
 	if s, _ := get(t, srv.URL+"/psirt/alerts?min_severity=urgent"); s != http.StatusBadRequest {
 		t.Errorf("bad floor = %d, want 400", s)
 	}
-	if s, _ := get(t, psirtServer(t, &fakePublishedSrc{err: errors.New("nvd down")}, true).URL+"/psirt/alerts"); s != http.StatusBadGateway {
-		t.Errorf("world down = %d, want 502", s)
+	if s, _ := get(t, psirtServer(t, &fakePublishedSrc{err: errors.New("db down")}, true).URL+"/psirt/alerts"); s != http.StatusBadGateway {
+		t.Errorf("index unreadable = %d, want 502", s)
 	}
 	if s, _ := get(t, psirtServer(t, src, false).URL+"/psirt/alerts"); s != http.StatusServiceUnavailable {
 		t.Errorf("not wired = %d, want 503", s)
 	}
 	if s, _ := get(t, psirtServer(t, nil, false).URL+"/psirt/alerts"); s != http.StatusServiceUnavailable {
 		t.Errorf("no source = %d, want 503", s)
+	}
+}
+
+// EDR-PSIRT-02 I1: the read says whether the index is fed and what each source's worker has
+// stored, and every alert names the source records behind it, each with its own score and with
+// first-seen kept apart from published. A node whose worker is off answers 200 with fed=false
+// and an empty list: "not fed" is stated, never shown as "no alerts".
+func TestGetPSIRTAlerts_FedCoverageAndSources(t *testing.T) {
+	now := feedClock{}.Now()
+	src := &fakePublishedSrc{rows: []app.PublishedCVE{
+		{CVE: "CVE-2026-1", Published: now.Add(-time.Hour), Severity: "high", Score: 7.4},
+	}}
+	index := fakeWorldIndex{src: src,
+		checkpoints: []app.IngestCheckpoint{
+			{Source: "nvd", Walk: app.WalkPublished, CoveredFrom: now.Add(-720 * time.Hour), CoveredUpTo: now.Add(-time.Minute)},
+			{Source: "nvd", Walk: app.WalkModified, CoveredFrom: now.Add(-24 * time.Hour), CoveredUpTo: now.Add(-2 * time.Minute)},
+			{Source: "vendor-a", Walk: app.WalkPublished, CoveredFrom: now.Add(-720 * time.Hour), CoveredUpTo: now.Add(-48 * time.Hour)},
+		},
+		health: []app.IngestHealth{
+			{Source: "nvd", LastSuccessAt: now.Add(-time.Minute)},
+			{Source: "vendor-a", LastError: "status 503", ConsecutiveFailures: 3},
+		},
+	}
+	repo := fakeRepo{card: sampleCard(t), found: true}
+	serve := func(svc *app.PSIRTService) *httptest.Server {
+		h := knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).WithPSIRT(svc)
+		srv := httptest.NewServer(h.Router())
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	type coverage struct {
+		Source        string     `json:"source"`
+		Status        string     `json:"status"`
+		CoveredFrom   *time.Time `json:"covered_from"`
+		CoveredUpTo   *time.Time `json:"covered_up_to"`
+		ChangesUpTo   *time.Time `json:"changes_up_to"`
+		LastSuccessAt *time.Time `json:"last_success_at"`
+		LastError     *string    `json:"last_error"`
+	}
+	var out struct {
+		Fed      bool       `json:"fed"`
+		Coverage []coverage `json:"coverage"`
+		Alerts   []struct {
+			Cve          string     `json:"cve"`
+			FirstNamedBy *string    `json:"first_named_by"`
+			FirstNamedAt *time.Time `json:"first_named_at"`
+			Sources      []struct {
+				Source      string     `json:"source"`
+				SourceID    string     `json:"source_id"`
+				Status      string     `json:"status"`
+				Score       *float64   `json:"score"`
+				Severity    *string    `json:"severity"`
+				Published   *time.Time `json:"published"`
+				Modified    *time.Time `json:"modified"`
+				FirstSeenAt *time.Time `json:"first_seen_at"`
+				LastSeenAt  *time.Time `json:"last_seen_at"`
+			} `json:"sources"`
+		} `json:"alerts"`
+		OlderNotRead *int `json:"older_not_read"`
+	}
+	status, body := get(t, serve(psirtFromIndex(index, true)).URL+"/psirt/alerts")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Fed || len(out.Coverage) != 2 || len(out.Alerts) != 1 || out.OlderNotRead != nil {
+		t.Fatalf("out = %+v", out)
+	}
+	if c := out.Coverage[0]; c.Source != "nvd" || c.Status != "ok" || c.CoveredFrom == nil || c.CoveredUpTo == nil || c.ChangesUpTo == nil || c.LastSuccessAt == nil || c.LastError != nil {
+		t.Errorf("nvd coverage = %+v", c)
+	}
+	if c := out.Coverage[1]; c.Source != "vendor-a" || c.Status != "failing" || c.LastError == nil || *c.LastError != "status 503" || c.ChangesUpTo != nil || c.LastSuccessAt != nil {
+		t.Errorf("a failing source names itself and its error: %+v", c)
+	}
+	a := out.Alerts[0]
+	if a.FirstNamedBy == nil || *a.FirstNamedBy != "nvd" || a.FirstNamedAt == nil || len(a.Sources) != 1 {
+		t.Fatalf("alert = %+v", a)
+	}
+	s := a.Sources[0]
+	if s.Source != "nvd" || s.SourceID != "CVE-2026-1" || s.Status != "published" || s.Score == nil || *s.Score < 7.39 || s.Severity == nil ||
+		s.Published == nil || s.Modified != nil || s.FirstSeenAt == nil || s.LastSeenAt == nil || s.FirstSeenAt.Equal(*s.Published) {
+		t.Errorf("source = %+v", s)
+	}
+
+	// The worker is off and nothing was ever stored.
+	status, body = get(t, serve(psirtFromIndex(fakeWorldIndex{src: &fakePublishedSrc{}}, false)).URL+"/psirt/alerts")
+	var empty struct {
+		Fed      *bool       `json:"fed"`
+		Coverage *[]coverage `json:"coverage"`
+		Alerts   *[]struct{} `json:"alerts"`
+	}
+	if err := json.Unmarshal(body, &empty); err != nil || status != http.StatusOK {
+		t.Fatalf("not fed: status %d, %v", status, err)
+	}
+	if empty.Fed == nil || *empty.Fed || empty.Coverage == nil || len(*empty.Coverage) != 0 || empty.Alerts == nil || len(*empty.Alerts) != 0 {
+		t.Errorf("not fed must be stated, with [] and not null lists: %s", body)
 	}
 }

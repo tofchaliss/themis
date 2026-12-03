@@ -25,9 +25,10 @@ type EstateProducts interface {
 	ReleaseProducts(ctx context.Context) (map[string]ProductRef, error)
 }
 
-// latestPublished is the slice of PublishedService the alert reads.
-type latestPublished interface {
-	LatestPublished(ctx context.Context, days int) ([]PublishedCVE, int, error)
+// worldListing is the stored world index as the alert reads it (EDR-PSIRT-02 I1): the lines of
+// a window, with no call to any source.
+type worldListing interface {
+	Listing(ctx context.Context, days int) (WorldListing, error)
 }
 
 // EngineMatch is one release component the Themis engine has already matched a CVE to.
@@ -58,10 +59,17 @@ type PSIRTMatch struct {
 // original (source) score, and the product components it may hit. No Themis score (owner B).
 type PSIRTAlert struct {
 	PublishedCVE
-	// ScoreSource names where Score came from: "nvd", or "cve.org" when a CVE.org rating was
-	// higher or NVD had none (owner A: the highest source score wins).
+	// ScoreSource names where Score came from: the index source that stated it ("nvd"), or
+	// "cve.org" when a CVE.org rating was higher or the index had none (owner A: the highest
+	// source score wins).
 	ScoreSource string
 	Matches     []PSIRTMatch
+	// Sources are the stored source records that name this CVE, each with its own score and
+	// status (EDR-PSIRT-02 D2). FirstNamedBy / FirstNamedAt say which source first named the
+	// identifier and when Themis saw that — never the same thing as Published.
+	Sources      []LineSource
+	FirstNamedBy string
+	FirstNamedAt time.Time
 }
 
 // PSIRTResult is the alert list plus what the page must say beside it.
@@ -72,9 +80,12 @@ type PSIRTResult struct {
 	EstateUnavailable bool
 	// LookupsSkipped counts rows that needed a CVE.org lookup beyond the per-call cap.
 	LookupsSkipped int
-	// OlderNotRead counts the window's oldest CVEs the world source did not read: its page
-	// budget keeps the newest (EDR-PSIRT-01 P4).
-	OlderNotRead int
+	// Fed reports whether the ingest worker is switched on for this node. When it is not, the
+	// list is whatever an earlier run stored, and the page says it is not fed.
+	Fed bool
+	// Coverage states, per source, what the worker has stored: "not covered" must never read
+	// as "no match" (EDR-PSIRT-02 D3.6).
+	Coverage []SourceCoverage
 }
 
 // Bounds of one alert read. The CVE.org lookups run only for rows NVD left without a score or
@@ -98,11 +109,13 @@ const (
 	PSIRTCVEOrgTTL = 6 * time.Hour
 )
 
-// PSIRTService builds the PSIRT early alert (EDR-PSIRT-01 P2). It reads the live world list,
-// fills gaps from CVE.org, and name-matches each CVE against the estate's components. It stores
-// nothing (EDR-KNOWLEDGE-01 D5) and decides nothing.
+// PSIRTService builds the PSIRT early alert (EDR-PSIRT-01 P2). It reads the STORED world index
+// (EDR-PSIRT-02 I1: no source is walked on a page view, so no CVE is lost to a read limit),
+// fills gaps from CVE.org, and name-matches each CVE against the estate's components. It
+// decides nothing. The CVE.org gap filling is still a bounded lookup on the read; it becomes a
+// queue in step I2.
 type PSIRTService struct {
-	published latestPublished
+	world     worldListing
 	estate    EstateProducts
 	sboms     ReleaseSBOMSource
 	inventory InventoryReader
@@ -135,8 +148,8 @@ type productComponents struct {
 
 // NewPSIRTService wires the alert. A nil estate, SBOM source or inventory reader lists the
 // world rows with EstateUnavailable set.
-func NewPSIRTService(published latestPublished, estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, cveorg CVERecordSource, clock Clock) *PSIRTService {
-	return &PSIRTService{published: published, estate: estate, sboms: sboms, inventory: inventory, cveorg: cveorg, clock: clock}
+func NewPSIRTService(world worldListing, estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, cveorg CVERecordSource, clock Clock) *PSIRTService {
+	return &PSIRTService{world: world, estate: estate, sboms: sboms, inventory: inventory, cveorg: cveorg, clock: clock}
 }
 
 // WithEngine adds the engine's own matches: a CVE Themis already filed shows the products its
@@ -150,19 +163,17 @@ func (s *PSIRTService) WithEngine(e EngineMatches) *PSIRTService {
 // minSeverity ("critical" | "high" | "medium" | "low"; "" = "high"), sorted by score, then
 // newest first, each with the product components it may hit.
 func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string) (PSIRTResult, error) {
-	rows, notRead, err := s.published.LatestPublished(ctx, days)
+	listing, err := s.world.Listing(ctx, days)
 	if err != nil {
 		return PSIRTResult{}, err
 	}
 	floor := severityFloor(minSeverity)
-	alerts := make([]PSIRTAlert, len(rows))
-	for i, r := range rows {
-		alerts[i] = PSIRTAlert{PublishedCVE: r}
-		if r.Score > 0 {
-			alerts[i].ScoreSource = "nvd"
-		}
+	alerts := make([]PSIRTAlert, len(listing.Lines))
+	for i, l := range listing.Lines {
+		alerts[i] = PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
+			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt}
 	}
-	res := PSIRTResult{OlderNotRead: notRead}
+	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage}
 	res.LookupsSkipped = s.fillFromCVEOrg(ctx, alerts, floor)
 
 	products, releaseOf, estateErr := s.products(ctx)

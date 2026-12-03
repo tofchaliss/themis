@@ -601,7 +601,10 @@ three angles, and two of them proposed fixes that would not have worked.
   window. **Not taken (owner, 2026-12-01):** a bigger page only moves the limit, and the page
   is 200 because wide windows at the full size were reset by the source. The fix is step I1 of
   EDR-PSIRT-02 (a stored world index filled by a background worker). See EDR-PSIRT-01, P4
-  second round, cause 1.
+  second round, cause 1. **Fix built 2026-12-03 (step I1):** the alert reads a
+  stored index that a worker fills in one-day slices with a checkpoint, so there is no page
+  budget left to cut a window; `older_not_read` is gone from the API. **Stays open until the
+  VM check** (EDR-PSIRT-02 section 7.6): the 11-day-old High CVE must be in the list.
 
 - [ ] **PSIRT intelligence and triage** (id `PSIRT-INTEL-1`, owner 2026-12-01, feature). The
   alert does discovery, matching and showing in one page read, stores nothing and matches by
@@ -617,7 +620,33 @@ three angles, and two of them proposed fixes that would not have worked.
   handling for cards is unchanged), three identities (source record, world CVE index,
   Security Issue), the severity the opening rule reads, workstreams per associated product,
   a reason on every close, a duplicate check at report intake (P-6, P-7). Open choices O1-O6. Steps I0
-  (this record) to I9, each on the owner's go.
+  (this record) to I9, each on the owner's go. **Step I1 built 2026-12-03** (owner go, with
+  O1, O2, O4, O5, O6 answered as proposed): the stored source records with history, the world
+  index, the ingest worker, and the alert reading the index (EDR-PSIRT-02 section 7). Next: the
+  I1 VM check, then I2 (the CVE.org enrichment queue) on the owner's go.
+
+- [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
+  2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13
+  months, and a row, a source record or any of its history that a candidate, a card, a join, an
+  alias or a case refers to is never pruned. Step I1 prunes nothing. No row can be 13 months
+  old before 2028-01, and nothing points at an index row until I3, I5 and I9 exist, so the one
+  rule that matters could not be tested yet. Build the pruner when the first thing that can
+  point at a row exists, with a test that a referenced row survives at any age.
+
+- [ ] **A longer PSIRT history is a separate run that does not exist yet** (id
+  `PSIRT-BACKFILL-1`, 2026-12-03, feature). The owner answered O6 of EDR-PSIRT-02: history
+  beyond the first 30 days is an operator-started run. Step I1 reads `THEMIS_PSIRT_BACKFILL_DAYS`
+  on the first run only, and the modified-date walk takes in no record published before the
+  covered range. To build: a one-time run that walks an older publish-date range in one-day
+  slices and then moves the covered start back, with its own progress line.
+
+- [ ] **Every NVD client paces itself, so together they can pass NVD's limit** (id
+  `KN-NVD-PACE-1`, 2026-12-03, S3). The per-CVE enrichment, the gather, the latest-published
+  read, the optional discovery and now the PSIRT worker each build their own NVD client, and
+  the request gap is kept per client. With one key NVD allows 50 calls in 30 seconds for all
+  of them together. A refused call fails its sweep or slice and is retried, so nothing is
+  lost, but a busy hour is slower than it needs to be. Fix: one shared pacer per NVD base URL
+  and key.
 
 - [ ] **Bulletin history names the dashboard key, not the GUI user** (id
   `PSIRT-BULLETIN-ACTOR-1`, 2026-11-24). A bulletin changed in the GUI is recorded with the

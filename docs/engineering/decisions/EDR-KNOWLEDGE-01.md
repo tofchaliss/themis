@@ -190,6 +190,19 @@ card whose CVE last changed outside the window was never reachable by the walk a
 ADR basis: unchanged — this restores D5's own per-card enrichment rule rather than amending it. Book I
 §3.1–3.3 (relevance) applies with more force, not less.
 
+**Amendment (2026-12-03, by the owner's answer Q3 in EDR-PSIRT-02 D2; step I1 built).** D5 bounds
+**cards** by relevance and that is unchanged: a card is still created only by correlation or by an
+explicit gather, and no feed is mirrored into cards. What is new is a second, separate thing: the
+**PSIRT source records** (`psirt_source_statements`, migration 000015), a slim list of what the
+world published — id, dates, source status, a short summary, that source's own score, CWE ids and
+affected names, with every earlier version kept. A source record is **not a card**: it carries no
+Proposal, is never reconciled, has no ranges and no lifecycle, and nothing in Governance reads it.
+It answers "what was published, and did we read all of it", and it exists because a list that is
+read live on a page view cannot be complete (PSIRT-WINDOW-1). The worker that fills it is opt-in
+(`THEMIS_PSIRT_INGEST_ENABLED`). The window walk it uses is the shape this section retired for
+**enrichment**; it is used here for a different job, listing, where asking by id is not possible
+because the ids are what is being discovered.
+
 ### D6 — One ACL per feed translating into a single common Proposal, typed by kind
 
 Decision:

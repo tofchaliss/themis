@@ -2,6 +2,10 @@
 // engine. CVEs the world published recently with a critical or high ORIGINAL (source) score,
 // each with the product components it MAY hit by name. No Themis score anywhere (owner B):
 // the team assesses after the alert, and the engine decides.
+//
+// Since EDR-PSIRT-02 I1 the list is read from a STORED index that a background worker fills.
+// So the card says whether the index is fed and what each source's worker has stored: a list
+// is never shown as complete beyond that, and "not covered" is never shown as "no match".
 import { useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +18,7 @@ import { Paged } from "@/components/pager";
 import { Empty, ErrorPanel } from "@/components/states";
 import { ago, when } from "@/components/when";
 import { BulletinForm, BulletinTable, canEditBulletins, type BulletinDraft } from "@/components/bulletins";
-import { useBulletins, usePSIRTAlerts, useWhoAmI, type Bulletin, type FeedHealth, type PSIRTAlert } from "@/lib/queries";
+import { useBulletins, usePSIRTAlerts, useWhoAmI, type Bulletin, type FeedHealth, type PSIRTAlert, type PSIRTAlerts } from "@/lib/queries";
 import { asArray } from "@/lib/utils";
 
 export const PSIRT_WINDOWS = [1, 7, 30] as const;
@@ -194,6 +198,58 @@ function Table({
   );
 }
 
+type Coverage = NonNullable<PSIRTAlerts["coverage"]>[number];
+
+/** What is wrong with the stored index, one line per fact; empty when it is fed and current. An
+ * older Knowledge node states neither `fed` nor `coverage` and gets no line. */
+export function indexGaps(data: PSIRTAlerts | null | undefined, days: number, now = Date.now()): string[] {
+  if (!data || data.fed === undefined) return [];
+  const out: string[] = [];
+  const coverage = asArray<Coverage>(data.coverage);
+  if (!data.fed) {
+    out.push(
+      "The PSIRT index is not fed on this node, so this list holds only what an earlier run stored. Set THEMIS_PSIRT_INGEST_ENABLED=1 on the Knowledge node.",
+    );
+  } else if (!coverage.length) {
+    out.push("The PSIRT index holds nothing yet: the first run has not stored anything.");
+  }
+  const windowStart = now - days * 86_400_000;
+  for (const c of coverage) {
+    const upTo = c.covered_up_to ? `Stored up to ${when(c.covered_up_to)}; newer CVEs are not listed yet.` : "Nothing is stored yet.";
+    if (c.status === "not_started") out.push(`${c.source}: nothing is stored yet, the first run is still reading.`);
+    else if (c.status === "failing") out.push(`${c.source}: the last run failed${c.last_error ? ` (${c.last_error})` : ""}. ${upTo}`);
+    else if (c.status === "behind") out.push(`${c.source} is behind. ${upTo}`);
+    if (c.covered_from && Date.parse(c.covered_from) > windowStart) {
+      out.push(`${c.source}: CVEs published before ${when(c.covered_from)} are not stored, so the start of this window is not covered.`);
+    }
+  }
+  return out;
+}
+
+function IndexStrip({ data, gaps }: { data: PSIRTAlerts | null | undefined; gaps: string[] }) {
+  if (!data || data.fed === undefined) return null;
+  if (gaps.length) {
+    return (
+      <div role="status" aria-label="PSIRT index" className="flex flex-col gap-1 rounded-lg border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs">
+        {gaps.map((g) => (
+          <span key={g} className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+            {g}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div role="status" aria-label="PSIRT index" className="rounded-lg border border-line px-3 py-1.5 text-xs text-ink-2">
+      {asArray<Coverage>(data.coverage)
+        .map((c) => `${c.source}: stored from ${when(c.covered_from)} to ${when(c.covered_up_to)}`)
+        .join("; ")}
+      .
+    </div>
+  );
+}
+
 export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | undefined; feedsError: boolean }) {
   const [days, setDays] = useState<number>(7);
   const [floor, setFloor] = useState<Floor>("high");
@@ -215,6 +271,8 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
   const rows = tab === "world" ? alerts : matched.filter((a) => !pick || a.matches.some((m) => m.product_id === pick));
   const estateUnavailable = !!q.data?.estate_unavailable;
   const behind = sourcesBehind(feeds);
+  const gaps = indexGaps(q.data, days);
+  const stored = q.data?.fed !== undefined;
   const floorWord = floor === "critical" ? "critical" : "critical or high";
 
   return (
@@ -223,7 +281,11 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
         <CardTitle className="flex flex-wrap items-center gap-2">
           <ShieldAlert className="size-4 text-crit" aria-hidden />
           PSIRT early alert
-          <Badge title="read live from NVD and CVE.org when the page opens; nothing is stored">live, not stored</Badge>
+          {stored ? (
+            <Badge title="read from the stored world index, which a background worker fills; no source is walked when the page opens">stored index</Badge>
+          ) : (
+            <Badge title="read live from NVD and CVE.org when the page opens; nothing is stored">live, not stored</Badge>
+          )}
         </CardTitle>
         <CardDescription className="max-w-prose">
           New CVEs in the world by original score, and the components they may hit by name. Before the Themis engine: the team assesses each one.
@@ -295,11 +357,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             The product inventory could not be read, so no row can say which product it hits. Use All world until it is back.
           </div>
         )}
-        {!!q.data?.older_not_read && (
-          <div className="text-xs text-ink-2">
-            {q.data.older_not_read} older CVEs in this window were not read (the window is larger than one read); the newest are all here.
-          </div>
-        )}
+        <IndexStrip data={q.data} gaps={gaps} />
         {!!q.data?.lookups_skipped && (
           <div className="text-xs text-ink-2">
             {q.data.lookups_skipped} new records were not checked at CVE.org this time (too many at once); they show as NVD gave them.
@@ -325,7 +383,11 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
         ) : q.data === null ? (
           <Empty title="The alert is not available">This Knowledge node has no PSIRT alert read yet. Update it to the current build.</Empty>
         ) : rows.length === 0 ? (
-          behind.length > 0 || feedsError ? (
+          gaps.length > 0 ? (
+            <Empty title="No issue listed, but the PSIRT index is not complete">
+              See the note above. A CVE the index has not stored is not covered, which is not the same as no match.
+            </Empty>
+          ) : behind.length > 0 || feedsError ? (
             <Empty title={`No new issues, but ${behind.length || "some"} ${behind.length === 1 ? "source is" : "sources are"} behind`}>
               The list can be missing issues until the sources catch up.
             </Empty>

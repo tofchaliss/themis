@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { PSIRTCard, sourcesBehind } from "./psirt-card";
+import { indexGaps, PSIRTCard, sourcesBehind } from "./psirt-card";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
 
 const URL7 = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
@@ -80,7 +80,76 @@ describe("sourcesBehind", () => {
   });
 });
 
+describe("indexGaps", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const ok = { source: "nvd", status: "ok" as const, covered_from: "2026-11-03T00:00:00Z", covered_up_to: "2026-12-03T11:00:00Z" };
+  const page = (fed: boolean | undefined, coverage?: unknown[]) =>
+    ({ alerts: [], estate_unavailable: false, lookups_skipped: 0, issue_type_table: "1", fed, coverage }) as never;
+
+  it("says nothing for a fed, current index, and nothing for an older node", () => {
+    expect(indexGaps(page(true, [ok]), 7, now)).toEqual([]);
+    expect(indexGaps(page(undefined), 7, now)).toEqual([]);
+    expect(indexGaps(null, 7, now)).toEqual([]);
+  });
+
+  it("names a node that is not fed, an empty index, and each source that is behind, failing or not started", () => {
+    expect(indexGaps(page(false, []), 7, now)[0]).toMatch(/not fed on this node/);
+    expect(indexGaps(page(true, []), 7, now)).toEqual(["The PSIRT index holds nothing yet: the first run has not stored anything."]);
+    const gaps = indexGaps(
+      page(true, [
+        { source: "nvd", status: "behind", covered_from: "2026-11-03T00:00:00Z", covered_up_to: "2026-12-01T00:00:00Z" },
+        { source: "vendor-a", status: "failing", last_error: "status 503", covered_from: "2026-11-03T00:00:00Z", covered_up_to: "2026-12-01T00:00:00Z" },
+        { source: "vendor-b", status: "failing" },
+        { source: "vendor-c", status: "not_started" },
+      ]),
+      7,
+      now,
+    );
+    expect(gaps).toHaveLength(4);
+    expect(gaps[0]).toMatch(/^nvd is behind\. Stored up to .*newer CVEs are not listed yet\.$/);
+    expect(gaps[1]).toMatch(/^vendor-a: the last run failed \(status 503\)\. Stored up to/);
+    expect(gaps[2]).toBe("vendor-b: the last run failed. Nothing is stored yet.");
+    expect(gaps[3]).toBe("vendor-c: nothing is stored yet, the first run is still reading.");
+  });
+
+  it("says when the window starts before the stored range", () => {
+    const gaps = indexGaps(page(true, [ok]), 60, now);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatch(/^nvd: CVEs published before .* are not stored, so the start of this window is not covered\.$/);
+  });
+});
+
 describe("PSIRTCard", () => {
+  it("says the index is stored and what it covers, and never shows a gap as no match", async () => {
+    const coveredFrom = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    const coveredUpTo = new Date(Date.now() - 60_000).toISOString();
+    mockFetch({
+      [URL7]: [
+        200,
+        {
+          alerts: [],
+          estate_unavailable: false,
+          lookups_skipped: 0,
+          issue_type_table: "1",
+          fed: true,
+          coverage: [{ source: "nvd", status: "ok", covered_from: coveredFrom, covered_up_to: coveredUpTo }],
+        },
+      ],
+    });
+    const { unmount } = renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
+    expect(await screen.findByText("stored index")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "PSIRT index" })).toHaveTextContent(/^nvd: stored from .* to .*\.$/);
+    expect(screen.getByText(/No critical or high CVE in the last 7 days names one of our components/)).toBeInTheDocument();
+    unmount();
+
+    mockFetch({
+      [URL7]: [200, { alerts: [], estate_unavailable: false, lookups_skipped: 0, issue_type_table: "1", fed: false, coverage: [] }],
+    });
+    renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
+    expect(await screen.findByText("No issue listed, but the PSIRT index is not complete")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "PSIRT index" })).toHaveTextContent("The PSIRT index is not fed on this node");
+  });
+
   it("lists the product hits with original score, issue type and component, and the world on its own tab", async () => {
     mockFetch({
       [URL7]: [
@@ -210,7 +279,6 @@ describe("PSIRTCard", () => {
           alerts: [worldOnly],
           estate_unavailable: true,
           lookups_skipped: 3,
-          older_not_read: 7,
           issue_type_table: "1",
         },
       ],
@@ -219,7 +287,6 @@ describe("PSIRTCard", () => {
     expect(await screen.findByText("Products could not be checked")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The product inventory could not be read");
     expect(screen.getByText(/3 new records were not checked at CVE.org/)).toBeInTheDocument();
-    expect(screen.getByText(/7 older CVEs in this window were not read/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /All world/ }));
     expect(screen.getByText("inventory not read")).toBeInTheDocument();
   });

@@ -7,6 +7,12 @@ Status: **ACCEPTED as the CONDITIONAL DESIGN BASELINE — owner decision, 2026-1
 **I4** and **I8** (section 6). **O1 to O10 stay open** until their gates, and baseline acceptance
 answers none of them.
 
+**Step I1 is built (2026-12-03), on the owner's go for that step alone** — the stored source
+records, the world index, the ingest worker and `GET /psirt/alerts` reading the index. The owner
+answered **O1, O2, O4, O5 and O6** with it ("go for all 5"). What was built, every reading made
+while building it, and what is still to check on the VM are in **section 7**. The design above is
+unchanged. **I2 to I9 are not authorised**, and O3 and O7 to O10 stay open for their steps.
+
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
 review of revision 17 found the **lowering** side unspecified, and undoable by the generation it
@@ -54,7 +60,7 @@ decisions on the owner's editorial note, so the contract is read from section 4 
 reconstructed from the history. **On the revision number:** each round's task asks for
 "revision 4"; this is revision 18 because sixteen review rounds and one dependency disclosure
 have followed revision 3, and the number counts revisions of this document.
-Date: 2026-12-01, last revised 2026-12-02
+Date: 2026-12-01, last revised 2026-12-02; section 7 (step I1 as built) added 2026-12-03
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
 EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01 (D5, the Finding seam). Revision 4 adds the
@@ -2075,9 +2081,12 @@ case for an issue that already has one.
 
 ## 5. Open choices for the owner
 
-**O11 is answered; O1 to O10 remain open.** The owner accepted revision 16 as the **conditional
-design baseline** on 2026-12-02 (status line, and O11's row below) and left the other ten to their
-gates — baseline acceptance resolves none of them.
+**O11 is answered, and so are O1 (for index rows), O2, O4, O5 and O6; O3 and O7 to O10 remain
+open.** The owner accepted revision 16 as the **conditional design baseline** on 2026-12-02 (status
+line, and O11's row below) and left the other ten to their gates — baseline acceptance resolved
+none of them. On **2026-12-03** the owner answered the five that belong to step I1, each as its
+proposal stood ("go for all 5"); the rows below say so. O1 comes back at I9 for
+correlation-referenced records, as the gate table already says.
 
 **Nothing below is resolved by being written down here** (the owner's note, every round since
 revision 7). A proposal in the table is what this record recommends and what an implementation
@@ -2088,7 +2097,7 @@ step:
 | Confirmed at | Choices |
 | --- | --- |
 | I0 | ~~O11~~ — **answered 2026-12-02**: conditional on the F1-F4 gates |
-| I1 | O2, O4, O5, O6 — and O1 for index rows |
+| I1 | ~~O2, O4, O5, O6 — and O1 for index rows~~ — **answered 2026-12-03**, each as proposed |
 | I4 | O3, O8 |
 | I6 | O9 |
 | I8 | O7 |
@@ -2119,12 +2128,12 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 
 | # | Choice | Proposal |
 | --- | --- | --- |
-| O1 | How long an index row is kept | 13 months, set by an env variable. **Never pruned, whatever the age:** a row tied to a candidate, a card or a case — and (owner, revision 6) a row whose **source records are referenced by an active issue correlation**, because pruning the index line under a join would leave a Security Issue citing evidence Themis no longer holds. Retention applies to lines nothing points at |
-| O2 | Backfill on first start | 30 days |
+| O1 | How long an index row is kept — **ANSWERED 2026-12-03 (as proposed)** | 13 months, set by an env variable. **Never pruned, whatever the age:** a row tied to a candidate, a card or a case — and (owner, revision 6) a row whose **source records are referenced by an active issue correlation**, because pruning the index line under a join would leave a Security Issue citing evidence Themis no longer holds. Retention applies to lines nothing points at |
+| O2 | Backfill on first start — **ANSWERED 2026-12-03 (as proposed)** | 30 days (`THEMIS_PSIRT_BACKFILL_DAYS`) |
 | O3 | Which candidate rungs gather a card by themselves | Rungs 2 and 3; a rung 4 (name only) candidate waits for a person's click, so a generic name cannot fill the estate with cards. Gathering only fetches the card; the engine alone judges (D5) |
-| O4 | An NVD API key | Needed in practice: without one NVD allows 5 calls in 30 seconds, and the first backfill is slow. An operations setting, not a model decision |
-| O5 | How long the change history of an index row and audit evidence are kept (review) | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned. **And neither is a source record or any of its history while an active issue correlation references it** (owner, revision 6) — the join's evidence *is* the source statement it rested on, so a retention rule that kept the join and dropped the statement would keep an audit trail that cannot be audited. The protection follows the reference, not the age, and it is released when a split removes the last correlation |
-| O6 | A historical backfill beyond the first 30 days (review) | A separate, operator-started run; decided at I1 |
+| O4 | An NVD API key — **ANSWERED 2026-12-03 (as proposed)** | Needed in practice: without one NVD allows 5 calls in 30 seconds, and the first backfill is slow. An operations setting, not a model decision |
+| O5 | How long the change history of an index row and audit evidence are kept (review) — **ANSWERED 2026-12-03 (as proposed)** | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned. **And neither is a source record or any of its history while an active issue correlation references it** (owner, revision 6) — the join's evidence *is* the source statement it rested on, so a retention rule that kept the join and dropped the statement would keep an audit trail that cannot be audited. The protection follows the reference, not the age, and it is released when a split removes the last correlation |
+| O6 | A historical backfill beyond the first 30 days (review) — **ANSWERED 2026-12-03 (as proposed)** | A separate, operator-started run; decided at I1. The run itself is not built in I1 (section 7) |
 | O7 | **New in revision 4.** Which association **states** are told to anyone, and which audience (D9) | **Which states are notification-eligible:** `match` (rung 1) and `candidate:3`, the person-confirmed alias; rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. Since revision 7 this is read as **states, not first associations** (owner P1): an association that is born at rung 4 and later confirmed to rung 3, or judged to rung 1, notifies **on entering** each eligible state, so an escalation is never silent. Three sub-questions ride with it, each one column from either answer: whether re-entering a state after a reversal notifies again (proposal: **no** — announce once per state, so a contested alias cannot mail the team on every toggle); whether **reactivating a retired association** re-announces the states it already announced (proposal: **no** — it is the same association with the same id and the same history, which is the owner's stated default in D9; the opposite reading would make a retirement-and-return a fresh alert); and the audience (proposal: the one the release already resolves to, as a release evaluation does; no new audience). Revision 11 adds two more, both from the owner's P1 and P2 on notification: **which verdict transitions are eligible** (proposal: escalations only — into `affected`, and `cleared → open`; a de-escalation is recorded and shown but not sent, because good news arriving as an alert trains people to ignore alerts), and **whether the explicit re-announce of D9 should exist at all** (proposal: yes, `admin`-scoped and audited, as the only escape from permanent suppression). The event carries the rung, the previous rung and now the previous version status either way, so every answer here is a routing rule and never a contract change |
 | O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
 | O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
@@ -2171,6 +2180,172 @@ how approval might be framed: they are **mandatory gates** on the steps above, a
 baseline authorises none of them. The reason the question was asked rather than assumed is the
 reason it still matters: an unconditional approval would have let four clarifications be read as
 permission to proceed.
+
+## 7. Step I1 as built (2026-12-03)
+
+Built on the owner's go of 2026-12-03 for step I1 ("go for all 5"). Knowledge only. This section
+says what exists, which readings were made where the contract left a choice, and what is not
+done. **No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+### 7.1 The owner's five answers
+
+| | Answer (2026-12-03) | Where it is in the build |
+| --- | --- | --- |
+| O1 | An index row is kept 13 months; a row something points at is never pruned | **Not enforced in code yet** — see 7.4, `PSIRT-RETAIN-1` |
+| O2 | The first run reaches back 30 days | `THEMIS_PSIRT_BACKFILL_DAYS`, default 30 |
+| O4 | An NVD API key is used | The worker reads `THEMIS_NVD_API_KEY`; the start-up log line says whether a key is set, never the key |
+| O5 | History and audit evidence of a record a join, an alias or a case refers to are never pruned | **Nothing is pruned at all in I1** — see 7.4 |
+| O6 | A longer history is a separate, operator-started run | Not built. The modified walk is fenced so it cannot become one by accident (7.3, reading 2) |
+
+### 7.2 What exists
+
+| Part | Where |
+| --- | --- |
+| The statement (class 1), its canonical bytes, the digest, the timestamp rule, current versus history | `internal/knowledge/domain/sourcerecord.go` |
+| The pinned canonical forms and digests (D3.3 "from the first row") | `internal/knowledge/domain/testdata/source_statement_vectors.json` |
+| The worker: slices, pages, checkpoint, reconcile, health | `internal/knowledge/app/psirt_ingest.go` |
+| The index read: one line per CVE, sources side by side, coverage per source | `internal/knowledge/app/psirt_index.go` |
+| The tables | migration `000015_psirt_source_records` (up and down) |
+| The store | `internal/knowledge/adapters/store/psirt_index.go` |
+| NVD as a source of world records, one page of one slice per call | `internal/knowledge/adapters/feed/nvd_world.go` |
+| The alert reads the index | `internal/knowledge/app/psirt.go`, `internal/knowledge/adapters/http/psirt.go`, `api/knowledge.openapi.yaml` |
+| The settings | `cmd/knowledge/main.go`, `deploy/node.env.example` |
+| The card says "stored index", "not fed" and the coverage | `web/dashboard/src/components/psirt-card.tsx` |
+
+The five tables:
+
+| Table | One row is | Key |
+| --- | --- | --- |
+| `psirt_source_statements` | one **statement**: one version of one source record. `content` is the canonical class-1 JSON exactly as digested, so `sha256(content) = digest` can be checked at any time | `statement_id` (an identity column: given at write, never derived from content). One current row per `(source, source_id)`: the partial unique index `WHERE superseded_at IS NULL` |
+| `psirt_statement_cves` | one **assertion**: this statement names this CVE. Append-only | `(statement_id, cve_id)` |
+| `psirt_index_lines` | one **line**: a CVE identifier, and which source and statement first named it, and when Themis saw that. Never deleted | `cve_id` |
+| `psirt_ingest_checkpoints` | how far one walk of one source is **stored** | `(source, walk)` |
+| `psirt_ingest_health` | one source's last attempt, last success, last reconcile, last error, failures in a row | `source` |
+
+The current links of the index are **derived** on read: the assertions of each record's current
+statement. Nothing stores them twice.
+
+### 7.3 Readings made while building
+
+Each is a choice the contract left open or a place where two sentences of it met. They are listed
+so the owner sees them, not so they stand unseen.
+
+1. **Task 1.7, "can the existing NVD watch feed the index": there is no such watch any more.**
+   The modified-since watch was replaced by per-CVE enrichment (EDR-KNOWLEDGE-01 D5a);
+   `NVDClient.ChangedSince` is still in the code and nothing calls it. So there is no walk to
+   share. The index worker runs the only window walks: one by publish date, one by modified date,
+   as D3.4 says.
+2. **The modified walk takes in only what the publish walk covers.** NVD's modified walk returns
+   every record changed that day, however old — about 3,000 a day against about 550 new ones. A
+   record published **before** the covered range is applied only if Themis already holds it, and
+   is otherwise left out (`skipped_not_in_range` in the log). Without this the index would fill
+   with an arbitrary part of the past, which is the historical backfill the owner said is a
+   separate run (O6). The index is therefore exactly: every record published since the backfill
+   start, with its later changes.
+3. **The modified walk starts at the moment the first run starts**, and that moment is saved
+   before the backfill reads anything. A record the backfill already read and the source changes
+   afterwards is then inside the modified walk, even if the first run is cut off half way.
+4. **Each walk starts one hour before its checkpoint**, and once a day both walks go over the last
+   `THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS` days again. A source can show a record a little after
+   the time it stamps on it; writes are idempotent, so reading a stretch twice costs unchanged
+   re-reads and loses nothing. The checkpoint itself never moves back: the store refuses it.
+5. **A slice whose total changes between two of its pages is read again from its first page.** A
+   record that leaves a slice while it is paged shifts every later offset by one, and one row
+   would be stepped over without any error. An **empty page before the source's own total** is an
+   error too, never the end of the slice. Both leave the checkpoint where it is.
+6. **A slice is tried three times in one run** (5 seconds, then 20 seconds apart). After that the
+   run ends, health says failing with the error, and the next run starts at the same slice. A
+   failed run is tried again after one minute, doubling up to the poll interval.
+7. **"A revert is a new statement" and "an older `modified` does not become current" meet in one
+   case**: a source that states old content again **with its old `modified`**. By D3.3's order
+   that statement is older than the current one, so it is stored as history and is **not**
+   current. To keep it from being stored again on every poll, an older statement that is already
+   **the last one written** for its record is not written a second time (outcome `repeated`; its
+   `last_seen_at` moves). A revert that is **newer** — a later `modified`, or no `modified` at all
+   and a later read — becomes current as a new statement with a repeated digest, as D3.3 says.
+   Both paths are in the store test on real Postgres.
+8. **Comparing a statement that has a `modified` with a current one that has none**: the two
+   ordering instants are compared (the incoming `modified` against the current row's `published`,
+   or its first-seen time). D3.3 fixes the order of the keys and the rule that a missing
+   `modified` never displaces a present one; it does not spell this crossing out.
+9. **NVD writes its timestamps without a zone** (`2026-11-19T07:17:11.740`) and documents them as
+   UTC. The NVD reader appends `Z` and keeps every digit; the domain then applies the rule of
+   D3.3 unchanged. The same string with no zone, arriving from any other source, is **not** RFC
+   3339 and is kept verbatim.
+10. **A leap second and a timestamp finer than a nanosecond are digested verbatim, and still
+    order.** For ordering only, `:60` is the second after `:59`, and a finer fraction is cut to
+    nanoseconds (which can tie, never reverse). An unparseable timestamp does not order at all.
+11. **The summary is bounded at 1,000 characters, and lists are de-duplicated as well as sorted.**
+    Both are part of the canonical form and are pinned by the fixture. A source that repeats a
+    list entry has not changed its statement.
+12. **One score per NVD record**: the one `extractNVDCVSS` already selects (3.1, then 3.0, 4.0,
+    2; NVD's own before the CNA's). The record is slim; every metric of every version stays where
+    it is, in the source ratings of EDR-SCORING-01, for cards.
+13. **The affected names are NVD's application products with their vendors** (`vendor:product`),
+    the same list the alert matched on before. A record NVD has not analysed yet has none.
+14. **`publication_status` is derived**, per source, from that source's current statement
+    (`published`, `rejected`, `withdrawn`). `named_only` cannot occur while NVD is the only
+    source: it needs a source that names a CVE it has no record for, which is step I7.
+15. **A rejected record is stored and is not an alert line.** A line is listed when at least one
+    source has a live record for it. Absence from a feed changes nothing on any record (D3.6):
+    there is no code path from "not in this page" to a status.
+16. **A line's published date is the earliest any live source states**, its modified date the
+    latest, and its score the highest stated with that source named (the owner's choice A of
+    EDR-PSIRT-01). With one source these are simply NVD's.
+17. **The CVE.org lookup on the read is still there.** Section 6 gives "no lookups on a page
+    view" to step I2, so I1 keeps `fillFromCVEOrg` with its cap of 200 and its 20-second budget.
+    Task 1.10's "triggers no source call" is therefore true of the **world list** and not yet of
+    the gap filling. `lookups_skipped` will read **higher** than before, because the window is
+    now whole: that number is what I2 removes.
+18. **`enrichment_state` exists and nothing writes it** (default `none`). The attempt counter and
+    the last error of an enrichment lookup arrive with the queue in I2.
+19. **Health is PSIRT's own table, per source**, and is shown on the alert read. It is not put
+    into `GET /feeds`: that report grades card feeds by tier, and a world-list worker has no tier.
+    The worker does record the usual poll metric, under `psirt-nvd`.
+20. **`behind` means the last stored slice is older than two poll intervals plus one hour.**
+21. **The first backfill walks forward, oldest day first.** While it runs, the newest days are
+    the last to arrive; the coverage line says how far it is.
+22. **`GET /psirt/alerts` changed**: `older_not_read` is gone (nothing is left unread); `fed`,
+    `coverage[]`, and per alert `sources[]`, `first_named_by`, `first_named_at` are new. A node
+    whose worker is off answers **200 with `fed: false`**, not 503: "not fed" is a fact the page
+    states. 503 is left for a node that does not serve the alert at all.
+23. **`GET /faultlines/published-recently` is untouched.** The "latest published" panel still
+    reads NVD live with its page budget. It is not the PSIRT alert and not part of I1.
+
+### 7.4 Not done, on purpose
+
+- **Retention (O1, O5) is answered and not enforced.** No row can be 13 months old before
+  2028-01, and nothing yet points at an index row (candidates, joins and cases are I3, I5, I9), so
+  a pruner written now could not be tested against the one rule that matters — never prune what
+  something points at. Nothing is pruned at all until it is built. Backlog `PSIRT-RETAIN-1`.
+- **The operator-started historical backfill (O6)** is not built. Backlog `PSIRT-BACKFILL-1`.
+- **Every NVD client paces itself.** The worker, the per-CVE enrichment, the gather and the
+  latest-published read each hold their own client, so together they can ask faster than one key
+  allows. This was already so before I1; the worker adds one more. A refused call fails its slice,
+  which is retried. Backlog `KN-NVD-PACE-1`.
+- **CVE.org is not an index source yet.** Its records enter the index with the queue in I2.
+
+### 7.5 What the tests prove
+
+| Claim | Test |
+| --- | --- |
+| The canonical form and digest, over stored fixtures, with the vectors D3.3 names | `TestCanonicalTimeVectors`, `TestSourceStatementCanonicalVectors` (the fixture's digests were computed outside the code under test) |
+| One instant, one digest; two instants a millisecond apart, two digests | `TestCanonicalTimeSameInstantOneDigestDifferentInstantsDiffer` |
+| Every class-1 field changes the digest; reordering or repeating a list entry does not | `TestSourceStatementNormalForm` |
+| The order of current versus history, all crossings | `TestStatementOrderSupersedes`, `TestDecideStatement` |
+| On real Postgres: retry, revision, sub-second revision, older statement, repeated digest, exactly one current row, `sha256(content) = digest` | `TestSourceStatements_CurrentAndHistory` |
+| On real Postgres: one advisory, three CVEs, one record; a dropped CVE keeps its line; two sources on one line | `TestWorldIndex_LinesAndLinks` |
+| On real Postgres: a failed slice is not skipped, the checkpoint survives a restart and never moves back | `TestPSIRTIngest_CheckpointAndHealthOnPostgres` |
+| Slices, pages, the moved slice, the short page, backoff, the fenced modified walk | `internal/knowledge/app/psirt_ingest_test.go` |
+| Coverage per source; a rejected line is left out | `internal/knowledge/app/psirt_index_test.go` |
+| The wire: `fed`, `coverage`, `sources`; not fed is 200 | `TestGetPSIRTAlerts_FedCoverageAndSources` |
+| The migration goes down and up | `TestMigration_DownUp` |
+
+### 7.6 VM check (task 1.13) — not run yet
+
+To be filled in when the owner has run it: the 11-day-old High CVE of section 1 is in the index;
+no row is lost to a read limit; "stored from … to …" is stated per source; the checkpoint survives
+a restart. `PSIRT-WINDOW-1` closes with that result, not before.
 
 ## Appendix A — Review record
 
