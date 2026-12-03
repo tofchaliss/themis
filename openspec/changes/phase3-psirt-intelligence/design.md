@@ -35,6 +35,12 @@ how the steps map to the code; it decides nothing.
   single-row `active_verdict_generation` fence and `verdict_fence_audit` as further migrations
   (up and down, reversible). The verdict is computed outside the transaction, which is the
   EDR-EVENTBUS-01 D5 read/write phase separation, and the six writes commit inside one.
+  **The concurrency contract the code implements is D9 *as corrected* by the owner's reviews of
+  2026-12-03 and the round before it** — lock order decides, for an input-writer advance, a fence
+  advance and an administrative lowering alike, and a waiting transaction is invisible to the
+  holder. That correction to the record is a **prerequisite to I4**, not part of this change
+  (tasks 4.0, 4.0a), and the regression that gates the step is enumerated as 12 scenarios /
+  19 test cases (task 4.11).
 - **I5** lives in **Governance** only: the Case, its product workstreams, the release exposures
   and the triage state are a new domain model with its own migrations after
   `000032_rebuild_recommendations`. The Finding and the Position are unchanged — a case links to
@@ -52,7 +58,9 @@ how the steps map to the code; it decides nothing.
   `internal/communication/adapters/inbound/consumer.go` — so the second one on the `knowledge`
   stream follows the shape of Governance's `CommunicationSubscription`
   (`internal/governance/adapters/inbound/consumer.go`), with a second reader in
-  `cmd/communication/main.go` beside the one `readerLoop` it starts today.
+  `cmd/communication/main.go` beside the one `readerLoop` it starts today. The existing
+  `governance` binding's interest filter, cursor, retry handling and delivery idempotency must be
+  provably unchanged by the addition (task 8.6a).
 - **I9** crosses Knowledge and Governance: the Security Issue, its identifiers, the recorded and
   reversible joins, report intake and the Case-lifecycle events. D11 leaves one thing open for
   this step and it is designed there before any table — how the Faultline card, which today is

@@ -3,8 +3,8 @@
 No `specs/` deltas — archive with `openspec archive phase3-psirt-intelligence --skip-specs -y`.
 Every step waits for the owner's go and lands as its own PR, with its VM check.
 
-**Baseline acceptance authorises none of this.** The owner accepted EDR-PSIRT-02 **revision 16**
-as the *conditional* design baseline (O11, 2026-12-02): I1, I3, I4, I5 and I9 each add tables or
+**Acceptance of the conditional design baseline authorises none of this.** The owner accepted
+EDR-PSIRT-02 **revision 16** as the accepted conditional design baseline (O11, 2026-12-02): I1, I3, I4, I5 and I9 each add tables or
 change a domain model and an API, so each is asked again — why, alternatives, impact, files —
 before it is built (CLAUDE.md "must ask"), and **F1–F4 are gates on the steps named below**, not
 advice. The order of the sequence is not what makes an approval unnecessary: agreement at I0 is
@@ -15,16 +15,17 @@ agreement about shape, never about a table.
 - [x] 0.1 EDR-PSIRT-02 is the record this change is built from: section 4 (D1–D15) is the
   contract, section 5 the owner choices, section 6 the sequence. Backlog `PSIRT-INTEL-1`, and
   `PSIRT-WINDOW-1` is the reported fault I1 closes.
-- [x] 0.2 **The baseline is revision 16**, and the owner's **conditional acceptance** of it is
-  recorded, not assumed: O11, answered 2026-12-02 — "I accept revision 16 as the conditional
-  design baseline". It authorises no implementation, approves no domain model, and answers none
-  of O1–O10.
-- [x] 0.2a **Revisions 17 and 18 are corrections inside that baseline, not a new one.** 17 made
-  the fence advance a compare-and-advance under the row lock; 18 specified the pinned
-  administrative lowering. Both land **within F4's existing gate**, add no owner choice, replace
-  no accepted part of revision 16, and **authorise nothing on their own** — the current text of
-  the record is read as the contract, and the decision of record is still revision 16's
-  acceptance. The same holds for the correction task 4.16 carries.
+- [x] 0.2 **The accepted conditional design baseline is revision 16**, and the owner's acceptance
+  of it is recorded, not assumed: O11, answered 2026-12-02 — "I accept revision 16 as the
+  conditional design baseline". It authorises no implementation, approves no domain model, and
+  answers none of O1–O10.
+- [x] 0.2a **Revisions 17 and 18 are corrections inside that accepted conditional design
+  baseline, not a new one.** 17 made the fence advance a compare-and-advance under the row lock;
+  18 specified the pinned administrative lowering. Both land **within F4's existing gate**, add no
+  owner choice, replace no accepted part of revision 16, and **authorise nothing on their own** —
+  the current text of the record is read as the contract, and the decision of record is still
+  revision 16's acceptance. The same holds for the further F4 correction that task 4.0 makes a
+  prerequisite to I4.
 - [x] 0.3 The **F1–F4** gates are identified with the step each is settled at: F1 (the
   Case-lifecycle event contract), F2 (the workstream `disposition_code` vocabulary) and F3 (the
   completion audit for an incomplete report exposure) at **I9**'s domain-model approval; F4 (the
@@ -146,8 +147,31 @@ agreement about shape, never about a table.
   raises the existing matches of that pair, and a rejected one stops coming back. Result recorded
   in the EDR as "Step I3 as built".
 
-## Group 4 — I4 candidate → card → engine (**owner approval required** — a domain-model change; **gate F4**)
+## Group 4 — I4 candidate → card → engine (**owner approval required** — a domain-model change; **gate F4**; the record correction of 4.0 is a prerequisite)
 
+- [ ] 4.0 **Prerequisite, and nothing in this group starts before it: correct the record.** From
+  the owner's reviews of this change (2026-12-03, P1, and the round before it), D9's concurrency
+  text asserts outcomes its own locking protocol forbids: an in-flight assessment is said to
+  discard when an administrative lowering, an input-stamp advance or a fence advance *wants* the
+  row — but a transaction that is **waiting** for a lock cannot change a row the assessment is
+  already holding `FOR SHARE`, so that assessment revalidates successfully and **commits**. Update
+  **D9's locking description and its concurrency test table** so the record says what 4.7 and 4.11
+  say, as a revision of EDR-PSIRT-02. **This change does not perform that update** — it is a
+  prerequisite to I4, and F4's gate is precisely the incorporation of the clarification into the
+  implementation contract, so the record and the test have to agree before the step is approved.
+  Like revisions 17 and 18, the correction is to a *contract inside F4*: it approves nothing,
+  authorises nothing and answers no open choice.
+- [ ] 4.0a **What the corrected record must state, once, for all three races.** The rule is one
+  rule and it is about lock order, not about which actor is more important:
+  **whichever transaction takes the contested row first decides the outcome, and a waiting
+  transaction is invisible to the one holding the lock.** It applies identically to (i) an
+  **input writer** advancing a card version or `inventory_version`, (ii) a **fence advance** by a
+  newer generation at startup, and (iii) an **administrative lowering**. Two consequences the
+  record must state in each case: an assessment that held the lock **commits, and its commit is
+  not retroactively stale** — the input or generation change applies from its own commit onward
+  and triggers the next assessment; an assessment that takes the lock **after** the change reads
+  it, fails revalidation and **discards**. The previous round corrected only (iii); correcting one
+  race does not complete the clarification.
 - [ ] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
   is a domain-model change**.
 - [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
@@ -186,13 +210,19 @@ agreement about shape, never about a table.
   fixed order, with a bounded wait that **discards rather than commits**; revalidate currency
   under those locks; only then compare the input digest for materiality; then commit the write
   set. An input writer takes **only** its own row, exclusively, and never reaches for an
-  occurrence — so there is no cycle and no deadlock.
+  occurrence — so there is no cycle and no deadlock. **Revalidation can only fail against a change
+  that committed *before* this transaction took its shared locks** (4.0a): once the locks are held
+  the snapshot cannot move, so a writer that is merely waiting does not make a held snapshot
+  stale, and the assessment commits.
 - [ ] 4.8 **F4, the input writer's own contract**: content and stamp advance in **one**
   transaction, with the exclusive lock held for the whole of it, so no assessment can read new
   content under an old stamp. For the inventory that transaction is Knowledge's own record that
   this SBOM is the release's current assessment inventory **plus** the `inventory_version`
   advance — within Knowledge, because there are no cross-database transactions (EDR-EVENTBUS-01
-  D3).
+  D3). A writer whose exclusive request **waits** behind an assessment's shared lock invalidates
+  nothing: its advance lands after that assessment commits, and the advanced stamp is what makes
+  the **next** assessment necessary (4.0a). The writer is never expected to cancel an assessment
+  that was current when it committed.
 - [ ] 4.9 **F4, the fence.** `active_verdict_generation` as a single-row table (migration up and
   down) plus `verdict_fence_audit`; the binary's implemented generation becomes a *claim*, not the
   authority. Seeding by the first process to reach it (`ON CONFLICT (id) DO NOTHING`, then the row
@@ -208,47 +238,47 @@ agreement about shape, never about a table.
   lowering is `admin`-scoped: lock the row, check the operator's **expected** current value, refuse
   a stale expectation and refuse a raise, and commit the fence change **and its audit row in one
   transaction**. Clearing the pin to resume roll-forward is a second, separate audited act.
-  **Against an in-flight assessment the outcome follows the lock order and nothing else** (4.16):
+  **Against an in-flight assessment the outcome follows the lock order and nothing else** (4.0a):
   the lowering's `FOR UPDATE` and the assessment's `FOR SHARE` on the fence row serialize, and
   whichever transaction takes the row first decides — a lowering that is still *waiting* changes
   nothing an assessment can observe, and a lowering that has *committed* is seen by every
   assessment that takes the lock after it. The rollback therefore binds from its commit onward,
-  which is what 4.17 asks the owner about.
+  which is what 4.13a asks the owner about.
 - [ ] 4.11 **F4's acceptance evidence — the PostgreSQL concurrency regression.** One
-  **integration-level** test covering all three races, the fence protocol in both directions and
-  the input-writer contract: the **thirteen scenarios** D9's table lists, with **6e split into its
-  two lock orders** (fourteen cases) on the owner's review of 2026-12-03 — see 4.16. Each asserts
-  what D9's table says:
-  (1) a newer assessment commits before the older worker takes the occurrence lock ⇒ the newer
-  verdict survives; (2) an input stamp advances after the currency check and before the commit ⇒
-  the advance blocks until the assessment ends and the stale verdict never becomes authoritative;
-  (3) an input writer changing content and stamp ⇒ exclusive lock **before** touching
-  authoritative content, content and stamp commit together, no assessment can read a partially
-  updated input; (4) the same with an assessment in flight ⇒ it discards and retries against the
-  new snapshot; (5) a fence advance during an old-generation assessment ⇒ it discards, no verdict
-  at the superseded generation is committed and **no notification is emitted**; (6) a process
-  below the fence ⇒ starts, serves reads, runs no assessment worker; (6b) two generations racing
-  to advance, newer first and older first as a control ⇒ the loser blocks at `FOR UPDATE`, reads
-  the committed value and decides from it; the fence never regresses; (6c) two processes racing to
-  seed an empty fence ⇒ one wins on the key, the loser re-reads under the lock and applies the
-  same comparison; (6d) a lowering racing a higher-generation process at startup ⇒ the lowering
-  and its audit commit together, the process finds the fence **pinned** and neither advances nor
-  assesses; **(6e-i)** a lowering reaching the fence **while an assessment already holds it
-  shared** ⇒ the operator's `FOR UPDATE` waits, the fence cannot change under the assessment, so
-  its revalidation passes and it **commits normally — verdict written and notification emitted**;
-  the lowering then takes the row, lowers, pins and commits with its audit row, and from there the
-  higher generation neither advances nor assesses; **(6e-ii)** a lowering that **commits first**,
-  with the assessment then requesting the shared lock ⇒ the assessment waits, reads the lowered and
-  pinned row, finds the fence no longer equal to its implemented generation, and **discards:
-  nothing committed, no notification, no generation minted**, and it does not recompute, because
-  this binary is now superseded. The expected result is a function of **which transaction took the
-  fence row first**, asserted in both directions; (6f) a lowering with a stale `expected`, and one
-  that would raise ⇒ both refused, the fence unchanged and **no audit row written**; (7) across all
-  of them, no stale generation is minted — a discarded assessment leaves the counter where it was —
-  and no stale notification reaches the outbox, where **stale means an assessment whose input
-  snapshot had already moved at its own commit**, so 6e-i's commit is not stale by that definition
-  and is asserted to happen; (8) repeated input churn ⇒ the retry count is bounded and the
-  occurrence falls through to the sweep rather than spinning.
+  **integration-level** test. Two words are used strictly, because an ambiguous count cannot be an
+  acceptance gate: a **scenario** is one logical concurrency property, and a **test case** is one
+  concrete transaction ordering with its asserted result. D9's table has thirteen rows — twelve
+  scenarios plus row 7, which is a property asserted in every case — and they expand to
+  **12 scenarios / 19 test cases**, because a row that says "both orders" or "and, as a control"
+  is more than one execution. The enumeration **is** the gate:
+
+  | Scenario | Case | The ordering driven | Asserted |
+  | --- | --- | --- | --- |
+  | S1 lost update between assessment writers | 1 | B, holding newer inputs, commits before A takes the occurrence lock | A's revalidation fails and it **discards**; B's verdict stands |
+  | S2 input-stamp currency (card `version`, `inventory_version`) | 2a | the **assessment** takes the shared input lock first; the writer's `FOR UPDATE` then waits | the writer **blocks**, revalidation passes, and the assessment **commits** — a waiting writer makes nothing stale; the writer commits content + stamp afterwards |
+  | | 2b | the **writer** commits content + stamp first; the assessment then asks for the shared lock | the assessment waits, reads the advanced stamp, revalidation fails, and it **discards and recomputes**; the pre-advance verdict never becomes authoritative |
+  | S3 input-writer atomicity | 3 | a writer changing content and stamp | the **exclusive lock is taken before** authoritative content is touched, content and stamp **commit together**, and a concurrent assessment reads the whole old or the whole new input — never a partial one |
+  | S4 convergence on the input the estate now has | 4a | writer first (as 2b) | the retry's commit is the verdict the **new** input implies |
+  | | 4b | assessment first (as 2a), then the writer commits, then the stamp advance triggers the next assessment | the first commit **stands as valid** — not retracted, not counted as a failed assessment — the second commits the verdict the new input implies, and **only a genuine status transition notifies** (an unchanged re-judgement announces nothing) |
+  | S5 fence advance vs an in-flight assessment | 5a | the **assessment** holds the fence shared first; the newer generation's `FOR UPDATE` waits | the advance **blocks**, revalidation finds the fence equal to the implemented generation, and the assessment **commits — verdict written and notification emitted**; the advance commits after it |
+  | | 5b | the **advance** commits first; the assessment then asks for the shared fence lock | the assessment waits, reads the advanced fence and **discards**: no verdict stamped at the superseded generation is committed and **no notification is emitted** for it |
+  | S6 a process below the fence | 6 | start a binary whose implemented generation is lower | it starts, serves reads and runs **no** assessment worker |
+  | S6b compare-and-advance never regresses | 6b-i | generations 11 and 12 race to advance, **12 first** | 11 blocks at `FOR UPDATE`, reads 12 and refuses to assess; its startup read never enters the decision |
+  | | 6b-ii | control: **11 first** | 12 blocks, reads 11, advances to 12 and assesses; in neither run does the fence go backwards |
+  | S6c seeding an empty fence | 6c-i | two processes race to seed; the loser's implemented generation is **below** the seeded value | one wins on the key; the loser re-reads under the lock and **refuses to assess** |
+  | | 6c-ii | the loser's implemented generation is **above** it | the loser re-reads under the lock and **advances**, then assesses; the winning row is never overwritten and there are never two winners |
+  | S6d lowering vs a higher generation at **startup** | 6d | the lowering commits, then the process starts | the fence change and its audit row commit together; the process finds the fence **pinned** and neither advances nor assesses, so the rollback stands |
+  | S6e lowering vs an **in-flight** assessment | 6e-i | the **assessment** holds the fence shared first; the operator's `FOR UPDATE` waits | the assessment **commits — verdict and notification**; the lowering then applies and pins, and from there the higher generation neither advances nor assesses (the committed verdict stands — 4.13a) |
+  | | 6e-ii | the **lowering** commits first | the assessment waits, reads the lowered and pinned row, and **discards**: nothing committed, no notification, no generation minted — and it does not recompute, because this binary is superseded |
+  | S6f a refused lowering leaves no trace | 6f-i | `expected` no longer matches the current value | refused, the fence unchanged, **no audit row written** |
+  | | 6f-ii | the operation would **raise** the generation | refused, the fence unchanged, no audit row written |
+  | S8 churn is bounded | 8 | an input advancing repeatedly under a retrying assessment | the retry count is **bounded** and the occurrence falls through to the re-judge sweep rather than spinning |
+
+  **P7, asserted in every case above and not a case of its own:** no stale generation is minted — a
+  discarded assessment leaves the counter where it was — and no stale notification reaches the
+  outbox, where **stale means an assessment whose input snapshot had already moved at its own
+  commit**. A commit that held its locks through revalidation is by definition not stale, which is
+  why 2a, 4b, 5a and 6e-i assert a commit rather than a discard.
 - [ ] 4.12 The regression drives **real database locking, not stubbed lock calls**: two concurrent
   transactions on one database, against the embedded PostgreSQL the repository already uses
   (`-tags=integration`, `make test-integration`), because the property under test is a property of
@@ -256,34 +286,26 @@ agreement about shape, never about a table.
 - [ ] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
   and whether a closed reason code is stored beside the occurrence verdict so "cannot tell" can be
   labelled and filtered.
+- [ ] 4.13a **An open point for the owner, raised by 4.0a and not answered here** (it is not an O
+  until the record raises it): because the lock order decides, a change binds **from its own commit
+  onward** — so the verdict and notification that cases 2a, 4b, 5a and 6e-i commit stand after the
+  input advance, the fence advance or the rollback that was waiting behind them. The question is
+  whether that is accepted, or whether an administrative **lowering** in particular must reach
+  **backwards** — retiring or re-judging what the generation being rolled back had already
+  committed. *Recommendation: accept it as non-retroactive.* Reaching backwards would need a
+  defined scope (which occurrences, how far back) and would have to un-send notifications that are
+  already out, which nothing in this design can do; the re-judge sweep already revisits those
+  occurrences and judges them at the pinned generation, which is the repair the design has. The
+  decision is the owner's, asked with I4 like O3 and O8.
 - [ ] 4.14 Coverage registration; `make check` and `make vet-tags` green (the latter type-checks
   the integration-tagged regression).
 - [ ] 4.15 VM check: a candidate becomes a card, the engine gives the three verdicts, a new SBOM
   produces a "newly associated" row, and a verdict transition is announced **once** — never on a
   recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as
   built".
-- [ ] 4.16 **Correction to the record, from the owner's review of this change (2026-12-03, P1).**
-  D9's administrative-lowering bullet, and the 6e row of its test table, say that an in-flight
-  higher-generation assessment **discards** because "the operator's `FOR UPDATE` waits behind its
-  shared lock". That does not follow from the protocol of 4.7: a waiting exclusive lock cannot
-  change a row the assessment is holding shared, so the assessment's commit-time revalidation
-  finds the fence unchanged and **commits** — it cannot observe a change that is blocked until
-  after its transaction ends. The outcome is decided by **which transaction takes the fence row
-  first**, which is why 4.11 tests both orders instead of one. Carry the same correction into the
-  record — D9's bullet and its test table — as a revision, **before I4 is built**: F4's gate is
-  the incorporation of the clarification into the implementation contract, so the record and the
-  test have to say the same thing. The correction is to a *contract inside F4*, like revisions 17
-  and 18: it approves nothing and answers no open choice.
-- [ ] 4.17 **An open point for the owner, raised by 4.16 and not answered here** (it is not an
-  O until the record raises it): a lowering binds **from its commit onward**, so a verdict and a
-  notification that a higher generation committed in 6e-i stand after the rollback. The question
-  is whether that is accepted, or whether a lowering must also reach **backwards** — retiring or
-  re-judging what the generation being rolled back had already committed.
-  *Recommendation: accept it as non-retroactive.* A lowering that reached backwards would need a
-  defined scope (which occurrences, how far back) and would have to un-send notifications that are
-  already out, which nothing in this design can do; the re-judge sweep already revisits those
-  occurrences and judges them at the pinned generation, which is the repair the design has. The
-  decision is the owner's, and it is asked with I4 like O3 and O8.
+- [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
+  same thing about every one of the 19 cases — the gate is the agreement of contract and test, and
+  a correction that landed in only one of them is the defect 4.0 exists to close.
 
 ## Group 5 — I5 the PSIRT Case in Governance (**owner approval required** — a new domain model, and none is on record)
 
@@ -391,6 +413,11 @@ agreement about shape, never about a table.
   `governance` stream — following the shape of Governance's `CommunicationSubscription`
   (`internal/governance/adapters/inbound/consumer.go`), with a second reader in
   `cmd/communication/main.go` beside the `readerLoop` it starts today.
+- [ ] 8.6a Prove the **existing** `governance` binding is untouched by the second one (owner's
+  review, 2026-12-03): its interest filter, its cursor, its retry handling and its delivery
+  idempotency behave exactly as before, with the two readers running together. A second
+  subscription that quietly changed the Position and delivery routes would be a regression in the
+  part of Communication that already works.
 - [ ] 8.7 **O7 asked, and answered in all six dimensions** before the routing rule is built: which
   association states are eligible, which verdict transitions are eligible, whether re-entering a
   state after a reversal re-notifies, whether reactivating a retired association re-notifies, the
@@ -468,3 +495,9 @@ agreement about shape, never about a table.
 - [ ] 9.13 VM check: an issue with no CVE, a later CVE joined to it by a person and the join undone
   by a split, a report that lands with an investigation asked for, and two cases for one issue
   consolidated. Result recorded in the EDR as "Step I9 as built".
+- [ ] 9.13a VM check of the **obligation's persistence** (owner's review, 2026-12-03): a
+  `case_required` issue **cannot leave the investigation queue until a person opens its case** —
+  re-checked after a report update, after a duplicate has been identified and dismissed or joined,
+  and across a case-lifecycle transition on a *neighbouring* case. 9.7 states the obligation; this
+  is what proves it cannot be lost silently, which is the one failure mode that would make intake
+  look like it worked while nobody investigated.

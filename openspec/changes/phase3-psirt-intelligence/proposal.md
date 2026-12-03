@@ -49,7 +49,7 @@ its VM check:
   *Owner approval required; **F1, F2 and F3 are settled at this step's domain-model approval**;
   O10 is asked here.*
 
-## The design baseline, and the condition on it
+## The accepted conditional design baseline, and the condition on it
 
 Three facts, kept apart because they have different authority:
 
@@ -61,24 +61,39 @@ Three facts, kept apart because they have different authority:
 2. **Revisions 17 and 18 corrected the F4 contract inside that baseline.** 17 made the fence
    advance a compare-and-advance under the row lock; 18 specified the pinned administrative
    lowering. Both land **within F4's existing gate** — they are engineering corrections to a
-   contract the baseline already conditioned, they replace no part of the accepted baseline, and
-   the record states they add no new owner choice.
-3. **Neither correction authorises anything.** Baseline acceptance already authorises no
-   implementation, approves no domain model and answers none of **O1–O10**; a correction inside
-   F4 changes none of that. O1–O10 stay open and are confirmed at their steps (I1: O1, O2, O4,
-   O5, O6 · I4: O3, O8 · I6: O9 · I8: O7 · I9: O10 and O1 again), and the domain-model gates at
-   I1, I3, I4, I5 and I9 stay exactly where they were before the baseline was accepted.
+   contract the accepted conditional design baseline already conditioned, they replace no part of
+   it, and the record states they add no new owner choice.
+3. **Neither correction authorises anything.** Acceptance of the conditional design baseline
+   already authorises no implementation, approves no domain model and answers none of **O1–O10**;
+   a correction inside F4 changes none of that. O1–O10 stay open and are confirmed at their steps
+   (I1: O1, O2, O4, O5, O6 · I4: O3, O8 · I6: O9 · I8: O7 · I9: O10 and O1 again), and the
+   domain-model gates at I1, I3, I4, I5 and I9 stay exactly where they were before the conditional
+   design baseline was accepted.
 
-## One correction this change carries into the record
+## A correction to the record, and it is a prerequisite to I4
 
-The owner's review of this change (2026-12-03, P1) found that the record's own description of an
-**administrative lowering racing an in-flight assessment** does not follow from the locking
-protocol it specifies: a waiting exclusive lock cannot change a fence row an assessment already
-holds shared, so that assessment revalidates successfully and **commits** — it cannot discover a
-change that is blocked until after it ends. The outcome depends on **which transaction takes the
-fence row first**, so F4's test contract tests both orders (tasks 4.11, 4.16), and the record's
-D9 wording is corrected with it before I4 is built. One question the correction raises is the
-owner's and is listed for them, not answered here (task 4.17).
+The owner's reviews of this change (2026-12-03 and the round before it) found that D9's
+concurrency text asserts outcomes its own locking protocol forbids. A transaction that is
+**waiting** for a row cannot change a row an assessment is already holding `FOR SHARE`, so that
+assessment revalidates successfully and **commits** — it cannot discover a change that is blocked
+until after it ends. One rule settles it: **whichever transaction takes the contested row first
+decides, and a waiting transaction is invisible to the holder.** It applies to all three races,
+not one:
+
+1. an **administrative lowering** racing an in-flight assessment (corrected last round);
+2. an **input writer** advancing a card version or `inventory_version`;
+3. a **fence advance** by a newer generation.
+
+In each, an assessment that held the lock commits and its commit is **not retroactively stale**
+(the change applies from its own commit onward and triggers the next assessment), while an
+assessment that takes the lock after the change reads it, fails revalidation and discards.
+
+**This change does not perform that correction.** Updating D9's locking description and its
+concurrency test table is a **prerequisite to I4** (task 4.0), because F4's gate is the
+incorporation of the clarification into the implementation contract — the record and the test
+have to agree before the step is approved. F4's test contract here is written to the corrected
+rule and enumerated as 12 scenarios / 19 test cases (task 4.11). One question the rule raises is
+the owner's and is listed for them, not answered here (task 4.13a).
 
 ## Out of scope here
 
