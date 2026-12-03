@@ -88,12 +88,20 @@ In each, an assessment that held the lock commits and its commit is **not retroa
 (the change applies from its own commit onward and triggers the next assessment), while an
 assessment that takes the lock after the change reads it, fails revalidation and discards.
 
-**This change does not perform that correction.** Updating D9's locking description and its
-concurrency test table is a **prerequisite to I4** (task 4.0), because F4's gate is the
-incorporation of the clarification into the implementation contract — the record and the test
-have to agree before the step is approved. F4's test contract here is written to the corrected
-rule and enumerated as 12 scenarios / 19 test cases (task 4.11). One question the rule raises is
-the owner's and is listed for them, not answered here (task 4.13a).
+The same correction pins two things the outcomes above silently depend on: the **transaction
+isolation level** — `READ COMMITTED`, stated in the contract rather than inherited from the
+driver, because a locking read that waited re-reads the newly committed row at that level and
+raises a serialization failure at `REPEATABLE READ` instead — and **what every failure path does**
+(lock timeout, deadlock, serialization failure), all of which end in nothing committed, nothing
+minted and nothing notified.
+
+**This change does not perform that correction.** Updating D9's locking description, its isolation
+and failure contract and its concurrency test table is a **prerequisite to I4** (tasks 4.0–4.0b),
+because F4's gate is the incorporation of the clarification into the implementation contract — the
+record and the test have to agree before the step is approved. F4's test contract here is written
+to the corrected rule and enumerated as 12 scenarios / 20 test cases (task 4.11), each with its
+ordering established deterministically rather than by timing (task 4.12a). One question the rule
+raises is the owner's and is listed for them, not answered here (task 4.13a).
 
 ## Out of scope here
 

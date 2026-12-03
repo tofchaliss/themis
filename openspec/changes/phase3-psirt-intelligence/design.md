@@ -38,9 +38,14 @@ how the steps map to the code; it decides nothing.
   **The concurrency contract the code implements is D9 *as corrected* by the owner's reviews of
   2026-12-03 and the round before it** — lock order decides, for an input-writer advance, a fence
   advance and an administrative lowering alike, and a waiting transaction is invisible to the
-  holder. That correction to the record is a **prerequisite to I4**, not part of this change
-  (tasks 4.0, 4.0a), and the regression that gates the step is enumerated as 12 scenarios /
-  19 test cases (task 4.11).
+  holder. The same contract pins the **isolation level** — `READ COMMITTED`, stated rather than
+  inherited, since no `pgx.TxOptions` or `IsoLevel` appears anywhere under `internal/` and every
+  store runs at the default today — and the handling of a lock timeout, a deadlock and a
+  serialization failure. That correction to the record is a **prerequisite to I4**, not part of
+  this change (tasks 4.0–4.0b), and the regression that gates the step is enumerated as
+  12 scenarios / 20 test cases (task 4.11), each ordering proven through `pg_locks` the way
+  `internal/registry/adapters/store/uniqueness_migration_integration_test.go` already does
+  (task 4.12a).
 - **I5** lives in **Governance** only: the Case, its product workstreams, the release exposures
   and the triage state are a new domain model with its own migrations after
   `000032_rebuild_recommendations`. The Finding and the Position are unchanged — a case links to
