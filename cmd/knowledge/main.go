@@ -97,6 +97,7 @@ type config struct {
 	psirtIngestEnabled bool          // THEMIS_PSIRT_INGEST_ENABLED=1 — run the worker that stores the world's CVE records for the PSIRT index (EDR-PSIRT-02 I1; default off: no silent outbound calls). It walks NVD in one-day slices with THEMIS_NVD_URL / THEMIS_NVD_API_KEY (a key is needed in practice: without one NVD allows 5 calls in 30 seconds). Off ⇒ GET /psirt/alerts answers fed=false with whatever an earlier run stored.
 	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
 	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
+	psirtEnrichLimit   int           // THEMIS_PSIRT_ENRICH_LIMIT — how many waiting records one pass of the PSIRT enrichment queue asks CVE.org about (default 2000; EDR-PSIRT-02 I2). The queue runs under THEMIS_PSIRT_INGEST_ENABLED and asks THEMIS_CVEORG_URL, at most five lookups a second; a pass that leaves records due is followed by the next after a few seconds.
 	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
 
 	alpineEnabled      bool          // THEMIS_ALPINE_ENABLED=1 — enable the scheduled Alpine secdb feed (branch-DB fetch, fixed apk version bounds folded onto already-carded CVEs; EDR-VEX-01 D7; default off).
@@ -175,6 +176,7 @@ func loadConfig() config {
 		psirtIngestEnabled: os.Getenv("THEMIS_PSIRT_INGEST_ENABLED") == "1",
 		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
 		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
+		psirtEnrichLimit:   envIntDefault("THEMIS_PSIRT_ENRICH_LIMIT", app.DefaultPSIRTEnrichLimit),
 		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
 
 		alpineEnabled:      os.Getenv("THEMIS_ALPINE_ENABLED") == "1",
@@ -300,6 +302,7 @@ func main() {
 		BackfillDays:          cfg.psirtBackfillDays,
 		ReconcileLookbackDays: cfg.psirtLookbackDays,
 		PollInterval:          cfg.psirtPollInterval,
+		EnrichLimit:           cfg.psirtEnrichLimit,
 	})
 
 	// Whether the Evidence read seam carries a credential is the difference between a working
@@ -438,6 +441,10 @@ func main() {
 			observability.Int("backfill_days", cfg.psirtBackfillDays),
 			observability.Int("reconcile_lookback_days", cfg.psirtLookbackDays),
 			observability.Bool("nvd_api_key_set", strings.TrimSpace(cfg.nvdAPIKey) != ""))
+		// The enrichment queue (I2) runs under the same switch: it fills what NVD left open, so
+		// it has nothing to do on a node whose index is not fed.
+		go psirtEnrichLoop(kn.PSIRTEnrich, cfg.psirtEnrichLimit, logger.Component("psirt-enrich"))
+		logger.Info("psirt enrichment queue enabled", observability.Int("limit_per_pass", cfg.psirtEnrichLimit))
 	} else {
 		logger.Info("psirt ingest worker DISABLED — the PSIRT alert lists only what an earlier run stored (set THEMIS_PSIRT_INGEST_ENABLED=1)")
 	}
@@ -835,6 +842,59 @@ func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger
 			observability.Default().RecordFeedRecords(source, observability.FeedRecordsFolded, rep.Created+rep.Revised)
 		}
 		time.Sleep(app.NextIngestDelay(interval, failures))
+	}
+}
+
+// Waits of the PSIRT enrichment loop.
+const (
+	// psirtEnrichMore is the wait before the next pass when the last one used its whole limit:
+	// records are still due, and the queue should drain at the source's pace, not the poll's.
+	psirtEnrichMore = 5 * time.Second
+	// psirtEnrichIdle is the wait when a pass found less than its limit. New waiting records
+	// arrive only with an ingest run, and looking costs one small query.
+	psirtEnrichIdle = 5 * time.Minute
+	// psirtEnrichMaxWait bounds the wait after failed passes.
+	psirtEnrichMaxWait = time.Hour
+)
+
+// psirtEnrichLoop runs the PSIRT enrichment queue (EDR-PSIRT-02 I2): pass after pass while
+// records are due, then a look every few minutes. A failed pass leaves its records waiting,
+// each with its error and a later due time, and is tried again after a wait that doubles from
+// one minute. A pass that asked about nothing is not logged: an empty queue every five minutes
+// is not news, and the queue length is on every alert read.
+func psirtEnrichLoop(svc *app.PSIRTEnrichService, limit int, logger *observability.Logger) {
+	const source = "psirt-cveorg"
+	failures := 0
+	time.Sleep(40 * time.Second) // after the first ingest run has had time to start storing
+	for {
+		rep, err := svc.RunOnce(context.Background())
+		fields := []observability.Field{
+			observability.Int("asked", rep.Picked), observability.Int("answered", rep.Answered),
+			observability.Int("not_found", rep.NotFound), observability.Int("failed", rep.Failed),
+			observability.Int("done", rep.Done), observability.Int("recheck_later", rep.Recheck),
+			observability.Int("stored_new", rep.Created), observability.Int("stored_revised", rep.Revised),
+			observability.Int("still_waiting", rep.Waiting),
+		}
+		wait := psirtEnrichIdle
+		switch {
+		case err != nil:
+			failures++
+			logger.Error("psirt enrichment pass failed; the records wait and are asked again",
+				append(fields, observability.Err(err), observability.Int("consecutive_failures", failures))...)
+			observability.Default().RecordFeedPoll(source, observability.FeedPollFailed)
+			wait = app.NextIngestDelay(psirtEnrichMaxWait, failures)
+		case rep.Picked > 0:
+			failures = 0
+			logger.Info("psirt enrichment pass complete", fields...)
+			observability.Default().RecordFeedPoll(source, observability.FeedPollComplete)
+			observability.Default().RecordFeedRecords(source, observability.FeedRecordsFolded, rep.Created+rep.Revised)
+			if rep.Picked >= limit {
+				wait = psirtEnrichMore
+			}
+		default:
+			failures = 0
+		}
+		time.Sleep(wait)
 	}
 }
 

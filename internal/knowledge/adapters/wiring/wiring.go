@@ -122,6 +122,10 @@ type Knowledge struct {
 	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
 	// its loop.
 	PSIRTIngest *app.PSIRTIngestService
+	// PSIRTEnrich is the worker of the enrichment queue (EDR-PSIRT-02 I2): it asks CVE.org
+	// about the stored records NVD left without a score or names. nil unless the ingest
+	// worker is on; the composition root runs its loop.
+	PSIRTEnrich *app.PSIRTEnrichService
 }
 
 // RediscoveryConfig tunes the KN-RECOR-1 sweep. Zero values select the app defaults
@@ -196,10 +200,12 @@ type CVEOrgConfig struct {
 //
 // IngestEnabled switches on the worker that FEEDS the index (opt-in like every outbound feed:
 // no silent outbound calls). Without it the alert answers with fed=false and whatever an
-// earlier run stored. The worker reads NVD with the NVD client settings (URL, API key).
+// earlier run stored. The worker reads NVD with the NVD client settings (URL, API key). The same
+// switch runs the enrichment queue (step I2), which asks CVE.org about the records NVD left
+// without a score or names.
 type PSIRTConfig struct {
 	RegistryURL string
-	CVEOrgURL   string       // "" → the public CVE Services API (fills gaps NVD has not analysed yet)
+	CVEOrgURL   string       // "" → the public CVE Services API (the enrichment queue's source)
 	HTTP        *http.Client // optional; nil → http.DefaultClient
 
 	IngestEnabled bool
@@ -209,6 +215,9 @@ type PSIRTConfig struct {
 	ReconcileLookbackDays int
 	// PollInterval is the worker's cadence; the read derives "behind" from it (0 → 12h).
 	PollInterval time.Duration
+	// EnrichLimit is how many waiting records one pass of the enrichment queue asks about
+	// (0 → 2000).
+	EnrichLimit int
 }
 
 // RockyConfig configures the optional Rocky errata feeds (GUI-5, EDR-VEX-01 D11; KN-MODULE-4).
@@ -354,15 +363,16 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	// press, never a schedule — so it needs no enable flag either, and it stores nothing.
 	published := app.NewPublishedService(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP), st, sysClock{})
 	// The PSIRT early alert (EDR-PSIRT-01 P2) reads the STORED world index (EDR-PSIRT-02 I1: no
-	// source is walked on a page view), fills NVD's gaps from CVE.org, and name-matches it
-	// against the products' components: Registry names the products, the same Evidence client
-	// supplies each release's SBOM inventory.
+	// source is walked or asked on a page view) and name-matches it against the products'
+	// components: Registry names the products, the same Evidence client supplies each release's
+	// SBOM inventory. What NVD left open is filled by the enrichment queue (I2), whose length
+	// the read states.
 	var estate app.EstateProducts
 	if strings.TrimSpace(psirt.RegistryURL) != "" {
 		estate = registry.NewClient(psirt.RegistryURL, psirt.HTTP).WithAPIKey(readAPIKey)
 	}
-	world := app.NewWorldIndexService(st, sysClock{}, psirt.IngestEnabled, psirt.PollInterval)
-	psirtSvc := app.NewPSIRTService(world, estate, evClient, evClient, feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), sysClock{}).WithEngine(st)
+	world := app.NewWorldIndexService(st, sysClock{}, psirt.IngestEnabled, psirt.PollInterval).WithEnrichment(feed.CVEOrgSourceName)
+	psirtSvc := app.NewPSIRTService(world, estate, evClient, evClient, sysClock{}).WithEngine(st)
 	kn := Knowledge{
 		Handler:     knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{})).Router(),
 		Store:       st,
@@ -435,6 +445,9 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		kn.PSIRTIngest = app.NewPSIRTIngestService(feed.NVDSourceName,
 			feed.NewNVDWorldSource(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP)),
 			st, sysClock{}, psirt.BackfillDays, psirt.ReconcileLookbackDays)
+		// The enrichment queue (I2): CVE.org is asked in the background, one record at a time.
+		kn.PSIRTEnrich = app.NewPSIRTEnrichService(feed.CVEOrgSourceName,
+			feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), st, sysClock{}, psirt.EnrichLimit)
 	}
 	if cveorg.Enabled {
 		kn.CVEOrg = app.NewCVEOrgEnrichmentService(feed.NewCVEOrgClient(cveorg.BaseURL, cveorg.HTTP), st, ratings)

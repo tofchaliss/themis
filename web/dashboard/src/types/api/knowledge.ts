@@ -76,7 +76,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit by name match (Q1; version ignored). Read from the STORED world index (EDR-PSIRT-02 I1): the read walks no source, so no CVE is lost to a read limit. `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. Gaps NVD left are still filled from CVE.org on the read (a queue in step I2). No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502 when the index cannot be read. */
+        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit by name match (Q1; version ignored). Read from the STORED world index (EDR-PSIRT-02 I1): the read walks no source, so no CVE is lost to a read limit. `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. The read asks no source anything: what NVD left without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and `enrichment` says how many stored records still wait for that answer. No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502 when the index cannot be read. */
         get: operations["getPSIRTAlerts"];
         put?: never;
         post?: never;
@@ -323,14 +323,29 @@ export interface components {
             alerts: components["schemas"]["PSIRTAlert"][];
             /** @description The product inventory could not be read (Registry or Evidence unreachable, or not wired). Rows are still listed, but none carries matches, so the page must not read "no product hit". */
             estate_unavailable: boolean;
-            /** @description Rows that needed a CVE.org lookup (NVD had no score or no affected names) beyond the per-read cap; those rows are shown as NVD gave them. */
-            lookups_skipped: number;
             /** @description Whether the PSIRT ingest worker is switched on for this node (THEMIS_PSIRT_INGEST_ENABLED). False means the list is only what an earlier run stored, possibly nothing: the page must say it is not fed, never "no alerts". */
             fed: boolean;
             /** @description Per source, what the worker has stored and how it is doing. A window that reaches outside a source's covered range is not covered there, which is never "no match". */
             coverage: components["schemas"]["PSIRTSourceCoverage"][];
+            enrichment?: components["schemas"]["PSIRTEnrichment"];
             /** @description The version of the CWE-to-issue-type table behind every issue_type. */
             issue_type_table: string;
+        };
+        /** @description The enrichment queue (EDR-PSIRT-02 D3.7). A stored record NVD left without a score or without affected names waits here until the source was asked about its CVE in the background. A waiting record is listed as NVD gave it, and one without a score is not an alert yet, so the list is not complete while `pending` is above zero. */
+        PSIRTEnrichment: {
+            /** @description The source the queue asks (cveorg). */
+            source: string;
+            /** @description Stored records that still wait for a first answer. */
+            pending: number;
+            /** @description Waiting records whose last lookup failed; each is tried again later. */
+            failing: number;
+            /**
+             * Format: date-time
+             * @description When a pass of the queue last ended without an error.
+             */
+            last_success_at?: string;
+            /** @description The last pass's error; absent when the last pass was good. */
+            last_error?: string;
         };
         PSIRTSourceCoverage: {
             source: string;
@@ -396,7 +411,7 @@ export interface components {
             original_score: number;
             /** @description The CVSS qualitative rating of original_score. */
             original_severity: string;
-            /** @description Where original_score came from (the index source that stated it, or cve.org). */
+            /** @description Which stored source stated original_score, the highest of the line (nvd, cveorg). */
             score_source: string;
             /** @description The stored source records that name this CVE, each with its own score (EDR-PSIRT-02 D2). */
             sources: components["schemas"]["PSIRTAlertSource"][];

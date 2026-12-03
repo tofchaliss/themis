@@ -13,11 +13,13 @@ import (
 
 // The PSIRT source records, their history and the world CVE index (EDR-PSIRT-02 step I1),
 // migration 000015. A statement row is immutable once written except for Themis's own
-// observation columns; "which statement is current" is the partial unique index.
+// observation columns; "which statement is current" is the partial unique index. The enrichment
+// queue (step I2, migration 000016) is those observation columns on the current rows.
 
 var (
 	_ app.SourceRecordStore = (*Store)(nil)
 	_ app.WorldIndexStore   = (*Store)(nil)
+	_ app.EnrichQueueStore  = (*Store)(nil)
 )
 
 // ApplyStatements stores a batch of statements in ONE transaction, each by the rule of
@@ -112,26 +114,31 @@ func applyStatement(ctx context.Context, tx pgx.Tx, w app.StatementWrite, seenAt
 			st.Source, st.SourceID, seenAt)
 	case domain.StatementRevised:
 		if _, err = tx.Exec(ctx, `UPDATE psirt_source_statements SET superseded_at = $2 WHERE statement_id = $1`, currentID, seenAt); err == nil {
-			err = insertStatement(ctx, tx, st, digest, seenAt, nil)
+			err = insertStatement(ctx, tx, st, digest, seenAt, nil, w.Enrich)
 		}
 	case domain.StatementHistory:
-		// Older than the current statement: history from the moment it is written.
-		err = insertStatement(ctx, tx, st, digest, seenAt, &seenAt)
+		// Older than the current statement: history from the moment it is written, and
+		// history never waits in the queue.
+		err = insertStatement(ctx, tx, st, digest, seenAt, &seenAt, false)
 	default: // created
-		err = insertStatement(ctx, tx, st, digest, seenAt, nil)
+		err = insertStatement(ctx, tx, st, digest, seenAt, nil, w.Enrich)
 	}
 	return outcome, true, err
 }
 
 // insertStatement writes one history row, its assertions, and an index line for every CVE it
-// names that no source had named before.
-func insertStatement(ctx context.Context, tx pgx.Tx, st domain.SourceStatement, digest string, seenAt time.Time, supersededAt *time.Time) error {
+// names that no source had named before. enrich puts the new row into the enrichment queue.
+func insertStatement(ctx context.Context, tx pgx.Tx, st domain.SourceStatement, digest string, seenAt time.Time, supersededAt *time.Time, enrich bool) error {
+	state := domain.EnrichNone
+	if enrich {
+		state = domain.EnrichPending
+	}
 	var id int64
 	err := tx.QueryRow(ctx, `INSERT INTO psirt_source_statements
-		(source, source_id, digest, content, published_at, modified_at, status, score, severity, first_seen_at, last_seen_at, superseded_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11) RETURNING statement_id`,
+		(source, source_id, digest, content, published_at, modified_at, status, score, severity, first_seen_at, last_seen_at, superseded_at, enrichment_state)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12) RETURNING statement_id`,
 		st.Source, st.SourceID, digest, string(st.Canonical()), instantOrNull(st.Published), instantOrNull(st.Modified),
-		st.Status, st.Score, st.Severity, seenAt, supersededAt).Scan(&id)
+		st.Status, st.Score, st.Severity, seenAt, supersededAt, state).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -325,4 +332,64 @@ func (s *Store) IngestHealthRows(ctx context.Context) ([]app.IngestHealth, error
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// EnrichDue returns up to limit waiting records due at now, in the total order of D3.7: scored
+// before unscored; the record's own score, descending; published, descending; modified,
+// descending; the CVE id, ascending. A record that names several CVEs is one item per CVE.
+func (s *Store) EnrichDue(ctx context.Context, now time.Time, limit int) ([]app.EnrichItem, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT st.statement_id, a.cve_id, st.content, st.enrichment_state, st.enrichment_failures
+		  FROM psirt_source_statements st
+		  JOIN psirt_statement_cves a ON a.statement_id = st.statement_id
+		 WHERE st.superseded_at IS NULL
+		   AND st.enrichment_state IN ('pending', 'recheck')
+		   AND (st.enrichment_next_at IS NULL OR st.enrichment_next_at <= $1)
+		 ORDER BY (st.score > 0) DESC, st.score DESC, st.published_at DESC NULLS LAST,
+		          st.modified_at DESC NULLS LAST, a.cve_id ASC
+		 LIMIT $2`, now.UTC(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []app.EnrichItem
+	for rows.Next() {
+		var (
+			it      app.EnrichItem
+			content string
+		)
+		if err := rows.Scan(&it.StatementID, &it.CVE, &content, &it.State, &it.Failures); err != nil {
+			return nil, err
+		}
+		if it.Target, err = domain.ParseSourceStatement([]byte(content)); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// SaveEnrichResult writes what one lookup left on its waiting record. Only Themis's own
+// observation columns move; the statement's content and digest are untouched. A record
+// superseded while it was asked about is left as it is: its successor waits in its own right.
+func (s *Store) SaveEnrichResult(ctx context.Context, r app.EnrichResult) error {
+	_, err := s.pool.Exec(ctx, `UPDATE psirt_source_statements
+		   SET enrichment_state = $2, enrichment_failures = $3, enrichment_error = $4,
+		       enrichment_at = $5, enrichment_next_at = $6
+		 WHERE statement_id = $1 AND superseded_at IS NULL`,
+		r.StatementID, r.State, r.Failures, r.Error, r.At.UTC(), zeroAsNull(r.NextAt))
+	return err
+}
+
+// EnrichCounts returns the size of the queue.
+func (s *Store) EnrichCounts(ctx context.Context) (app.EnrichCounts, error) {
+	var c app.EnrichCounts
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE enrichment_state = 'pending'),
+		       count(*) FILTER (WHERE enrichment_state = 'recheck'),
+		       count(*) FILTER (WHERE enrichment_failures > 0)
+		  FROM psirt_source_statements
+		 WHERE superseded_at IS NULL AND enrichment_state IN ('pending', 'recheck')`).
+		Scan(&c.Pending, &c.Recheck, &c.Failing)
+	return c, err
 }

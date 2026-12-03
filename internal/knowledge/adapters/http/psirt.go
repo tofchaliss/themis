@@ -100,10 +100,15 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 	out := gen.PSIRTAlerts{
 		Alerts:            make([]gen.PSIRTAlert, 0, len(res.Alerts)),
 		EstateUnavailable: res.EstateUnavailable,
-		LookupsSkipped:    res.LookupsSkipped,
 		Fed:               res.Fed,
 		Coverage:          make([]gen.PSIRTSourceCoverage, 0, len(res.Coverage)),
 		IssueTypeTable:    domain.IssueTypeTableVersion,
+	}
+	if e := res.Enrichment; e != nil {
+		out.Enrichment = &gen.PSIRTEnrichment{Source: e.Source, Pending: e.Pending, Failing: e.Failing, LastSuccessAt: timeptr(e.LastSuccessAt)}
+		if e.LastError != "" {
+			out.Enrichment.LastError = strptr(e.LastError)
+		}
 	}
 	for _, c := range res.Coverage {
 		item := gen.PSIRTSourceCoverage{

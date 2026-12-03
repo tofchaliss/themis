@@ -6,6 +6,9 @@
 // Since EDR-PSIRT-02 I1 the list is read from a STORED index that a background worker fills.
 // So the card says whether the index is fed and what each source's worker has stored: a list
 // is never shown as complete beyond that, and "not covered" is never shown as "no match".
+//
+// Since step I2 a record NVD gave no score or no names waits in a queue for its CVE.org check,
+// which the same worker node does in the background. The card says how many wait.
 import { useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -152,9 +155,9 @@ function Table({
           <tbody>
             {page.map((a) => (
               <tr key={a.cve} className="border-b border-line align-top last:border-0">
-                <td className="py-2 pr-3 pl-4" title={`from ${a.score_source}`}>
+                <td className="py-2 pr-3 pl-4" title={`from ${sourceName(a.score_source)}`}>
                   <SeverityCell severity={a.original_severity} score={a.original_score} />
-                  <span className="block text-[11px] text-muted">{a.score_source}</span>
+                  <span className="block text-[11px] text-muted">{sourceName(a.score_source)}</span>
                 </td>
                 <td className="py-2 pr-3">
                   <a className="font-mono text-xs font-medium text-accent" href={nvdURL(a.cve)} target="_blank" rel="noreferrer" title={a.summary}>
@@ -226,6 +229,27 @@ export function indexGaps(data: PSIRTAlerts | null | undefined, days: number, no
   return out;
 }
 
+// sourceName is how a source key is shown: CVE.org's key has no dot.
+export const sourceName = (source: string) => (source === "cveorg" ? "cve.org" : source);
+
+// enrichmentNote says what the CVE.org queue still owes the list: how many records wait, and
+// whether the checks fail. Empty when nothing waits and nothing failed, or on an older node.
+export function enrichmentNote(data: PSIRTAlerts | null | undefined): { text: string; warn: boolean } | null {
+  const e = data?.enrichment;
+  if (!e) return null;
+  const name = sourceName(e.source);
+  const wait =
+    e.pending > 0
+      ? `${e.pending} ${e.pending === 1 ? "record waits" : "records wait"} for the ${name} check. A waiting record shows as NVD gave it; one without a score is not listed until it is checked.`
+      : "";
+  if (e.last_error) {
+    return { text: `The ${name} check is failing (${e.last_error}); it is tried again by itself. ${wait}`.trim(), warn: true };
+  }
+  if (!wait) return null;
+  const failing = e.failing > 0 ? ` ${e.failing} ${e.failing === 1 ? "lookup" : "lookups"} failed and will be tried again.` : "";
+  return { text: wait + failing, warn: false };
+}
+
 function IndexStrip({ data, gaps }: { data: PSIRTAlerts | null | undefined; gaps: string[] }) {
   if (!data || data.fed === undefined) return null;
   if (gaps.length) {
@@ -272,6 +296,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
   const estateUnavailable = !!q.data?.estate_unavailable;
   const behind = sourcesBehind(feeds);
   const gaps = indexGaps(q.data, days);
+  const queue = enrichmentNote(q.data);
   const stored = q.data?.fed !== undefined;
   const floorWord = floor === "critical" ? "critical" : "critical or high";
 
@@ -358,9 +383,10 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           </div>
         )}
         <IndexStrip data={q.data} gaps={gaps} />
-        {!!q.data?.lookups_skipped && (
-          <div className="text-xs text-ink-2">
-            {q.data.lookups_skipped} new records were not checked at CVE.org this time (too many at once); they show as NVD gave them.
+        {queue && (
+          <div role="status" aria-label="CVE.org checks" className={queue.warn ? "flex items-start gap-2 text-xs" : "text-xs text-ink-2"}>
+            {queue.warn && <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />}
+            {queue.text}
           </div>
         )}
 

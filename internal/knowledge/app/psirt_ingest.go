@@ -75,6 +75,10 @@ type WorldSource interface {
 type StatementWrite struct {
 	Statement domain.SourceStatement
 	KnownOnly bool
+	// Enrich puts a NEW statement row into the enrichment queue (D3.7, step I2): the worker
+	// that walks a source sets it for a statement that lacks a score or names. It is class 2
+	// of D2 and changes nothing about an unchanged re-read.
+	Enrich bool
 }
 
 // ApplyCounts says what a batch of statements did.
@@ -316,7 +320,7 @@ func (s *PSIRTIngestService) readSlice(ctx context.Context, walk IngestWalk, fro
 		writes := make([]StatementWrite, 0, len(page.Statements))
 		for _, st := range page.Statements {
 			old := !st.Published.Ordered || st.Published.Instant.Before(knownBefore)
-			writes = append(writes, StatementWrite{Statement: st, KnownOnly: !knownBefore.IsZero() && old})
+			writes = append(writes, StatementWrite{Statement: st, KnownOnly: !knownBefore.IsZero() && old, Enrich: st.NeedsEnrichment()})
 		}
 		counts, err := s.store.ApplyStatements(ctx, writes, s.clock.Now().UTC())
 		if err != nil {

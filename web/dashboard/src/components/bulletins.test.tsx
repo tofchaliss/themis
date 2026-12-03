@@ -39,7 +39,7 @@ const withBulletin = {
 const without = { ...withBulletin, cve: "CVE-2026-1003", issue_type: undefined, bulletin: undefined };
 const unlinked = { ...withBulletin, cve: "CVE-2026-1004", bulletin: { id: "b9", bulletin_id: "BUL-0009", title: "No page yet", bulletin_url: "" } };
 
-const page = (alerts: unknown[]) => ({ alerts, estate_unavailable: false, lookups_skipped: 0, issue_type_table: "1" });
+const page = (alerts: unknown[]) => ({ alerts, estate_unavailable: false, issue_type_table: "1" });
 const admin = { user: "alice", scopes: ["admin"], can_write: true };
 const reader = { user: "bob", scopes: ["read"], can_write: false };
 

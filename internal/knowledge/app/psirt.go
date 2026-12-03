@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/themis-project/themis/internal/kernel/value"
@@ -59,9 +58,8 @@ type PSIRTMatch struct {
 // original (source) score, and the product components it may hit. No Themis score (owner B).
 type PSIRTAlert struct {
 	PublishedCVE
-	// ScoreSource names where Score came from: the index source that stated it ("nvd"), or
-	// "cve.org" when a CVE.org rating was higher or the index had none (owner A: the highest
-	// source score wins).
+	// ScoreSource names where Score came from: the index source that stated the highest score
+	// ("nvd", "cveorg"; owner A: the highest source score wins).
 	ScoreSource string
 	Matches     []PSIRTMatch
 	// Sources are the stored source records that name this CVE, each with its own score and
@@ -78,49 +76,33 @@ type PSIRTResult struct {
 	// EstateUnavailable is set when the product inventory could not be read: the rows are still
 	// listed, but "no product matched" would then be a lie, so the page says why instead.
 	EstateUnavailable bool
-	// LookupsSkipped counts rows that needed a CVE.org lookup beyond the per-call cap.
-	LookupsSkipped int
 	// Fed reports whether the ingest worker is switched on for this node. When it is not, the
 	// list is whatever an earlier run stored, and the page says it is not fed.
 	Fed bool
 	// Coverage states, per source, what the worker has stored: "not covered" must never read
 	// as "no match" (EDR-PSIRT-02 D3.6).
 	Coverage []SourceCoverage
+	// Enrichment is the state of the enrichment queue (EDR-PSIRT-02 D3.7): how many stored
+	// records still wait for CVE.org's answer. nil when the index has no queue.
+	Enrichment *EnrichStatus
 }
 
-// Bounds of one alert read. The CVE.org lookups run only for rows NVD left without a score or
-// without affected names (a record NVD has not analysed yet), and at most this many per read.
-const (
-	PSIRTMaxCVEOrgLookups = 200
-	psirtLookupWorkers    = 4
-	// PSIRTLookupBudget bounds the whole CVE.org pass: an unreachable CVE.org must cost one
-	// page view a few seconds, not a minute per row. A lookup cut off by it leaves its row as
-	// NVD gave it.
-	PSIRTLookupBudget = 20 * time.Second
-	// PSIRTEstateTTL is how long the product inventory is reused between reads. Releases and
-	// SBOMs change on upload, minutes apart at most; one walk per read would be one Evidence
-	// round-trip per release on every page view.
-	PSIRTEstateTTL = 15 * time.Minute
-	// PSIRTCVEOrgTTL is how long one CVE.org answer is reused, a "nothing there" included. A
-	// fresh week holds more unanalysed records than one read may ask about (VM 2026-11-24:
-	// 1656 over the cap), so each read asks only about rows not yet answered and the list fills
-	// in over a few page views. A CNA rarely changes a record within hours; an error is never
-	// kept, so the next read asks again.
-	PSIRTCVEOrgTTL = 6 * time.Hour
-)
+// PSIRTEstateTTL is how long the product inventory is reused between reads. Releases and SBOMs
+// change on upload, minutes apart at most; one walk per read would be one Evidence round-trip
+// per release on every page view.
+const PSIRTEstateTTL = 15 * time.Minute
 
 // PSIRTService builds the PSIRT early alert (EDR-PSIRT-01 P2). It reads the STORED world index
-// (EDR-PSIRT-02 I1: no source is walked on a page view, so no CVE is lost to a read limit),
-// fills gaps from CVE.org, and name-matches each CVE against the estate's components. It
-// decides nothing. The CVE.org gap filling is still a bounded lookup on the read; it becomes a
-// queue in step I2.
+// (EDR-PSIRT-02 I1: no source is walked on a page view, so no CVE is lost to a read limit) and
+// name-matches each CVE against the estate's components. It decides nothing, and it asks no
+// source anything: what NVD left without a score or names is filled by the enrichment queue in
+// the background (I2), and a row still waiting is listed as NVD gave it.
 type PSIRTService struct {
 	world     worldListing
 	estate    EstateProducts
 	sboms     ReleaseSBOMSource
 	inventory InventoryReader
-	cveorg    CVERecordSource // may be nil: no CVE.org gap filling
-	engine    EngineMatches   // may be nil: carded rows get name matches only
+	engine    EngineMatches // may be nil: carded rows get name matches only
 	clock     Clock
 
 	mu       sync.Mutex
@@ -128,17 +110,6 @@ type PSIRTService struct {
 	cached   []productComponents
 	// releaseOf maps a release to its product, from the same walk as cached.
 	releaseOf map[string]ProductRef
-
-	orgMu   sync.Mutex
-	answers map[string]cveorgAnswer
-}
-
-// cveorgAnswer is what one CVE.org lookup said: its best stated score and the CNA's affected
-// entries ("vendor:product[:package]"); both empty when the record was not found.
-type cveorgAnswer struct {
-	at       time.Time
-	score    float64
-	affected []string
 }
 
 type productComponents struct {
@@ -148,8 +119,8 @@ type productComponents struct {
 
 // NewPSIRTService wires the alert. A nil estate, SBOM source or inventory reader lists the
 // world rows with EstateUnavailable set.
-func NewPSIRTService(world worldListing, estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, cveorg CVERecordSource, clock Clock) *PSIRTService {
-	return &PSIRTService{world: world, estate: estate, sboms: sboms, inventory: inventory, cveorg: cveorg, clock: clock}
+func NewPSIRTService(world worldListing, estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, clock Clock) *PSIRTService {
+	return &PSIRTService{world: world, estate: estate, sboms: sboms, inventory: inventory, clock: clock}
 }
 
 // WithEngine adds the engine's own matches: a CVE Themis already filed shows the products its
@@ -173,8 +144,7 @@ func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string)
 		alerts[i] = PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
 			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt}
 	}
-	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage}
-	res.LookupsSkipped = s.fillFromCVEOrg(ctx, alerts, floor)
+	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage, Enrichment: listing.Enrichment}
 
 	products, releaseOf, estateErr := s.products(ctx)
 	res.EstateUnavailable = estateErr != nil
@@ -258,111 +228,6 @@ func (s *PSIRTService) addEngineMatches(ctx context.Context, alerts []PSIRTAlert
 		a.Matches = engine
 	}
 	return nil
-}
-
-// fillFromCVEOrg asks CVE.org about the rows NVD left without a score, or at or above the
-// floor without affected names: the CNA's record usually names both from day one, NVD's
-// analysis can take days. A row NVD scored below the floor is not asked (it is not an alert,
-// and its names would show nowhere). A higher CVE.org score replaces NVD's (owner A). A failed
-// lookup leaves the row as NVD gave it. Answers are reused for PSIRTCVEOrgTTL. It returns how
-// many rows needed a lookup and did not get one: over the cap, or cut off by the budget.
-func (s *PSIRTService) fillFromCVEOrg(ctx context.Context, alerts []PSIRTAlert, floor int) int {
-	if s.cveorg == nil {
-		return 0
-	}
-	now := s.clock.Now()
-	s.orgMu.Lock()
-	if s.answers == nil {
-		s.answers = map[string]cveorgAnswer{}
-	}
-	for id, a := range s.answers {
-		if now.Sub(a.at) >= PSIRTCVEOrgTTL {
-			delete(s.answers, id)
-		}
-	}
-	// A row that is already critical or high and only lacks its product names goes first (it
-	// is an alert either way, and the names decide which team it reaches), then the unscored.
-	var todo []int
-	for i := range alerts {
-		a := &alerts[i]
-		if a.Score > 0 && (len(a.Affected) > 0 || severityRankOf(a.Score) < floor) {
-			continue
-		}
-		if ans, ok := s.answers[a.CVE]; ok {
-			applyCVEOrg(a, ans)
-			continue
-		}
-		todo = append(todo, i)
-	}
-	s.orgMu.Unlock()
-	sort.SliceStable(todo, func(x, y int) bool { return alerts[todo[x]].Score > alerts[todo[y]].Score })
-	skipped := 0
-	if len(todo) > PSIRTMaxCVEOrgLookups {
-		skipped = len(todo) - PSIRTMaxCVEOrgLookups
-		todo = todo[:PSIRTMaxCVEOrgLookups]
-	}
-	ctx, cancel := context.WithTimeout(ctx, PSIRTLookupBudget)
-	defer cancel()
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	var late atomic.Int64
-	for w := 0; w < psirtLookupWorkers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				if ctx.Err() != nil {
-					late.Add(1)
-					continue
-				}
-				if !s.fillOne(ctx, &alerts[i], now) {
-					late.Add(1)
-				}
-			}
-		}()
-	}
-	for _, i := range todo {
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
-	return skipped + int(late.Load())
-}
-
-// fillOne reports false only when the budget cut the lookup off, so the row counts as skipped.
-func (s *PSIRTService) fillOne(ctx context.Context, a *PSIRTAlert, now time.Time) bool {
-	id, err := value.NewCVEID(a.CVE)
-	if err != nil {
-		return true
-	}
-	obs, found, err := s.cveorg.FetchRecord(ctx, id)
-	if err != nil {
-		return ctx.Err() == nil
-	}
-	ans := cveorgAnswer{at: now}
-	if found {
-		for _, r := range obs.Ratings {
-			if r.HasStatedScore && r.StatedScore > ans.score {
-				ans.score = r.StatedScore
-			}
-		}
-		ans.affected = obs.Applicability
-	}
-	s.orgMu.Lock()
-	s.answers[a.CVE] = ans
-	s.orgMu.Unlock()
-	applyCVEOrg(a, ans)
-	return true
-}
-
-func applyCVEOrg(a *PSIRTAlert, ans cveorgAnswer) {
-	if ans.score > a.Score {
-		a.Score, a.Severity, a.ScoreSource = ans.score, string(value.SeverityFromCVSSScore(ans.score)), "cve.org"
-	}
-	if len(ans.affected) > 0 {
-		a.Affected = domain.AffectedNames(a.Affected, ans.affected)
-		a.AffectedRefs = append(append([]string(nil), a.AffectedRefs...), ans.affected...)
-	}
 }
 
 // products returns every product with the components of all its releases' latest SBOMs,
