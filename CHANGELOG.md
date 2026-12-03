@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **PSIRT: a stored world index instead of a live read** (EDR-PSIRT-02 step I1). A worker
+  (`THEMIS_PSIRT_INGEST_ENABLED=1`, off by default) stores a slim record of every CVE NVD
+  publishes, with every earlier version: it walks one-day slices by publish date and by
+  modified date, pages each slice to its end, moves its checkpoint only after a slice is
+  stored and retries a failed slice instead of skipping it. `GET /psirt/alerts` now reads that
+  index and walks no source, so no CVE is lost to a read limit (PSIRT-WINDOW-1). The answer
+  gains `fed`, `coverage[]` (per source: status, stored from and up to) and per alert
+  `sources[]`, `first_named_by`, `first_named_at`; `older_not_read` is gone; a node whose
+  worker is off answers 200 with `fed: false`. Knowledge migration 000015. Settings
+  `THEMIS_PSIRT_BACKFILL_DAYS` (30), `THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS` (3),
+  `THEMIS_PSIRT_POLL_INTERVAL` (12h). The source records are a list of what exists, not cards:
+  EDR-KNOWLEDGE-01 D5 still bounds cards by relevance. The card on the Overview says "stored
+  index", says when it is not fed, and shows what each source has stored.
 - **Watches — a wave's identifiers in, one state table out** (EDR-INCIDENT-01 D2, INC-1 step
   B): a Watch is a named list of CVE ids and Red Hat advisory ids (RHSA-/RHBA-/RHEA-) an
   operator pastes; `GET /watches/{id}/status` computes, on every read, one row per (release,

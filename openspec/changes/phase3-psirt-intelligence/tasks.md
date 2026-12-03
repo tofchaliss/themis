@@ -39,16 +39,23 @@ agreement about shape, never about a table.
 
 ## Group 1 — I1 the source records, the world index and the ingest worker (**owner approval required** — new tables + API)
 
-- [ ] 1.1 Ask the owner for I1 with its why, alternatives, impact and files. Nothing below starts
+> **Built 2026-12-03** on the owner's go ("go for all 5": I1 with O1, O2, O4, O5 and O6 as
+> proposed). 1.1 to 1.12 are done; what was built and every reading made while building it are in
+> EDR-PSIRT-02 section 7. **1.13, the VM check, is open.** Two notes on the boxes below: 1.7's
+> answer is that the NVD modified-since watch no longer runs, so there was no walk to share; and
+> 1.10's "triggers no source call" is true of the world list — the CVE.org gap lookup on the read
+> stays until I2, as section 6 of the record gives that to I2.
+
+- [x] 1.1 Ask the owner for I1 with its why, alternatives, impact and files. Nothing below starts
   before the go.
-- [ ] 1.2 Domain + app: the **slim source record** of D2 — the source, the source's own id and the
+- [x] 1.2 Domain + app: the **slim source record** of D2 — the source, the source's own id and the
   CVE id it names when it names one; `published` and `modified` as the source states them;
   `first_seen_at` / `last_seen_at`; the source status (a rejected or withdrawn record keeps its
   row and says so); a short summary; **that source's own score**, never merged with another's;
   the CWE ids; the affected vendor, product and package names; the enrichment state. No
   Proposals, no reconciliation, no ranges, no lifecycle — a source record is not a card and
   nothing in Governance reads it.
-- [ ] 1.3 The statement **version** is the SHA-256 digest of the class-1 source-stated content and
+- [x] 1.3 The statement **version** is the SHA-256 digest of the class-1 source-stated content and
   of nothing else (D3.3): observation metadata excluded, canonical serialization (keys and
   list values sorted bytewise, absent fields omitted, no insignificant whitespace), timestamps
   normalized in **zone and never in precision** (RFC 3339 in, nanosecond ceiling, finer or
@@ -56,7 +63,7 @@ agreement about shape, never about a table.
   canonicalization test over stored fixtures **from the first row**, with the vectors D3.3 names:
   several fractional precisions, trailing-zero variants of one instant, and two offsets naming
   one instant.
-- [ ] 1.4 Current vs history (D3.3): append-only history; **one current row** per
+- [x] 1.4 Current vs history (D3.3): append-only history; **one current row** per
   `(source, source_id)` as a partial unique index where `superseded_at IS NULL` — the shape of
   `idx_finding_owner_severities_current`
   (`internal/governance/adapters/store/migrations/000027_owner_severity.up.sql`). Current is the
@@ -66,36 +73,36 @@ agreement about shape, never about a table.
   equal to the current row ⇒ `last_seen_at` moves and nothing else; different ⇒ a new statement,
   the old row superseded, the index line rebuilt; a digest matching an older history row is a
   revert and is a new statement.
-- [ ] 1.5 Store + migrations under `internal/knowledge/adapters/store/migrations/` (up and down,
+- [x] 1.5 Store + migrations under `internal/knowledge/adapters/store/migrations/` (up and down,
   reversible): the source records and their history, the **world-index line** keyed by the CVE id
   over the records that name it (a listing, never a join — D2), the per-source checkpoint, and
   per-source health. Integration test on embedded Postgres.
-- [ ] 1.6 The worker (D3.1–D3.5): NVD by **one-day slices**, paging until the source says the
+- [x] 1.6 The worker (D3.1–D3.5): NVD by **one-day slices**, paging until the source says the
   slice is done, **no page budget that drops rows**; the checkpoint moves only after a slice is
   stored and a failed slice is retried with backoff, never skipped; writes idempotent on
   `(source, source id)` + digest and never touching another source's record; the publish-date and
   modified-date walks; backfill on first start and a daily reconcile of the last few days.
-- [ ] 1.7 Check here whether the existing NVD modified-since watch can feed the index from the
+- [x] 1.7 Check here whether the existing NVD modified-since watch can feed the index from the
   pages it already fetches (D3.4). If it can, **one** NVD walk and not two.
-- [ ] 1.8 Per-source **health is stated** (D3.6): own checkpoint, own status, own "covered up to";
+- [x] 1.8 Per-source **health is stated** (D3.6): own checkpoint, own status, own "covered up to";
   every read says when a source is behind and names it; "not covered" is never shown as "no
   match". **Absence from a feed is not withdrawal**: only an explicit source status or a defined
   source-specific reconciliation rule may change a record's status, a missing record keeps its
   statement and simply stops advancing `last_seen_at`, and a gap moves source *health* only.
-- [ ] 1.9 Opt-in like every outbound feed: `THEMIS_PSIRT_INGEST_ENABLED`, off by default; without
+- [x] 1.9 Opt-in like every outbound feed: `THEMIS_PSIRT_INGEST_ENABLED`, off by default; without
   it the PSIRT view says it is not fed. `THEMIS_PSIRT_BACKFILL_DAYS` (30, O2),
   `THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS` (3) and `THEMIS_PSIRT_POLL_INTERVAL` (12h) read in
   `cmd/knowledge/main.go` as the other feeds are, each documented inline in
   `deploy/node.env.example` (CONVENTIONS.md R2).
-- [ ] 1.10 `GET /psirt/alerts` reads the **index** and triggers no source call: new fields
+- [x] 1.10 `GET /psirt/alerts` reads the **index** and triggers no source call: new fields
   spec-first in `api/knowledge.openapi.yaml`, handlers via `make generate-api-knowledge`, served
   from `internal/knowledge/adapters/http/psirt.go`; the live walk's page budget leaves
   `internal/knowledge/app/psirt.go`.
-- [ ] 1.11 **O1, O2, O4, O5 and O6 asked and the answers recorded** — index-row retention (and
+- [x] 1.11 **O1, O2, O4, O5 and O6 asked and the answers recorded** — index-row retention (and
   what may never be pruned), the 30-day backfill, an NVD API key, the retention of change history
   and audit evidence, and whether a historical backfill beyond the first 30 days happens as a
   separate operator-started run.
-- [ ] 1.12 Any new package registered in `scripts/check-coverage.sh` at its tier; `make check` and
+- [x] 1.12 Any new package registered in `scripts/check-coverage.sh` at its tier; `make check` and
   `make vet-tags` green.
 - [ ] 1.13 VM check: the 11-day-old High CVE of §1 is in the index, **no row lost to a read
   limit**, per-source "covered up to" stated, and the worker's checkpoint survives a restart.

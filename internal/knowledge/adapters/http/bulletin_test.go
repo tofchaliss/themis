@@ -110,7 +110,7 @@ func asKey(next http.Handler) http.Handler {
 	})
 }
 
-func bulletinServer(t *testing.T, store app.BulletinStore, src app.PublishedSource) *httptest.Server {
+func bulletinServer(t *testing.T, store app.BulletinStore, src *fakePublishedSrc) *httptest.Server {
 	t.Helper()
 	repo := fakeRepo{card: sampleCard(t), found: true}
 	h := knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{}))
@@ -118,8 +118,7 @@ func bulletinServer(t *testing.T, store app.BulletinStore, src app.PublishedSour
 		h = h.WithBulletins(app.NewBulletinService(store, &seqIDs{}, feedClock{}))
 	}
 	if src != nil {
-		pub := app.NewPublishedService(src, repo, feedClock{})
-		h = h.WithPublished(pub).WithPSIRT(app.NewPSIRTService(pub, psirtEstate{}, psirtSBOMs{}, psirtInv{}, nil, feedClock{}))
+		h = h.WithPSIRT(psirtFromIndex(fakeWorldIndex{src: src}, true))
 	}
 	srv := httptest.NewServer(asKey(h.Router()))
 	t.Cleanup(srv.Close)

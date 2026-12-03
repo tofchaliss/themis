@@ -119,10 +119,13 @@ paths:
         The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days
         (default 7, clamped at 30) with an original (source) score at or above `min_severity`
         (critical | high | medium | low; default high), each with the product components it MAY
-        hit by name match (Q1; version ignored). Read LIVE from NVD, gaps filled from CVE.org,
-        stored nowhere (EDR-KNOWLEDGE-01 D5). No Themis score: the team assesses after the alert
-        and the engine decides. Unscored CVEs are not listed. 503 when no source is wired; 502
-        when the world source fails.
+        hit by name match (Q1; version ignored). Read from the STORED world index (EDR-PSIRT-02
+        I1): the read walks no source, so no CVE is lost to a read limit. `fed` says whether this
+        node's ingest worker is on, and `coverage` what each source's worker has stored — a list
+        is never complete beyond its coverage. Gaps NVD left are still filled from CVE.org on
+        the read (a queue in step I2). No Themis score: the team assesses after the alert and
+        the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502
+        when the index cannot be read.
       parameters:
         - name: days
           in: query
@@ -560,7 +563,7 @@ components:
             against product component names (EDR-PSIRT-01 Q1).
     PSIRTAlerts:
       type: object
-      required: [alerts, estate_unavailable, lookups_skipped, older_not_read, issue_type_table]
+      required: [alerts, estate_unavailable, lookups_skipped, fed, coverage, issue_type_table]
       properties:
         alerts:
           type: array
@@ -577,17 +580,85 @@ components:
           description: >-
             Rows that needed a CVE.org lookup (NVD had no score or no affected names) beyond the
             per-read cap; those rows are shown as NVD gave them.
-        older_not_read:
-          type: integer
+        fed:
+          type: boolean
           description: >-
-            The oldest CVEs of the window that were not read, because the window holds more
-            than the read's page budget. The read keeps the newest, which an alert is about.
+            Whether the PSIRT ingest worker is switched on for this node
+            (THEMIS_PSIRT_INGEST_ENABLED). False means the list is only what an earlier run
+            stored, possibly nothing: the page must say it is not fed, never "no alerts".
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTSourceCoverage'
+          description: >-
+            Per source, what the worker has stored and how it is doing. A window that reaches
+            outside a source's covered range is not covered there, which is never "no match".
         issue_type_table:
           type: string
           description: The version of the CWE-to-issue-type table behind every issue_type.
+    PSIRTSourceCoverage:
+      type: object
+      required: [source, status]
+      properties:
+        source:
+          type: string
+        status:
+          type: string
+          enum: [not_started, ok, behind, failing]
+          description: >-
+            not_started: no slice stored yet. ok: stored up to date. behind: the last stored
+            slice is older than two poll intervals. failing: the last run failed (last_error).
+        covered_from:
+          type: string
+          format: date-time
+          description: Start of the publish-date range stored to the end of every slice.
+        covered_up_to:
+          type: string
+          format: date-time
+          description: End of that range. CVEs published after it are not in the list yet.
+        changes_up_to:
+          type: string
+          format: date-time
+          description: How far the source's later changes (a score, a rejection) have been stored.
+        last_success_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+    PSIRTAlertSource:
+      type: object
+      required: [source, source_id, status]
+      properties:
+        source:
+          type: string
+        source_id:
+          type: string
+          description: The source's own id for its record (for NVD the CVE id; for a vendor its advisory id).
+        status:
+          type: string
+          description: The source's own status for the record (published | rejected | withdrawn).
+        score:
+          type: number
+          description: That source's own score; absent when it stated none. Never merged with another's.
+        severity:
+          type: string
+        published:
+          type: string
+          format: date-time
+        modified:
+          type: string
+          format: date-time
+        first_seen_at:
+          type: string
+          format: date-time
+          description: When Themis first read this version of the record. Never the same thing as published.
+        last_seen_at:
+          type: string
+          format: date-time
+          description: When Themis last read it unchanged.
     PSIRTAlert:
       type: object
-      required: [cve, published, original_score, original_severity, score_source, carded, matches]
+      required: [cve, published, original_score, original_severity, score_source, carded, matches, sources]
       properties:
         cve:
           type: string
@@ -608,7 +679,19 @@ components:
           description: The CVSS qualitative rating of original_score.
         score_source:
           type: string
-          description: Where original_score came from (nvd | cve.org).
+          description: Where original_score came from (the index source that stated it, or cve.org).
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTAlertSource'
+          description: The stored source records that name this CVE, each with its own score (EDR-PSIRT-02 D2).
+        first_named_by:
+          type: string
+          description: The source that first named this CVE identifier to Themis.
+        first_named_at:
+          type: string
+          format: date-time
+          description: When Themis saw that.
         cwes:
           type: array
           items:

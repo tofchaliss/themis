@@ -1,0 +1,69 @@
+{
+  "_note": "Pinned canonical forms and digests of source statements (EDR-PSIRT-02 D3.3). A change to any expected value here re-digests every stored record: it is a contract change, not a test fix.",
+  "times": [
+    {"name": "whole seconds stay whole", "raw": "2026-11-19T07:17:11Z", "text": "2026-11-19T07:17:11Z", "ordered": true, "verbatim": false},
+    {"name": "milliseconds, trailing zero stripped", "raw": "2026-11-19T07:17:11.740Z", "text": "2026-11-19T07:17:11.74Z", "ordered": true, "verbatim": false},
+    {"name": "the same instant written shorter", "raw": "2026-11-19T07:17:11.74Z", "text": "2026-11-19T07:17:11.74Z", "ordered": true, "verbatim": false},
+    {"name": "an all-zero fraction is omitted", "raw": "2026-11-19T07:17:11.000Z", "text": "2026-11-19T07:17:11Z", "ordered": true, "verbatim": false},
+    {"name": "microseconds kept", "raw": "2026-11-19T07:17:11.740001Z", "text": "2026-11-19T07:17:11.740001Z", "ordered": true, "verbatim": false},
+    {"name": "nanoseconds kept", "raw": "2026-11-19T07:17:11.123456789Z", "text": "2026-11-19T07:17:11.123456789Z", "ordered": true, "verbatim": false},
+    {"name": "an offset is normalized to UTC", "raw": "2026-11-19T08:17:11.74+01:00", "text": "2026-11-19T07:17:11.74Z", "ordered": true, "verbatim": false},
+    {"name": "a negative offset over midnight", "raw": "2026-11-18T23:17:11-08:00", "text": "2026-11-19T07:17:11Z", "ordered": true, "verbatim": false},
+    {"name": "one millisecond later is another instant", "raw": "2026-11-19T07:17:11.741Z", "text": "2026-11-19T07:17:11.741Z", "ordered": true, "verbatim": false},
+    {"name": "lower-case t and z are RFC 3339", "raw": "2026-11-19t07:17:11z", "text": "2026-11-19T07:17:11Z", "ordered": true, "verbatim": false},
+    {"name": "finer than a nanosecond is kept verbatim", "raw": "2026-11-19T07:17:11.1234567891Z", "text": "2026-11-19T07:17:11.1234567891Z", "ordered": true, "verbatim": true},
+    {"name": "a leap second is kept as written", "raw": "2026-12-31T23:59:60Z", "text": "2026-12-31T23:59:60Z", "ordered": true, "verbatim": true},
+    {"name": "no zone is not RFC 3339", "raw": "2026-11-19T07:17:11.740", "text": "2026-11-19T07:17:11.740", "ordered": false, "verbatim": true},
+    {"name": "not a timestamp", "raw": "last Tuesday", "text": "last Tuesday", "ordered": false, "verbatim": true},
+    {"name": "out of range", "raw": "2026-13-19T07:17:11Z", "text": "2026-13-19T07:17:11Z", "ordered": false, "verbatim": true},
+    {"name": "an impossible leap second", "raw": "2026-02-30T23:59:60Z", "text": "2026-02-30T23:59:60Z", "ordered": false, "verbatim": true},
+    {"name": "absent", "raw": "", "text": "", "ordered": false, "verbatim": false},
+    {"name": "blank is absent", "raw": "   ", "text": "", "ordered": false, "verbatim": false}
+  ],
+  "statements": [
+    {
+      "name": "a full record",
+      "input": {
+        "source": "nvd", "source_id": "CVE-2026-0001", "cves": ["CVE-2026-0001"],
+        "published": "2026-11-19T07:17:11.740Z", "modified": "2026-11-20T10:00:00.000Z",
+        "status": "published", "summary": "A flaw in the example parser.",
+        "score": 7.4, "severity": "HIGH",
+        "cwes": ["CWE-79", "CWE-20"], "affected": ["vendor-b:product-b", "vendor-a:product-a"]
+      },
+      "canonical": "{\"affected\":[\"vendor-a:product-a\",\"vendor-b:product-b\"],\"cves\":[\"CVE-2026-0001\"],\"cwes\":[\"CWE-20\",\"CWE-79\"],\"modified\":\"2026-11-20T10:00:00Z\",\"published\":\"2026-11-19T07:17:11.74Z\",\"score\":7.4,\"severity\":\"high\",\"source\":\"nvd\",\"source_id\":\"CVE-2026-0001\",\"status\":\"published\",\"summary\":\"A flaw in the example parser.\"}",
+      "digest": "fc6493575710dbec42bc9562f0c3902d9c9d0a70cc5a56d747dc8f0319e2d3da"
+    },
+    {
+      "name": "the smallest record",
+      "input": {"source": "nvd", "source_id": "CVE-2026-0002"},
+      "canonical": "{\"source\":\"nvd\",\"source_id\":\"CVE-2026-0002\",\"status\":\"published\"}",
+      "digest": "100c1a84e45d4df299ae52882a6becb6b97542a53089dc72a8adfcb14a7aab3a"
+    },
+    {
+      "name": "an advisory naming three CVEs, withdrawn, no score",
+      "input": {
+        "source": "vendor-a", "source_id": "ADV-2026-001",
+        "cves": ["cve-2026-0003", "CVE-2026-0001", "CVE-2026-0002", "CVE-2026-0001"],
+        "published": "2026-11-19T08:00:00+01:00", "status": "Withdrawn", "severity": "Important"
+      },
+      "canonical": "{\"cves\":[\"CVE-2026-0001\",\"CVE-2026-0002\",\"CVE-2026-0003\"],\"published\":\"2026-11-19T07:00:00Z\",\"severity\":\"important\",\"source\":\"vendor-a\",\"source_id\":\"ADV-2026-001\",\"status\":\"withdrawn\"}",
+      "digest": "6cab85d44997fdfeb741c31a8351058857d9706e380bf97b807c5c456260e6f1"
+    },
+    {
+      "name": "a rejected record with markup and non-ASCII text in the summary",
+      "input": {
+        "source": "nvd", "source_id": "CVE-2026-0004", "cves": ["CVE-2026-0004"],
+        "modified": "2026-11-19T07:17:11.1234567891Z", "status": "rejected",
+        "summary": "  Rejected: <b>not</b> a \"flaw\" & nothing to fix – résumé.  ", "score": 10
+      },
+      "canonical": "{\"cves\":[\"CVE-2026-0004\"],\"modified\":\"2026-11-19T07:17:11.1234567891Z\",\"score\":10,\"source\":\"nvd\",\"source_id\":\"CVE-2026-0004\",\"status\":\"rejected\",\"summary\":\"Rejected: <b>not</b> a \\\"flaw\\\" & nothing to fix – résumé.\"}",
+      "digest": "bfd0ca043cf8f0ec73097c993af8cc37cbbd28f788c45fb2009e72433c876739"
+    },
+    {
+      "name": "a report that names no CVE, with a timestamp that is not one",
+      "input": {"source": "report", "source_id": "R-17", "published": "last Tuesday", "summary": "A customer says the login page leaks."},
+      "canonical": "{\"published\":\"last Tuesday\",\"source\":\"report\",\"source_id\":\"R-17\",\"status\":\"published\",\"summary\":\"A customer says the login page leaks.\"}",
+      "digest": "dd0f054c9c3556c74a931530c64b0a84020a86aa2c4df7edf298209fa121eabf"
+    }
+  ]
+}

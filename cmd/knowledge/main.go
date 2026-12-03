@@ -94,6 +94,11 @@ type config struct {
 	cveorgURL          string        // THEMIS_CVEORG_URL — CVE Services API base URL (empty → the public cveawg.mitre.org/api default; no API key needed).
 	cveorgPollInterval time.Duration // THEMIS_CVEORG_POLL_INTERVAL — Go duration between CVE.org sweeps (default 24h; falls back to 24h if unparseable).
 
+	psirtIngestEnabled bool          // THEMIS_PSIRT_INGEST_ENABLED=1 — run the worker that stores the world's CVE records for the PSIRT index (EDR-PSIRT-02 I1; default off: no silent outbound calls). It walks NVD in one-day slices with THEMIS_NVD_URL / THEMIS_NVD_API_KEY (a key is needed in practice: without one NVD allows 5 calls in 30 seconds). Off ⇒ GET /psirt/alerts answers fed=false with whatever an earlier run stored.
+	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
+	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
+	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
+
 	alpineEnabled      bool          // THEMIS_ALPINE_ENABLED=1 — enable the scheduled Alpine secdb feed (branch-DB fetch, fixed apk version bounds folded onto already-carded CVEs; EDR-VEX-01 D7; default off).
 	alpineURL          string        // THEMIS_ALPINE_URL — Alpine secdb base URL (empty → the public secdb.alpinelinux.org default).
 	alpineBranches     []string      // THEMIS_ALPINE_BRANCHES — comma-separated secdb branches to sweep (e.g. v3.20,v3.21). A branch absent upstream 404s harmlessly, so the default over-covers; set it to the branches your estate actually ships.
@@ -166,6 +171,11 @@ func loadConfig() config {
 		cveorgURL:          os.Getenv("THEMIS_CVEORG_URL"),
 		registryURL:        envDefault("THEMIS_REGISTRY_URL", "http://localhost:8082"),
 		cveorgPollInterval: parseDurationDefault(os.Getenv("THEMIS_CVEORG_POLL_INTERVAL"), 24*time.Hour),
+
+		psirtIngestEnabled: os.Getenv("THEMIS_PSIRT_INGEST_ENABLED") == "1",
+		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
+		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
+		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
 
 		alpineEnabled:      os.Getenv("THEMIS_ALPINE_ENABLED") == "1",
 		alpineURL:          os.Getenv("THEMIS_ALPINE_URL"),
@@ -285,6 +295,11 @@ func main() {
 		RegistryURL: cfg.registryURL,
 		CVEOrgURL:   cfg.cveorgURL,
 		HTTP:        &http.Client{Timeout: 30 * time.Second},
+
+		IngestEnabled:         cfg.psirtIngestEnabled,
+		BackfillDays:          cfg.psirtBackfillDays,
+		ReconcileLookbackDays: cfg.psirtLookbackDays,
+		PollInterval:          cfg.psirtPollInterval,
 	})
 
 	// Whether the Evidence read seam carries a credential is the difference between a working
@@ -410,6 +425,21 @@ func main() {
 		go vexfeedLoop(kn.Vexfeed, kn.Health, cfg.vexfeedPollInterval, logger.Component("vexfeed"))
 		logger.Info("csaf-vex vendor feed enabled",
 			observability.Int("bases", len(cfg.vexfeedURLs)), observability.String("interval", cfg.vexfeedPollInterval.String()))
+	}
+
+	// The PSIRT ingest worker (EDR-PSIRT-02 I1): stores the world's CVE records so the PSIRT
+	// alert reads a stored index instead of walking NVD on a page view. Off unless
+	// THEMIS_PSIRT_INGEST_ENABLED=1 — and said so either way, because "not fed" and "nothing
+	// published" must not look alike.
+	if kn.PSIRTIngest != nil {
+		go psirtIngestLoop(kn.PSIRTIngest, cfg.psirtPollInterval, logger.Component("psirt-ingest"))
+		logger.Info("psirt ingest worker enabled",
+			observability.String("interval", cfg.psirtPollInterval.String()),
+			observability.Int("backfill_days", cfg.psirtBackfillDays),
+			observability.Int("reconcile_lookback_days", cfg.psirtLookbackDays),
+			observability.Bool("nvd_api_key_set", strings.TrimSpace(cfg.nvdAPIKey) != ""))
+	} else {
+		logger.Info("psirt ingest worker DISABLED — the PSIRT alert lists only what an earlier run stored (set THEMIS_PSIRT_INGEST_ENABLED=1)")
 	}
 
 	// The bus reader drives correlation off the Evidence stream (EB-07/08). Without a bus it
@@ -770,6 +800,41 @@ func backfillLoop(source string, bf *app.BackfillService, health *app.FeedHealth
 	defer ticker.Stop()
 	for range ticker.C {
 		sweep()
+	}
+}
+
+// psirtIngestLoop runs the PSIRT ingest worker: one run shortly after startup, then one per
+// interval. A failed run leaves its checkpoint where it was, so the next run starts at the same
+// slice; it is tried again sooner (one minute, doubling up to the interval), never skipped.
+// Every run is logged, a quiet one included: "nothing new" and "stopped working" must not look
+// alike (the NVD-WATCH-1 reasoning).
+func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger *observability.Logger) {
+	const source = "psirt-nvd"
+	failures := 0
+	time.Sleep(20 * time.Second) // let the service settle before the first run
+	for {
+		rep, err := svc.RunOnce(context.Background())
+		fields := []observability.Field{
+			observability.Int("slices", rep.Slices), observability.Int("read", rep.Read),
+			observability.Int("created", rep.Created), observability.Int("revised", rep.Revised),
+			observability.Int("unchanged", rep.Unchanged), observability.Int("history", rep.History+rep.Repeated),
+			observability.Int("skipped_not_in_range", rep.Skipped),
+			observability.Bool("first_backfill", rep.FirstBackfill), observability.Bool("reconciled", rep.Reconciled),
+			observability.String("published_up_to", rep.PublishedUpTo.Format(time.RFC3339)),
+			observability.String("changes_up_to", rep.ChangesUpTo.Format(time.RFC3339)),
+		}
+		if err != nil {
+			failures++
+			logger.Error("psirt ingest run failed; the checkpoint stays and the slice is tried again",
+				append(fields, observability.Err(err), observability.Int("consecutive_failures", failures))...)
+			observability.Default().RecordFeedPoll(source, observability.FeedPollFailed)
+		} else {
+			failures = 0
+			logger.Info("psirt ingest run complete", fields...)
+			observability.Default().RecordFeedPoll(source, observability.FeedPollComplete)
+			observability.Default().RecordFeedRecords(source, observability.FeedRecordsFolded, rep.Created+rep.Revised)
+		}
+		time.Sleep(app.NextIngestDelay(interval, failures))
 	}
 }
 

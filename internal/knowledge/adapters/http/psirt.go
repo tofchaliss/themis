@@ -1,7 +1,6 @@
 package http
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,7 +20,8 @@ func (h *Handler) WithPSIRT(p *app.PSIRTService) *Handler {
 }
 
 // psirtCache memoizes one alert answer per (window, floor) for publishedCacheTTL: a page
-// reload must not re-ask NVD and CVE.org. A transport economy, not a rule.
+// reload must not re-read the index, re-match the estate and re-ask CVE.org. A transport
+// economy, not a rule.
 type psirtCache struct {
 	mu   sync.Mutex
 	at   map[string]time.Time
@@ -55,11 +55,14 @@ func (c *psirtCache) put(key string, res app.PSIRTResult) {
 	c.at[key], c.rows[key] = now(), res
 }
 
-// GetPSIRTAlerts handles GET /psirt/alerts. No world source is a 503; a failing one is a 502.
+// GetPSIRTAlerts handles GET /psirt/alerts. It reads the stored world index and walks no
+// source (EDR-PSIRT-02 I1). An unwired alert is a 503; an index that cannot be read is a 502. A
+// node whose ingest worker is off still answers 200, with fed=false: "not fed" is a fact the
+// page states, not an error.
 func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params gen.GetPSIRTAlertsParams) {
-	if h.psirt == nil || !h.published.Enabled() {
-		writeProblem(w, http.StatusServiceUnavailable, "no PSIRT source wired",
-			"this node has no per-CVE source configured for the PSIRT alert")
+	if h.psirt == nil {
+		writeProblem(w, http.StatusServiceUnavailable, "no PSIRT alert wired",
+			"this node does not serve the PSIRT alert")
 		return
 	}
 	days := 0
@@ -89,11 +92,7 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		var err error
 		res, err = h.psirt.Alerts(r.Context(), days, floor)
 		if err != nil {
-			status := http.StatusBadGateway
-			if errors.Is(err, app.ErrPublishedUnavailable) {
-				status = http.StatusServiceUnavailable
-			}
-			writeProblem(w, status, "cannot read the PSIRT alert", err.Error())
+			writeProblem(w, http.StatusBadGateway, "cannot read the PSIRT alert", err.Error())
 			return
 		}
 		h.psirtCache.put(key, res)
@@ -102,8 +101,20 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		Alerts:            make([]gen.PSIRTAlert, 0, len(res.Alerts)),
 		EstateUnavailable: res.EstateUnavailable,
 		LookupsSkipped:    res.LookupsSkipped,
-		OlderNotRead:      res.OlderNotRead,
+		Fed:               res.Fed,
+		Coverage:          make([]gen.PSIRTSourceCoverage, 0, len(res.Coverage)),
 		IssueTypeTable:    domain.IssueTypeTableVersion,
+	}
+	for _, c := range res.Coverage {
+		item := gen.PSIRTSourceCoverage{
+			Source: c.Source, Status: gen.PSIRTSourceCoverageStatus(c.Status),
+			CoveredFrom: timeptr(c.CoveredFrom), CoveredUpTo: timeptr(c.CoveredUpTo), ChangesUpTo: timeptr(c.ChangesUpTo),
+			LastSuccessAt: timeptr(c.LastSuccessAt),
+		}
+		if c.LastError != "" {
+			item.LastError = strptr(c.LastError)
+		}
+		out.Coverage = append(out.Coverage, item)
 	}
 	byCVE := h.bulletinsByCVE(r.Context())
 	for _, a := range res.Alerts {
@@ -111,6 +122,26 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 			Cve: a.CVE, Published: a.Published, Carded: a.Carded,
 			OriginalScore: float32(a.Score), OriginalSeverity: string(value.SeverityFromCVSSScore(a.Score)), ScoreSource: a.ScoreSource,
 			Matches: make([]gen.PSIRTMatch, 0, len(a.Matches)),
+			Sources: make([]gen.PSIRTAlertSource, 0, len(a.Sources)),
+		}
+		for _, src := range a.Sources {
+			one := gen.PSIRTAlertSource{
+				Source: src.Source, SourceId: src.SourceID, Status: src.Status,
+				Published: timeptr(src.Published), Modified: timeptr(src.Modified),
+				FirstSeenAt: timeptr(src.FirstSeenAt), LastSeenAt: timeptr(src.LastSeenAt),
+			}
+			if src.Score > 0 {
+				score := float32(src.Score)
+				one.Score = &score
+			}
+			if src.Severity != "" {
+				one.Severity = strptr(src.Severity)
+			}
+			item.Sources = append(item.Sources, one)
+		}
+		if a.FirstNamedBy != "" {
+			item.FirstNamedBy = strptr(a.FirstNamedBy)
+			item.FirstNamedAt = timeptr(a.FirstNamedAt)
 		}
 		if a.Summary != "" {
 			item.Summary = strptr(a.Summary)
@@ -137,4 +168,12 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		out.Alerts = append(out.Alerts, item)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// timeptr is a time for an optional wire field: nil when the time was never stated.
+func timeptr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
