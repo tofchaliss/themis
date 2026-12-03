@@ -17,7 +17,6 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/themis-project/themis/internal/platform/auth"
 	"github.com/themis-project/themis/internal/platform/health"
@@ -29,6 +28,7 @@ import (
 // self-documented-config convention); there is no separate config reference.
 type config struct {
 	dsn            string // THEMIS_DATABASE_DSN — Postgres DSN (required).
+	dbPoolMax      int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
 	addr           string // THEMIS_REGISTRY_ADDR — listen address (default ":8082").
 	migrate        bool   // THEMIS_REGISTRY_MIGRATE=1 — apply the registry migrations on startup.
 	devPurge       bool   // THEMIS_REGISTRY_DEV_PURGE=1 — expose DELETE /dev/registry (dev only; never in production).
@@ -41,6 +41,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		dsn:            os.Getenv("THEMIS_DATABASE_DSN"),
+		dbPoolMax:      health.PoolMax(os.Getenv(health.PoolMaxEnv)),
 		addr:           envDefault("THEMIS_REGISTRY_ADDR", ":8082"),
 		migrate:        os.Getenv("THEMIS_REGISTRY_MIGRATE") == "1",
 		devPurge:       os.Getenv("THEMIS_REGISTRY_DEV_PURGE") == "1",
@@ -73,12 +74,13 @@ func main() {
 		}
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.dsn)
+	pool, err := health.OpenPool(ctx, cfg.dsn, cfg.dbPoolMax)
 	if err != nil {
 		logger.Error("db pool failed", observability.Err(err))
 		os.Exit(1)
 	}
 	defer pool.Close()
+	logger.Info("db pool bounded", observability.Int("max_conns", cfg.dbPoolMax), observability.Int("side_pool_max_conns", health.SidePoolMax))
 
 	apiHandler, st := wiring.RegistryAPI(pool)
 

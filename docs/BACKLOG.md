@@ -622,6 +622,22 @@ three angles, and two of them proposed fixes that would not have worked.
   the answer is CVE.org's own source record, and a failed lookup is counted and kept with its
   error. Stays open until the VM check (task 2.5).
 
+- [ ] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
+  2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
+  connection, for every node and for the operator). pgx sizes a pool by the host's CPU count. A
+  node holds up to three pools (its own database, the bus, the auth store), an unused connection
+  is kept 30 minutes, and Postgres allows 100 by default. On a 24-CPU host the seven nodes could
+  ask for about 400. Measured: 94 held, all idle (auth 47, governance 23, evidence 11, bus 6,
+  knowledge 4, communication 3), and `psql` was refused with "remaining connection slots are
+  reserved". The worker that was being checked held 4 of them, so it was not the cause; a
+  restart with an open GUI page was the busy minute. **Fix built 2026-12-03:** every pool has a
+  stated bound that does not follow the machine: `THEMIS_DB_POOL_MAX` (default 8) for a node's
+  own database, 3 for the bus pool and 3 for the auth pool, so a full installation asks for at
+  most 84 (`internal/platform/health/pool.go`, `internal/platform/auth/open.go`, every
+  `cmd/<node>/main.go`). Each node logs `db pool bounded` at start. Stays open until the VM
+  check: after a restart and a busy GUI page, the count per database stays inside the bounds.
+  Raising `max_connections` on the server is the operator's other lever and needs no code.
+
 - [ ] **No metric for the PSIRT enrichment queue length** (id `PSIRT-ENRICH-METRIC-1`,
   2026-12-03, S4). The number of waiting records is on `GET /psirt/alerts` (`enrichment`) and
   in `psirt_source_statements.enrichment_state`, and the worker logs each pass, but there is no

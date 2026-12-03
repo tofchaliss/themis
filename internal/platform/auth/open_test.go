@@ -14,6 +14,10 @@ func TestOpen(t *testing.T) {
 	if a == nil || a.Keys == nil {
 		t.Fatalf("Open returned an Authenticator without a key store")
 	}
+	// The pool is bounded by a stated number, never by the host's CPU count (OPS-PGPOOL-1).
+	if got := a.Keys.(*Store).pool.Config().MaxConns; got != PoolMaxConns {
+		t.Errorf("auth pool max connections = %d, want %d", got, PoolMaxConns)
+	}
 	closeFn()
 
 	// A malformed DSN fails at config parse.

@@ -34,7 +34,6 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/themis-project/themis/internal/dashboard/proxy"
 	"github.com/themis-project/themis/internal/dashboard/session"
@@ -191,7 +190,7 @@ func main() {
 				os.Exit(1)
 			}
 		}
-		pool, perr := pgxpool.New(ctx, cfg.authDSN)
+		pool, perr := health.OpenPool(ctx, cfg.authDSN, health.SidePoolMax)
 		if perr != nil {
 			logger.Error("auth store", observability.Err(perr))
 			os.Exit(1)

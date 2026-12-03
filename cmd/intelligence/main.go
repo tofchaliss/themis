@@ -55,6 +55,7 @@ type config struct {
 
 	// Δ3a Operational Semantic Index (semantic precedent, RC-1). Optional — empty DSN = stateless.
 	dsn            string // THEMIS_DATABASE_DSN — the Intelligence store DSN (position_embeddings + inbox). Empty ⇒ semantic precedent disabled (exact-CVE fallback only).
+	dbPoolMax      int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
 	migrate        bool   // THEMIS_INTELLIGENCE_MIGRATE=1 — apply the intelligence store migrations on startup.
 	migrationsPath string // THEMIS_INTELLIGENCE_MIGRATIONS — path to the intelligence migrations dir.
 	embedModel     string // THEMIS_INTELLIGENCE_EMBED_MODEL — embedding model (default "nomic-embed-text"); ignored with the fake provider.
@@ -101,6 +102,7 @@ func loadConfig() config {
 		llmTimeout:    envDurationDefault("THEMIS_LLM_TIMEOUT", 60*time.Second),
 
 		dsn:              os.Getenv("THEMIS_DATABASE_DSN"),
+		dbPoolMax:        health.PoolMax(os.Getenv(health.PoolMaxEnv)),
 		migrate:          os.Getenv("THEMIS_INTELLIGENCE_MIGRATE") == "1",
 		migrationsPath:   envDefault("THEMIS_INTELLIGENCE_MIGRATIONS", "internal/intelligence/adapters/store/migrations"),
 		embedModel:       envDefault("THEMIS_INTELLIGENCE_EMBED_MODEL", "nomic-embed-text"),
@@ -151,12 +153,13 @@ func main() {
 				os.Exit(1)
 			}
 		}
-		pool, err = pgxpool.New(ctx, cfg.dsn)
+		pool, err = health.OpenPool(ctx, cfg.dsn, cfg.dbPoolMax)
 		if err != nil {
 			logger.Error("db pool failed", observability.Err(err))
 			os.Exit(1)
 		}
 		defer pool.Close()
+		logger.Info("db pool bounded", observability.Int("max_conns", cfg.dbPoolMax), observability.Int("side_pool_max_conns", health.SidePoolMax))
 		st = store.New(pool)
 	} else {
 		logger.Warn("THEMIS_DATABASE_DSN not set — semantic precedent (RC-1) disabled; exact-CVE fallback only")
@@ -403,7 +406,7 @@ func openBus(ctx context.Context, cfg config, logger *observability.Logger) (*pg
 			os.Exit(1)
 		}
 	}
-	busPool, err := pgxpool.New(ctx, cfg.busDSN)
+	busPool, err := health.OpenPool(ctx, cfg.busDSN, health.SidePoolMax)
 	if err != nil {
 		logger.Error("bus pool failed", observability.Err(err))
 		os.Exit(1)

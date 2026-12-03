@@ -83,6 +83,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Adaptive Card message a Microsoft Teams "Workflows" incoming webhook accepts (title, summary,
   product/project/release facts, "Open in Themis" button). `json` (default) is unchanged, so
   Slack and generic receivers see no difference. The signature covers the bytes sent.
+### Fixed
+- **A node's database pools have a stated size** (OPS-PGPOOL-1). The pool size followed the
+  host's CPU count, so on a large host the nodes together could hold more connections than
+  Postgres allows (100 by default) and every new connection was refused. Now: at most
+  `THEMIS_DB_POOL_MAX` (default 8) on a node's own database, 3 on the bus and 3 on the auth
+  store, which is at most 84 for a full installation. Each node logs `db pool bounded` at
+  start.
 
 ## [0.5.0] - 2026-10-28
 

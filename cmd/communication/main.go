@@ -38,6 +38,7 @@ import (
 // self-documented-config convention); there is no separate config reference.
 type config struct {
 	dsn            string // THEMIS_DATABASE_DSN — Postgres DSN (required).
+	dbPoolMax      int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
 	addr           string // THEMIS_COMMUNICATION_ADDR — listen address (default ":8084").
 	governanceURL  string // THEMIS_GOVERNANCE_URL — Governance read-API base URL (default "http://localhost:8083").
 	registryURL    string // THEMIS_REGISTRY_URL — Registry read-API base URL (release rollups' name chain, D13.4 fail-closed; default "http://localhost:8082").
@@ -65,6 +66,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		dsn:            os.Getenv("THEMIS_DATABASE_DSN"),
+		dbPoolMax:      health.PoolMax(os.Getenv(health.PoolMaxEnv)),
 		addr:           envDefault("THEMIS_COMMUNICATION_ADDR", ":8084"),
 		governanceURL:  envDefault("THEMIS_GOVERNANCE_URL", "http://localhost:8083"),
 		registryURL:    envDefault("THEMIS_REGISTRY_URL", "http://localhost:8082"),
@@ -104,12 +106,13 @@ func main() {
 		}
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.dsn)
+	pool, err := health.OpenPool(ctx, cfg.dsn, cfg.dbPoolMax)
 	if err != nil {
 		logger.Error("db pool failed", observability.Err(err))
 		os.Exit(1)
 	}
 	defer pool.Close()
+	logger.Info("db pool bounded", observability.Int("max_conns", cfg.dbPoolMax), observability.Int("side_pool_max_conns", health.SidePoolMax))
 
 	busPool, closeBus := openBus(ctx, cfg, logger)
 	defer closeBus()
@@ -307,7 +310,7 @@ func openBus(ctx context.Context, cfg config, logger *observability.Logger) (*pg
 			os.Exit(1)
 		}
 	}
-	busPool, err := pgxpool.New(ctx, cfg.busDSN)
+	busPool, err := health.OpenPool(ctx, cfg.busDSN, health.SidePoolMax)
 	if err != nil {
 		logger.Error("bus pool failed", observability.Err(err))
 		os.Exit(1)
