@@ -51,14 +51,34 @@ its VM check:
 
 ## The design baseline, and the condition on it
 
-EDR-PSIRT-02 revision 18 is **ACCEPTED as the conditional design baseline** — the owner's answer
-to **O11** on 2026-12-02, "I accept revision 16 as the conditional design baseline", revision 18
-being a narrow correction on top of it. What that acceptance does **not** do, in the record's own
-words: it authorises no implementation, approves no domain model, and answers none of **O1–O10**,
-which stay open and are confirmed at their steps (I1: O1, O2, O4, O5, O6 · I4: O3, O8 · I6: O9 ·
-I8: O7 · I9: O10 and O1 again). The condition is the four recorded gates — F1 the Case-event
-contract, F2 the workstream `disposition_code` vocabulary, F3 the completion audit for an
-incomplete report exposure, F4 the write set, locks, fence and writer contract.
+Three facts, kept apart because they have different authority:
+
+1. **Revision 16 is the accepted conditional design baseline.** The owner answered **O11** on
+   2026-12-02: "I accept revision 16 as the conditional design baseline." That is the decision,
+   and the condition on it is the four recorded gates — F1 the Case-lifecycle event contract, F2
+   the workstream `disposition_code` vocabulary, F3 the completion audit for an incomplete report
+   exposure, F4 the write set, the locks, the fence and the input-writer contract.
+2. **Revisions 17 and 18 corrected the F4 contract inside that baseline.** 17 made the fence
+   advance a compare-and-advance under the row lock; 18 specified the pinned administrative
+   lowering. Both land **within F4's existing gate** — they are engineering corrections to a
+   contract the baseline already conditioned, they replace no part of the accepted baseline, and
+   the record states they add no new owner choice.
+3. **Neither correction authorises anything.** Baseline acceptance already authorises no
+   implementation, approves no domain model and answers none of **O1–O10**; a correction inside
+   F4 changes none of that. O1–O10 stay open and are confirmed at their steps (I1: O1, O2, O4,
+   O5, O6 · I4: O3, O8 · I6: O9 · I8: O7 · I9: O10 and O1 again), and the domain-model gates at
+   I1, I3, I4, I5 and I9 stay exactly where they were before the baseline was accepted.
+
+## One correction this change carries into the record
+
+The owner's review of this change (2026-12-03, P1) found that the record's own description of an
+**administrative lowering racing an in-flight assessment** does not follow from the locking
+protocol it specifies: a waiting exclusive lock cannot change a fence row an assessment already
+holds shared, so that assessment revalidates successfully and **commits** — it cannot discover a
+change that is blocked until after it ends. The outcome depends on **which transaction takes the
+fence row first**, so F4's test contract tests both orders (tasks 4.11, 4.16), and the record's
+D9 wording is corrected with it before I4 is built. One question the correction raises is the
+owner's and is listed for them, not answered here (task 4.17).
 
 ## Out of scope here
 

@@ -1,9 +1,10 @@
 # Design — phase3-psirt-intelligence
 
 The design is `docs/engineering/decisions/EDR-PSIRT-02.md` (D1 to D15, owner answers Q1–Q4 and
-P-1 to P-7, open choices O1 to O11, steps I0 to I9), **accepted as the conditional design
-baseline** on 2026-12-02 (O11) with the F1–F4 gates as the condition. This file only records how
-the steps map to the code; it decides nothing.
+P-1 to P-7, open choices O1 to O11, steps I0 to I9). Its **revision 16** is the accepted
+conditional design baseline (O11, 2026-12-02), the condition being the F1–F4 gates; revisions 17
+and 18 corrected F4's contract inside that baseline and authorise nothing. This file only records
+how the steps map to the code; it decides nothing.
 
 - **I1, I2** live in **Knowledge** only. The source records, the world-index lines over them, the
   per-source checkpoint and the enrichment queue are new tables under
