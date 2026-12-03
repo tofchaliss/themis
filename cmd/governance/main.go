@@ -39,6 +39,7 @@ import (
 // self-documented-config convention); there is no separate config reference.
 type config struct {
 	dsn             string // THEMIS_DATABASE_DSN — Postgres DSN (required).
+	dbPoolMax       int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
 	addr            string // THEMIS_GOVERNANCE_ADDR — listen address (default ":8083").
 	migrate         bool   // THEMIS_GOVERNANCE_MIGRATE=1 — apply the governance migrations on startup.
 	devPurge        bool   // THEMIS_GOVERNANCE_DEV_PURGE=1 — expose DELETE /dev/governance (dev only; never in production).
@@ -106,6 +107,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		dsn:                 os.Getenv("THEMIS_DATABASE_DSN"),
+		dbPoolMax:           health.PoolMax(os.Getenv(health.PoolMaxEnv)),
 		addr:                envDefault("THEMIS_GOVERNANCE_ADDR", ":8083"),
 		migrate:             os.Getenv("THEMIS_GOVERNANCE_MIGRATE") == "1",
 		devPurge:            os.Getenv("THEMIS_GOVERNANCE_DEV_PURGE") == "1",
@@ -159,12 +161,13 @@ func main() {
 		}
 	}
 
-	pool, err := pgxpool.New(ctx, cfg.dsn)
+	pool, err := health.OpenPool(ctx, cfg.dsn, cfg.dbPoolMax)
 	if err != nil {
 		logger.Error("db pool failed", observability.Err(err))
 		os.Exit(1)
 	}
 	defer pool.Close()
+	logger.Info("db pool bounded", observability.Int("max_conns", cfg.dbPoolMax), observability.Int("side_pool_max_conns", health.SidePoolMax))
 
 	// Disable gate (D13): one wiring choice — the real Intelligence client enables AI,
 	// the no-op advisor disables it. The pipeline is correct either way.
@@ -572,7 +575,7 @@ func openBus(ctx context.Context, cfg config, logger *observability.Logger) (*pg
 			os.Exit(1)
 		}
 	}
-	busPool, err := pgxpool.New(ctx, cfg.busDSN)
+	busPool, err := health.OpenPool(ctx, cfg.busDSN, health.SidePoolMax)
 	if err != nil {
 		logger.Error("bus pool failed", observability.Err(err))
 		os.Exit(1)

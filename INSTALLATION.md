@@ -345,6 +345,13 @@ done
 psql "postgres://themis:$PGPW@localhost:5432/evidence?sslmode=disable" -c 'SELECT 1;'
 ```
 
+> **Connections.** A full installation holds at most **84** Postgres connections: 8 per node on
+> its own database (`THEMIS_DB_POOL_MAX`), 3 per node on the bus and 3 on the auth store. That
+> fits Postgres's default `max_connections = 100`. If you raise `THEMIS_DB_POOL_MAX`, or run more
+> than one copy of a node, raise `max_connections` to match
+> (`ALTER SYSTEM SET max_connections = 200;` and restart Postgres). When Postgres is full it
+> answers "remaining connection slots are reserved" to every new connection, including yours.
+
 Each database is owned by `themis` on purpose: on PostgreSQL 15+ only the database owner may create tables
 in the `public` schema, and the per-context migrations need that — owning the DB covers it, no extra GRANT.
 Creating the databases needs the `postgres` superuser (`sudo -u postgres`) because the `themis` role has no
