@@ -19,6 +19,9 @@ describe("Overview", () => {
     expect(screen.getByText("STALE")).toBeInTheDocument();
     expect(screen.getByText("a critical feed has gone quiet")).toBeInTheDocument();
     expect(screen.getByText("critical")).toBeInTheDocument();
+    // Each band of the chart opens the list of exactly those findings.
+    expect(screen.getByRole("link", { name: "critical: 1, show the list" })).toHaveAttribute("href", "#/risk?band=critical");
+    expect(screen.getByRole("link", { name: "high: 2, show the list" })).toHaveAttribute("href", "#/risk?band=high");
   });
 
   it("says so when there are no findings yet", async () => {

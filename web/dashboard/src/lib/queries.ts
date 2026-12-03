@@ -59,10 +59,19 @@ export async function sweepEstate(products: Product[]) {
   ).flat();
   const findings = (
     await Promise.all(
-      releases.map((r) => apiGet("governance", `/releases/${enc(r.id ?? "")}/posture`).then(asArray<PostureEntry>).catch(() => [])),
+      releases.map((r) =>
+        apiGet("governance", `/releases/${enc(r.id ?? "")}/posture`)
+          .then(asArray<PostureEntry>)
+          .then((rows) => rows.map((f) => ({ ...f, release_id: f.release_id ?? r.id })))
+          .catch(() => []),
+      ),
     )
   ).flat();
-  return { releases: releases.length, findings };
+  // Where each release sits, so a list across the estate can name the release of every row.
+  const projectName = new Map(projects.map((j) => [j.id, j.name ?? ""]));
+  const where: Record<string, { project: string; version: string }> = {};
+  for (const r of releases) if (r.id) where[r.id] = { project: projectName.get(r.project_id) ?? "", version: r.version ?? "" };
+  return { releases: releases.length, findings, where };
 }
 
 export const useEstateSweep = (products: Product[] | undefined) =>

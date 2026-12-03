@@ -9,6 +9,7 @@ import { bandSlices } from "@/components/bands";
 import { Empty, ErrorPanel } from "@/components/states";
 import { PSIRTCard } from "@/components/psirt-card";
 import { useEstateSweep, useFeeds, useProducts } from "@/lib/queries";
+import { riskHash } from "@/lib/router";
 import { asArray } from "@/lib/utils";
 
 const CVE_RE = /^CVE-\d{4}-\d{4,}$/;
@@ -130,7 +131,7 @@ export function Overview() {
             ) : sweep.data.findings.length === 0 ? (
               <Empty title="No findings anywhere yet">Upload an SBOM to fill this in.</Empty>
             ) : (
-              <Donut compact slices={bandSlices(sweep.data.findings.map((f) => f.band))} total={sweep.data.findings.length} />
+              <Donut compact slices={bandSlices(sweep.data.findings.map((f) => f.band))} total={sweep.data.findings.length} hrefFor={(s) => riskHash(s.id)} />
             )}
           </CardContent>
         </Card>

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { view: "overview" }
   | { view: "estate" }
+  | { view: "risk"; band: string }
   | { view: "release"; id: string; version: string }
   | { view: "decide"; findingId: string; releaseId: string; version: string }
   | { view: "sbom" }
@@ -26,6 +27,7 @@ export function parseHash(hash: string): Route {
   const path = h.split("?")[0] ?? "/";
   if (path === "/" || path === "") return { view: "overview" };
   if (path === "/estate") return { view: "estate" };
+  if (path === "/risk") return { view: "risk", band: new URLSearchParams(h.split("?")[1] ?? "").get("band") ?? "" };
   if (path === "/sbom") return { view: "sbom" };
   if (path === "/compare") return { view: "compare" };
   if (path === "/new") return { view: "new" };
@@ -77,6 +79,11 @@ export function useRoute(): Route {
 /** The hash of a release's posture (today's shape, so sent links keep working). */
 export function releaseHash(id: string, version?: string): string {
   return `#/release/${encodeURIComponent(id)}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
+}
+
+/** Every finding of one exploitability band across the estate (the Overview's chart links here). */
+export function riskHash(band: string): string {
+  return `#/risk?band=${encodeURIComponent(band)}`;
 }
 
 /** The decision page for one Finding (EDR-GUI-02 D14), remembering the release to return to. */
