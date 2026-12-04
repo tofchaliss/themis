@@ -67,10 +67,11 @@ var statelessPosts = map[string]bool{
 // Lowering or unpinning the verdict fence (EDR-PSIRT-02 D9) decides which judging logic the
 // whole estate runs. A check of a name match (EDR-PSIRT-02 D5) has a CVE's card fetched, which
 // every product's page then shows. A PSIRT case and the triage state of a CVE span products
-// (EDR-PSIRT-02 D7), so a product-scoped operator may read them and not change them.
+// (EDR-PSIRT-02 D7), so a product-scoped operator may read them and not change them; the rule
+// that opens a case by itself (D13) acts on every product.
 var adminWrites = []string{
 	"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence",
-	"/api/governance/psirt/cases", "/api/governance/psirt/triage",
+	"/api/governance/psirt/cases", "/api/governance/psirt/triage", "/api/governance/psirt/case-rule",
 }
 
 // isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project.

@@ -111,6 +111,17 @@ type Coordinator struct {
 	// rebuildTriggers records a closed rebuild cycle as a trigger (EDR-REBUILD-01 D21); nil
 	// ignores the fact.
 	rebuildTriggers RebuildTriggerRecorder
+	// caseSignals records what a PSIRT case or the case rule may have to look at
+	// (EDR-PSIRT-02 D13, step I5 part 2); nil records nothing.
+	caseSignals CaseSignalRecorder
+}
+
+// WithCaseSignals wires the recorder of case signals. A new match, the known-exploited flag
+// changing and the severity bucket changing are then recorded in the inbox transaction, for
+// the CVEs that have a case and, while the case rule is on, for every CVE.
+func (c *Coordinator) WithCaseSignals(r CaseSignalRecorder) *Coordinator {
+	c.caseSignals = r
+	return c
 }
 
 // NewCoordinator wires the coordinator over the Finding service.
@@ -151,11 +162,14 @@ func (c *Coordinator) OnReleaseCorrelationCompleted(ctx context.Context, m Inbou
 
 // OnComponentMatched opens-or-updates the (Release, Faultline) Finding for a match (D5).
 func (c *Coordinator) OnComponentMatched(ctx context.Context, m InboundComponentMatched) error {
-	_, err := c.svc.OpenOrUpdateFinding(ctx, OpenFindingInput{
+	id, err := c.svc.OpenOrUpdateFinding(ctx, OpenFindingInput{
 		ReleaseID: m.ReleaseID, FaultlineID: m.FaultlineID, CVE: m.CVE,
 		BaseScore: m.Score, Band: m.Band, Fixes: m.Fixes, Components: m.Components,
 	})
-	return err
+	if err != nil || c.caseSignals == nil || m.CVE == "" {
+		return err
+	}
+	return c.caseSignals.NoteCaseSignal(ctx, domain.CaseSignal{CVE: m.CVE, FindingID: id, Kind: domain.CaseSignalMatch})
 }
 
 // InboundComponentVerdictChanged is one existing occurrence whose verdict state changed on a
@@ -201,6 +215,11 @@ func (c *Coordinator) OnComponentRetired(ctx context.Context, m InboundComponent
 // OnFaultlineEnriched re-evaluates the affected Findings — raising a system proposal +
 // flagging for review, never auto-deciding (D6).
 func (c *Coordinator) OnFaultlineEnriched(ctx context.Context, e InboundFaultlineEnriched) error {
+	if c.caseSignals != nil {
+		if err := noteEnrichment(ctx, c.caseSignals, e); err != nil {
+			return err
+		}
+	}
 	return c.svc.ReactToEnrichment(ctx, EnrichmentSignal{
 		FaultlineID:     e.FaultlineID,
 		KEV:             e.KEV,

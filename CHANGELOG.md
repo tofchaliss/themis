@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Governance: a rule may open a PSIRT case, and cases keep themselves up to date**
+  (EDR-PSIRT-02 step I5, part 2). The case rule is a stored setting, **off until an admin
+  switches it on** over `PUT /psirt/case-rule`, with two triggers: the severity is High or
+  Critical, and the CVE is known exploited. It opens a case only for a match the engine
+  confirmed, and only on what happens after it was switched on: a new match, a CVE becoming
+  known exploited, a severity rising to High. The case records the setting's version, the
+  trigger, the value and where it was read from. An open case is brought in line with its
+  sources when something happens to its CVE and every `THEMIS_PSIRT_CASE_REFRESH_INTERVAL`
+  (default 1h); a closed case is reopened on a new engine match and otherwise shows the change
+  and stays closed. `GET /psirt/case-signals` lists what happened and what came of it.
+  Governance migration 34.
 - **Governance: the PSIRT Case** (EDR-PSIRT-02 step I5, part 1). One case per CVE holds the
   investigation across products: a workstream per product with its owner, its progress and its
   linked ticket, and the release exposures with their evidence (an engine match, linked to its

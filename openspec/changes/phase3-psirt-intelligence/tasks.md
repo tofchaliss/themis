@@ -467,7 +467,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   `done` while the case stays open for another product; **workstream states are progress, never a
   Position**; remediation work stays in the ticket system, linked from the workstream — Themis
   does not become a second ticket system. *(Built in part 1. Section 12.3, readings 3, 6 and 14.)*
-- [ ] 5.5 The **opening rule** (D13): a person opens a case from the investigation queue, on a
+- [x] 5.5 The **opening rule** (D13): a person opens a case from the investigation queue, on a
   match or a candidate; a rule the owner sets may open one by itself **only for an
   engine-confirmed match**, is configuration, can be switched off, and has two independent
   triggers — severity Critical or High, read as the **owner-set severity** when a person set one
@@ -475,19 +475,19 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   never merged and never silently the highest; and **known exploited**, which triggers by itself.
   The case records the rule, the trigger, the value, where it was read from and the time. **A
   later change never closes or downgrades a case** — it is shown on it. Nothing else opens a case,
-  and one issue has one case. *(**Half done.** Part 1: a person opens a case over `POST /psirt/cases`; one issue has one case; the model refuses a rule opening that is not on an engine match or records no rule and trigger. **Part 2, open:** the rule itself with its two triggers, its switch and its record.)*
+  and one issue has one case. *(Part 1: a person opens a case over `POST /psirt/cases`; one issue has one case; the model refuses a rule opening that is not on an engine match or records no rule and trigger. Part 2, built 2026-12-04 (EDR section 13): the rule is a stored setting, off until switched on, set over `PUT /psirt/case-rule`, with the two triggers; it acts on what happens after the switch-on; a case it opens records the setting's version, the trigger, the value and where it was read from; a later change is one history line. **Two gaps, in the backlog:** the feed behind an original score is not named (`PSIRT-CASE-RULE-SOURCE-1`), and a person setting a higher severity raises no signal by itself (`PSIRT-CASE-RULE-OWNER-SEV-1`).)*
 - [x] 5.6 The **closing guard** (D14): the case owner closes it; Themis refuses while a linked
   Finding has no decision or an `affected` one has no ticket linked; **open tickets do not block**;
   every close carries a reason from the closed set — `no_exposure_confirmed`, `all_not_affected`,
   `remediation_in_tickets`, `duplicate` (with a link to the case that stays) — **and its
   evidence**, written by the case owner. A closed case keeps everything and reopens on new
-  evidence or a new exposure. *(Built in part 1. The guard also refuses a case with no owner; "the case owner closes it" is not compared with the key yet (section 12.3, reading 10). Reopening is a person's act; "reopens on a new exposure" by itself is part 2.)*
+  evidence or a new exposure. *(Built in part 1. The guard also refuses a case with no owner; "the case owner closes it" is not compared with the key yet (section 12.3, reading 10). Reopening is a person's act in part 1. Part 2 (section 13): a closed case is reopened by the system on a new engine match it does not hold in force, never on a candidate, and never a case closed as a duplicate.)*
 - [x] 5.7 Migrations after `000032_rebuild_recommendations` (up and down) + integration test;
   domain and app at 100% coverage per `scripts/check-coverage.sh`; `make check`, `make vet-tags`,
-  `make clean-arch` and `make arch-test` green. *(Part 1: migration 000033 up and down with its test; domain and app 100%; the checks green.)*
+  `make clean-arch` and `make arch-test` green. *(Part 1: migration 000033 up and down with its test; domain and app 100%; the checks green. Part 2: migration 000034 up and down with its test; domain and app 100%; the checks green.)*
 - [ ] 5.8 VM check: one issue, one case across two products, a workstream per associated product
   with its owner, an automatic opening with its recorded trigger, a refused close and a close with
-  its reason. Result recorded in the EDR as "Step I5 as built". *(**Not run yet.** Part 1's half: one case across two products, an owner per workstream, a refused close, a close with its reason. The automatic opening is part 2's half.)*
+  its reason. Result recorded in the EDR as "Step I5 as built". *(**Not run yet.** Part 1's half: one case across two products, an owner per workstream, a refused close, a close with its reason; its VM block was sent 2026-12-04 (EDR 12.6). Part 2's half: the automatic opening with its recorded trigger, a signal with its outcome, a refresh without a person (EDR 13.6).)*
 
 ## Group 6 — I6 the Overview as a projection (**O9 is asked here**)
 

@@ -88,6 +88,12 @@ type config struct {
 	// release-evaluation worker regardless. Go duration, default 1m; "0" disables the sweep
 	// (decisions stay pending; nothing is lost).
 	scopeSweepInterval time.Duration
+	// caseRefreshInterval — THEMIS_PSIRT_CASE_REFRESH_INTERVAL — how often every OPEN PSIRT case
+	// is brought in line with what its CVE is tied to (EDR-PSIRT-02 step I5 part 2). A new match
+	// reaches its case within seconds over the event path; this period is what moves a
+	// candidate, which no event announces. Go duration, default 1h; "0" disables (a case then
+	// moves on a new match, or when a person refreshes it).
+	caseRefreshInterval time.Duration
 	// THEMIS_SCORE_SWEEP_INTERVAL — cadence of the CVSS assessment sweep (EDR-SCORING-01 S4,
 	// shadow): every Finding's components are re-assessed from Knowledge's source ratings and
 	// Registry's CR / IR / AR, and a revision is written only where something changed. It runs
@@ -131,6 +137,7 @@ func loadConfig() config {
 		fixAvailableInterval: envDurationDefault("THEMIS_FIX_AVAILABLE_INTERVAL", app.DefaultFixAvailableInterval),
 		scopeSweepInterval:   envDurationDefault("THEMIS_SCOPE_SWEEP_INTERVAL", app.DefaultScopeSweepInterval),
 		scoreSweepInterval:   envDurationDefault("THEMIS_SCORE_SWEEP_INTERVAL", app.DefaultScoreSweepInterval),
+		caseRefreshInterval:  envDurationDefault("THEMIS_PSIRT_CASE_REFRESH_INTERVAL", app.DefaultCaseRefreshInterval),
 		busMigrate:           os.Getenv("THEMIS_BUS_MIGRATE") == "1",
 		busMigrationsPath:    envDefault("THEMIS_BUS_MIGRATIONS", eventbus.DefaultMigrationsPath),
 
@@ -338,6 +345,13 @@ func main() {
 			}
 		})
 	}
+	// The PSIRT case worker (EDR-PSIRT-02 step I5 part 2): it settles the case signals the event
+	// path recorded (the case rule, an open case kept in line, a closed case reopened on a new
+	// exposure) and refreshes every open case on its own period.
+	go gov.CaseSignals.RunEvery(ctx, app.DefaultCaseSignalInterval, cfg.caseRefreshInterval)
+	logger.Info("psirt case worker enabled",
+		observability.String("poll", app.DefaultCaseSignalInterval.String()),
+		observability.String("refresh", cfg.caseRefreshInterval.String()))
 	// The rebuild-trigger worker (EDR-REBUILD-01 step R2 part 2): it judges each recorded trigger
 	// and records a decision with its event. It asks no build system for anything.
 	if gov.RebuildTriggers != nil {

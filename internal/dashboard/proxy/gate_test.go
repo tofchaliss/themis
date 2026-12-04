@@ -112,6 +112,9 @@ func TestGate_ScopeMatrix(t *testing.T) {
 		{"product op reads the PSIRT cases", productOp, http.MethodGet, "/api/governance/psirt/cases", http.StatusOK},
 		{"admin opens a PSIRT case", adminOp, http.MethodPost, "/api/governance/psirt/cases", http.StatusOK},
 		{"admin sets a triage state", adminOp, http.MethodPut, "/api/governance/psirt/triage/CVE-2026-0001", http.StatusOK},
+		{"product op CANNOT set the PSIRT case rule", productOp, http.MethodPut, "/api/governance/psirt/case-rule", http.StatusForbidden},
+		{"product op reads the PSIRT case rule", productOp, http.MethodGet, "/api/governance/psirt/case-rule", http.StatusOK},
+		{"admin sets the PSIRT case rule", adminOp, http.MethodPut, "/api/governance/psirt/case-rule", http.StatusOK},
 		{"admin edits a bulletin", adminOp, http.MethodPut, "/api/knowledge/psirt/bulletins/b-1", http.StatusOK},
 		// EDR-SCORING-01 OS4: setting or removing an owner-set severity is admin only, enforced
 		// here for the same reason. Reading it and the preview (records nothing) stay reads.

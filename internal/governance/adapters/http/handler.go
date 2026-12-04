@@ -63,7 +63,8 @@ type Handler struct {
 	// severity serves the owner-set severity (EDR-SCORING-01 section 7.1). Nil ⇒ 503.
 	severity *app.SeverityService
 	// cases serves the PSIRT cases and the triage state (EDR-PSIRT-02 step I5). Nil ⇒ 503.
-	cases *app.CaseService
+	cases    *app.CaseService
+	caseRule *app.CaseRuleService
 	// now stamps generated_at; replaceable in tests.
 	now func() time.Time
 	// logger carries the DETAIL of an authorization refusal, which the HTTP response
