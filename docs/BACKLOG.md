@@ -757,7 +757,8 @@ three angles, and two of them proposed fixes that would not have worked.
   its recorded trigger, an open case brought in line, a closed case reopened on a new exposure
   or shown the change. Open cases are also refreshed every
   `THEMIS_PSIRT_CASE_REFRESH_INTERVAL` (1h). Governance migration 34 (`psirt_case_rules`,
-  `psirt_case_signals`). **Its VM check is not run yet.**
+  `psirt_case_signals`). **The first look of its VM check passed 2026-12-04** (section 13.6);
+  a case opened by the rule and a refresh without a person need time to show.
   **Step I6, part 1, built 2026-12-04** (section 14): the case pages in the React GUI
   (`#/psirt/cases`): the list, one case with its workstreams, exposures and grouped history,
   the admin's acts, the case rule and the signals. GUI only. **Its look on the VM is not done

@@ -62,7 +62,8 @@ match, a CVE becoming known exploited and a severity changing are recorded as **
 and settled by a worker: the rule opens a case, an open case is brought in line, a closed case
 is reopened on a new exposure or shows the change and stays closed. Open cases are also
 refreshed on a period. What it adds was listed for the owner with part 1. What was built and
-every reading made while building it are in **section 13**. **Its VM check is not run yet.**
+every reading made while building it are in **section 13**. **The first look of its VM check
+passed 2026-12-04** (section 13.6); what needs time to show is open.
 
 **Step I6, part 1, is built (2026-12-04), on the same go** — the case pages in the React GUI:
 the list of cases, one case whole with its workstreams, exposures and history, the acts an
@@ -4042,11 +4043,24 @@ retired components left out; migration 34 down and up with the cases left alone.
 
 Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.5%.
 
-### 13.6 VM check (task 5.8, the part-2 half) — not run yet
+### 13.6 VM check (task 5.8, the part-2 half) — first look passed 2026-12-04, second look open
 
-To be recorded here: migration 34, the rule read as off, switched on for known exploited, a
-signal with its outcome, a case opened by rule with its recorded trigger, and an open case
-refreshed without a person.
+Run by the owner on the test VM right after the merge, with one block of commands.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Governance migration | 34, not dirty | 34, not dirty |
+| The case worker at start | one log line with its two periods | "psirt case worker enabled", poll 30s, refresh 1h |
+| The rule before any setting | off, no setting kept | version 0, off, no setting kept |
+| The rule switched on for "known exploited" only | version 1, on, severity off, known exploited on, set by the key that sent it | as expected |
+| A rule that is on with no trigger | refused, 400 | 400 |
+| The signals | a list; it may be empty right after the switch-on | empty |
+
+**Not shown yet, because each needs time to pass:** a signal with its outcome, a case the rule
+opened with its recorded trigger, and an open case refreshed without a person (the first
+refresh runs one period after the start). They rest on the tests of section 13.5 until a
+second, read-only look on the VM, to be recorded here. The rule stays on for "known exploited"
+on the VM after this check.
 
 ## 14. Step I6 (part 1) as built (2026-12-04)
 
