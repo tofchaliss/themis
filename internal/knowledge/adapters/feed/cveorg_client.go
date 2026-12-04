@@ -64,6 +64,10 @@ type cveOrgContainer struct {
 		Vendor      string `json:"vendor"`
 		Product     string `json:"product"`
 		PackageName string `json:"packageName"`
+		// CollectionURL names the package registry packageName belongs to; PackageURL is the
+		// purl itself, on the records that state one. Both feed rung 2 of the PSIRT ladder.
+		CollectionURL string `json:"collectionURL"`
+		PackageURL    string `json:"packageURL"`
 	} `json:"affected"`
 	Descriptions []struct {
 		Lang  string `json:"lang"`

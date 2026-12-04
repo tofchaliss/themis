@@ -126,6 +126,9 @@ type SourceStatement struct {
 	CWEs     []string
 	// Affected are the names the source gave, "vendor:product[:package]".
 	Affected []string
+	// Packages are the package identities the source stated ("type/namespace/name",
+	// PackageIdentity): what rung 2 of the ladder compares (D4). Most records state none.
+	Packages []string
 }
 
 // NewSourceStatement builds a statement in normal form: ids trimmed, CVE ids upper-cased,
@@ -145,6 +148,7 @@ func NewSourceStatement(s SourceStatement) (SourceStatement, error) {
 	s.CVEs = sortedSet(cves)
 	s.CWEs = sortedSet(s.CWEs)
 	s.Affected = sortedSet(s.Affected)
+	s.Packages = sortedSet(s.Packages)
 	s.Summary = strings.TrimSpace(s.Summary)
 	if r := []rune(s.Summary); len(r) > SourceSummaryMaxRunes {
 		s.Summary = strings.TrimSpace(string(r[:SourceSummaryMaxRunes]))
@@ -224,6 +228,7 @@ func (s SourceStatement) Canonical() []byte {
 	list("cves", s.CVEs)
 	list("cwes", s.CWEs)
 	text("modified", s.Modified.Text)
+	list("packages", s.Packages)
 	text("published", s.Published.Text)
 	if s.Score > 0 {
 		field("score", func() { b.WriteString(strconv.FormatFloat(s.Score, 'f', -1, 64)) })
@@ -260,6 +265,7 @@ type canonicalStatement struct {
 	CVEs      []string `json:"cves"`
 	CWEs      []string `json:"cwes"`
 	Modified  string   `json:"modified"`
+	Packages  []string `json:"packages"`
 	Published string   `json:"published"`
 	Score     float64  `json:"score"`
 	Severity  string   `json:"severity"`
@@ -280,7 +286,7 @@ func ParseSourceStatement(canonical []byte) (SourceStatement, error) {
 		Source: c.Source, SourceID: c.SourceID, CVEs: c.CVEs,
 		Published: CanonicalTime(c.Published), Modified: CanonicalTime(c.Modified),
 		Status: c.Status, Summary: c.Summary, Score: c.Score, Severity: c.Severity,
-		CWEs: c.CWEs, Affected: c.Affected,
+		CWEs: c.CWEs, Affected: c.Affected, Packages: c.Packages,
 	})
 }
 

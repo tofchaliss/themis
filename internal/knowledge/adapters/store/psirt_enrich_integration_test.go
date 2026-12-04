@@ -321,15 +321,16 @@ func TestMigration_EnrichmentBackfill(t *testing.T) {
 	older.Score, older.Affected = 9.0, []string{"vendor-a:product-a"}
 	applyOne(t, st, sourceStatement(t, older, "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z"), at.Add(time.Hour))
 
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("down one step: %v", err)
+	// Down to the version before 000016, whatever later migrations exist.
+	if err := m.Migrate(15); err != nil {
+		t.Fatalf("down to 15: %v", err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM information_schema.columns
 		WHERE table_name = 'psirt_source_statements' AND column_name LIKE 'enrichment\_%' AND column_name <> 'enrichment_state'`); n != 0 {
 		t.Fatalf("down leaves %d queue columns", n)
 	}
-	if err := m.Steps(1); err != nil {
-		t.Fatalf("up one step: %v", err)
+	if err := m.Migrate(16); err != nil {
+		t.Fatalf("up to 16: %v", err)
 	}
 	want := map[string]string{
 		"CVE-2026-9601": "[pending]", "CVE-2026-9602": "[pending]", "CVE-2026-9603": "[none]",
@@ -347,7 +348,7 @@ func TestMigration_EnrichmentBackfill(t *testing.T) {
 		t.Errorf("the backfilled queue = %v", got)
 	}
 	// Down again with rows waiting: the state goes back to none and the columns go.
-	if err := m.Steps(-1); err != nil {
+	if err := m.Migrate(15); err != nil {
 		t.Fatalf("down with a filled queue: %v", err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM psirt_source_statements WHERE enrichment_state <> 'none'`); n != 0 {

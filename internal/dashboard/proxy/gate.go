@@ -62,8 +62,9 @@ var statelessPosts = map[string]bool{
 
 // adminWrites are mutation route prefixes that only an admin operator may use, where the node's
 // own rule is admin-only. The node cannot enforce it for the GUI: it sees the injected node
-// key, never the operator's. The PSIRT bulletin register is admin-only (EDR-PSIRT-01 R2).
-var adminWrites = []string{"/api/knowledge/psirt/bulletins"}
+// key, never the operator's. The PSIRT bulletin register is admin-only (EDR-PSIRT-01 R2), and
+// so is the PSIRT alias list (EDR-PSIRT-02 D6): an alias changes matching for every product.
+var adminWrites = []string{"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases"}
 
 // isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project.
 // It is matched by METHOD as well as path, because a product-scoped operator may still PUT

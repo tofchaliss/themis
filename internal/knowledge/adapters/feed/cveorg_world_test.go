@@ -126,3 +126,53 @@ func TestCVEOrgClient_Record(t *testing.T) {
 		t.Errorf("bad body: err %v, want it to name the CVE", err)
 	}
 }
+
+// Rung 2 of the PSIRT ladder needs the package identity a record states (EDR-PSIRT-02 D4): the
+// entry's own purl, or its package name in a registry this reader knows. Anything else states
+// none, and the record ties by name like every other.
+func TestCVEOrgPackageIdentity(t *testing.T) {
+	for name, tc := range map[string]struct{ collection, pkg, purl, want string }{
+		"its own purl":             {"", "", "pkg:npm/%40scope/core@7.0.0", "npm/@scope/core"},
+		"purl beats collection":    {"https://pypi.org", "other", "pkg:cargo/serde@1.0", "cargo/serde"},
+		"npm scoped":               {"https://registry.npmjs.org", "@scope/core", "", "npm/@scope/core"},
+		"pypi spelling":            {"https://pypi.org/project/", "Typing_Extensions", "", "pypi/typing-extensions"},
+		"maven group:artifact":     {"https://repo.maven.apache.org/maven2", "org.example:lib-core", "", "maven/org.example/lib-core"},
+		"maven without a group":    {"https://repo.maven.apache.org/maven2", "lib-core", "", ""},
+		"go module":                {"https://pkg.go.dev", "github.com/go-openapi/runtime", "", "golang/github.com/go-openapi/runtime"},
+		"host in upper case":       {"https://CRATES.IO/", "serde", "", "cargo/serde"},
+		"a registry not known":     {"https://example.org/packages", "widget", "", ""},
+		"no package name":          {"https://pypi.org", " ", "", ""},
+		"a collection not a URL":   {"://bad", "widget", "", ""},
+		"nothing stated":           {"", "", "", ""},
+		"a purl that is not one":   {"", "", "widget", ""},
+		"name only, no collection": {"", "widget", "", ""},
+	} {
+		if got := cveOrgPackageIdentity(tc.collection, tc.pkg, tc.purl); got != tc.want {
+			t.Errorf("%s: identity = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// The identities reach the stored statement, distinct and sorted, and a record that states
+// none keeps the bytes it had before this field existed.
+func TestCVEOrgSourceStatement_Packages(t *testing.T) {
+	body := `{"cveMetadata":{"cveId":"CVE-2026-0002","state":"PUBLISHED"},"containers":{"cna":{"affected":[
+	  {"vendor":"Acme","product":"core","packageName":"@acme/core","collectionURL":"https://registry.npmjs.org"},
+	  {"vendor":"Acme","product":"core","packageURL":"pkg:npm/%40acme/core"},
+	  {"vendor":"Acme","product":"lib","packageName":"acme-lib","collectionURL":"https://pypi.org"},
+	  {"vendor":"Acme","product":"other"}]}}}`
+	st, ok, err := CVEOrgSourceStatement([]byte(body))
+	if err != nil || !ok {
+		t.Fatalf("CVEOrgSourceStatement = ok %v, err %v", ok, err)
+	}
+	if got := strings.Join(st.Packages, ","); got != "npm/@acme/core,pypi/acme-lib" {
+		t.Errorf("packages = %q", got)
+	}
+	if !strings.Contains(string(st.Canonical()), `"packages":["npm/@acme/core","pypi/acme-lib"]`) {
+		t.Errorf("canonical = %s", st.Canonical())
+	}
+	plain, _, _ := CVEOrgSourceStatement([]byte(cveOrgWorldRecord))
+	if strings.Contains(string(plain.Canonical()), "packages") {
+		t.Errorf("a record with no package identity must not carry the key: %s", plain.Canonical())
+	}
+}

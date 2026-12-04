@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/themis-project/themis/internal/knowledge/app"
+	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
 type psirtWorld struct {
@@ -37,15 +38,43 @@ func (w *psirtWorld) Listing(context.Context, int) (app.WorldListing, error) {
 	return out, w.err
 }
 
-type psirtEngine struct {
-	m   map[string][]app.EngineMatch
-	err error
-	got []string
+// psirtTies is the stored ties as the alert reads them.
+type psirtTies struct {
+	rows []domain.Association
+	err  error
+	got  []string
 }
 
-func (e *psirtEngine) MatchesByCVE(_ context.Context, cves []string) (map[string][]app.EngineMatch, error) {
-	e.got = append(e.got, cves...)
-	return e.m, e.err
+func (t *psirtTies) ActiveAssociations(_ context.Context, cves []string) ([]domain.Association, error) {
+	t.got = append(t.got, cves...)
+	if t.err != nil {
+		return nil, t.err
+	}
+	want := map[string]bool{}
+	for _, c := range cves {
+		want[c] = true
+	}
+	var out []domain.Association
+	for _, a := range t.rows {
+		if want[a.Key.CVE] && a.Active() {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// storedTie is one stored tie of a release's component on a rung.
+func storedTie(cve, release, product, component string, rung int, at time.Time) domain.Association {
+	e := domain.Evidence{Rung: rung, MatchedOn: component, Field: domain.FieldName, SourceName: component}
+	if rung == domain.RungMatch {
+		e = domain.Evidence{Rung: rung, MatchedOn: domain.MatchedOnEngine, Field: domain.FieldEngine}
+	}
+	return domain.Association{
+		Key:           domain.AssociationKey{CVE: cve, ReleaseID: release, ComponentKey: "name:" + component},
+		ComponentName: component, ComponentIdentity: "name:" + component,
+		ProductID: product, ProductName: "product-" + product, Evidence: e,
+		FirstAssociatedAt: at, RungSince: at,
+	}
 }
 
 type psirtEstate struct {
@@ -60,22 +89,22 @@ func (e *psirtEstate) ReleaseProducts(context.Context) (map[string]app.ProductRe
 }
 
 type psirtSBOMs struct {
-	ids map[string]string
-	err error
+	ids    map[string]string
+	errFor map[string]error // per release
 }
 
 func (s psirtSBOMs) SBOMForRelease(_ context.Context, releaseID string) (string, bool, error) {
 	id, ok := s.ids[releaseID]
-	return id, ok, s.err
+	return id, ok, s.errFor[releaseID]
 }
 
 type psirtInventory struct {
-	inv map[string]app.Inventory
-	err error
+	inv    map[string]app.Inventory
+	errFor map[string]error // per evidence id
 }
 
 func (i psirtInventory) GetInventory(_ context.Context, evidenceID string) (app.Inventory, error) {
-	return i.inv[evidenceID], i.err
+	return i.inv[evidenceID], i.errFor[evidenceID]
 }
 
 type movingClock struct{ now time.Time }
@@ -93,26 +122,44 @@ func psirtEstateFixture() (*psirtEstate, psirtSBOMs, psirtInventory) {
 	inv := psirtInventory{inv: map[string]app.Inventory{
 		"e1": {Components: []app.InventoryComponent{{Name: "openssl-libs", Source: "openssl"}, {Name: " "}}},
 		"e2": {Components: []app.InventoryComponent{{Name: "openssl-libs", Source: "openssl"}, {Name: "libxml2"}}},
-		"e3": {Components: []app.InventoryComponent{{Name: "golang.org/x/net"}}},
+		"e3": {Components: []app.InventoryComponent{{Name: "net", PURL: "pkg:golang/example.org/x/net@v0.1.0"}}},
 	}}
 	return estate, sboms, inv
 }
 
-// EDR-PSIRT-01 P2: the floor filters by original score (unscored rows never alert), rows sort by
-// score then newest, and each row carries the components it may hit in every product.
-func TestPSIRT_AlertsMatchAndFilter(t *testing.T) {
-	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
-	world := &psirtWorld{rows: []app.PublishedCVE{
-		{CVE: "CVE-2026-1", Score: 9.8, Severity: "critical", Published: now.Add(-time.Hour), Affected: []string{"openssl"}},
-		{CVE: "CVE-2026-2", Score: 7.5, Severity: "high", Published: now.Add(-2 * time.Hour), Affected: []string{"net", "libxml2"}, AffectedRefs: []string{"golang:net", "xmlsoft:libxml2"}},
-		{CVE: "CVE-2026-3", Score: 7.5, Severity: "high", Published: now.Add(-time.Hour), Affected: []string{"nothing-here"}},
-		{CVE: "CVE-2026-4", Score: 5.0, Severity: "medium", Published: now, Affected: []string{"openssl"}},
-		{CVE: "CVE-2026-5", Score: 2.0, Severity: "low", Published: now, Affected: []string{"openssl"}},
-		{CVE: "CVE-2026-6", Published: now, Affected: []string{"openssl"}}, // unscored
-		{CVE: "CVE-2026-7", Score: 7.5, Severity: "high", Published: now.Add(-time.Hour), Affected: []string{"x1y"}},
+// EDR-PSIRT-01 P2, EDR-PSIRT-02 I3: the floor filters by original score (unscored rows never
+// alert), rows sort by score then newest, and each row carries the STORED ties of its CVE: one
+// match per product, component and rung, the strongest first, with the releases beside it.
+func TestPSIRT_AlertsReadStoredTies(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	cov := []app.SourceCoverage{{Source: "nvd", Status: app.CoverageOK, CoveredFrom: now.Add(-720 * time.Hour), CoveredUpTo: now}}
+	world := &psirtWorld{fed: true, coverage: cov, rows: []app.PublishedCVE{
+		{CVE: "CVE-2026-1", Score: 9.8, Severity: "critical", Published: now.Add(-time.Hour)},
+		{CVE: "CVE-2026-2", Score: 7.5, Severity: "high", Published: now.Add(-2 * time.Hour)},
+		{CVE: "CVE-2026-3", Score: 7.5, Severity: "high", Published: now.Add(-time.Hour)},
+		{CVE: "CVE-2026-4", Score: 5.0, Severity: "medium", Published: now},
+		{CVE: "CVE-2026-5", Score: 2.0, Severity: "low", Published: now},
+		{CVE: "CVE-2026-6", Published: now}, // unscored
+		{CVE: "CVE-2026-7", Score: 7.5, Severity: "high", Published: now.Add(-time.Hour)},
 	}}
-	estate, sboms, inv := psirtEstateFixture()
-	svc := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now})
+	early, late := now.Add(-48*time.Hour), now.Add(-time.Hour)
+	noName := storedTie("CVE-2026-2", "r3", "p2", "", domain.RungIdentity, late)
+	noName.ComponentPURL, noName.Evidence.MatchedOn = "pkg:golang/example.org/x/net@v0.1.0", "golang/example.org/x/net"
+	retired := storedTie("CVE-2026-1", "r9", "p9", "gone", domain.RungName, early)
+	retired.RetiredAt = now
+	ties := &psirtTies{rows: []domain.Association{
+		// One component in two releases of a product is one match; the earliest find is kept.
+		storedTie("CVE-2026-1", "r2", "p1", "openssl-libs", domain.RungName, late),
+		storedTie("CVE-2026-1", "r1", "p1", "openssl-libs", domain.RungName, early),
+		storedTie("CVE-2026-1", "r1", "p1", "openssl-libs", domain.RungName, late),
+		// The same component on another rung is its own match, and the stronger comes first.
+		storedTie("CVE-2026-1", "r3", "p2", "zlib", domain.RungMatch, late),
+		storedTie("CVE-2026-1", "r3", "p2", "openssl-libs", domain.RungName, late),
+		retired,
+		noName,
+		storedTie("CVE-2026-4", "r1", "p1", "libxml2", domain.RungAlias, late),
+	}}
+	svc := app.NewPSIRTService(world, ties).WithMatching(nil)
 
 	res, err := svc.Alerts(context.Background(), 7, "")
 	if err != nil {
@@ -122,18 +169,37 @@ func TestPSIRT_AlertsMatchAndFilter(t *testing.T) {
 	for _, a := range res.Alerts {
 		got = append(got, fmt.Sprintf("%s:%s:%d", a.CVE, a.ScoreSource, len(a.Matches)))
 	}
-	if fmt.Sprint(got) != "[CVE-2026-1:nvd:1 CVE-2026-3:nvd:0 CVE-2026-7:nvd:0 CVE-2026-2:nvd:2]" {
+	if fmt.Sprint(got) != "[CVE-2026-1:nvd:3 CVE-2026-3:nvd:0 CVE-2026-7:nvd:0 CVE-2026-2:nvd:1]" {
 		t.Errorf("high floor = %v", got)
 	}
-	if res.EstateUnavailable || res.Enrichment != nil {
-		t.Errorf("flags = %+v", res)
+	if fmt.Sprint(ties.got) != "[CVE-2026-1 CVE-2026-2 CVE-2026-3 CVE-2026-7]" {
+		t.Errorf("asked about %v, want the rows at or above the floor", ties.got)
 	}
-	m := res.Alerts[3].Matches
-	if fmt.Sprintf("%+v", m) != "[{ProductID:p1 ProductName:product-a Component:libxml2 MatchedOn:libxml2} {ProductID:p2 ProductName:product-b Component:golang.org/x/net MatchedOn:golang:net}]" {
-		t.Errorf("matches = %+v", m)
+	if !res.Fed || len(res.Coverage) != 1 || res.Enrichment != nil {
+		t.Errorf("the index's flags were not passed on: %+v", res)
 	}
-	if mm := res.Alerts[0].Matches; len(mm) != 1 || mm[0].Component != "openssl-libs" || mm[0].MatchedOn != "openssl" {
-		t.Errorf("one product, one component even across two releases: %+v", mm)
+	if a := res.Alerts[0]; a.FirstNamedBy != "nvd" || len(a.Sources) != 1 || a.Sources[0].SourceID != a.CVE {
+		t.Errorf("the line's sources were not passed on: %+v", a)
+	}
+	// No matching runs on this node: the page must not read "no product hit".
+	if !res.EstateUnavailable || res.Matching != nil {
+		t.Errorf("no matching wired: %+v", res)
+	}
+
+	m := res.Alerts[0].Matches
+	if m[0].Component != "zlib" || m[0].Rung != domain.RungMatch || m[0].Kind != "match" || m[0].MatchedOn != app.MatchedOnThemis || m[0].SourceName != "" {
+		t.Errorf("the engine's match comes first: %+v", m[0])
+	}
+	if a := m[1]; a.ProductID != "p1" || a.Component != "openssl-libs" || a.Kind != "name" || fmt.Sprint(a.ReleaseIDs) != "[r1 r2]" ||
+		!a.FirstAssociatedAt.Equal(early) || a.ComponentIdentity != "name:openssl-libs" || a.SourceName != "openssl-libs" {
+		t.Errorf("one product, one component across two releases: %+v", a)
+	}
+	if a := m[2]; a.ProductID != "p2" || a.Component != "openssl-libs" || fmt.Sprint(a.ReleaseIDs) != "[r3]" {
+		t.Errorf("the same component in another product: %+v", a)
+	}
+	// A component the SBOM gave no name shows its purl.
+	if a := res.Alerts[3].Matches[0]; a.Component != "pkg:golang/example.org/x/net@v0.1.0" || a.Kind != "identity" || a.MatchedOn != "golang/example.org/x/net" {
+		t.Errorf("identity match = %+v", a)
 	}
 
 	for floor, want := range map[string]int{"critical": 1, "medium": 5, "LOW": 6, "bogus": 4} {
@@ -142,27 +208,23 @@ func TestPSIRT_AlertsMatchAndFilter(t *testing.T) {
 			t.Errorf("floor %q: %d rows (%v), want %d", floor, len(res.Alerts), err, want)
 		}
 	}
-	// The estate walk is reused within its TTL.
-	if estate.calls != 1 {
-		t.Errorf("estate walked %d times, want once within the TTL", estate.calls)
-	}
 }
 
 // EDR-PSIRT-02 I2: the read asks no source. A line the enrichment queue has already filled
-// arrives from the index with CVE.org's score and names on it, and the queue's state is passed
-// on beside the list.
+// arrives from the index with CVE.org's score on it, and the queue's state is passed on beside
+// the list.
 func TestPSIRT_ReadsEnrichedLinesAndStatesTheQueue(t *testing.T) {
 	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
 	world := &psirtWorld{
 		rows: []app.PublishedCVE{
-			{CVE: "CVE-2026-10", Score: 9.1, Severity: "critical", Published: now, Affected: []string{"openssl"}, AffectedRefs: []string{"example:openssl"}},
+			{CVE: "CVE-2026-10", Score: 9.1, Severity: "critical", Published: now},
 			{CVE: "CVE-2026-11", Published: now}, // still waiting: no score, so not an alert
 		},
 		scoreSource: map[string]string{"CVE-2026-10": "cveorg"},
 		enrichment:  &app.EnrichStatus{Source: "cveorg", Pending: 1, Failing: 1, LastError: "status 429"},
 	}
-	estate, sboms, inv := psirtEstateFixture()
-	res, err := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now}).Alerts(context.Background(), 7, "high")
+	ties := &psirtTies{rows: []domain.Association{storedTie("CVE-2026-10", "r1", "p1", "openssl-libs", domain.RungName, now)}}
+	res, err := app.NewPSIRTService(world, ties).Alerts(context.Background(), 7, "high")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,228 +236,75 @@ func TestPSIRT_ReadsEnrichedLinesAndStatesTheQueue(t *testing.T) {
 	}
 }
 
-// An estate that cannot be read never reads as "no product hit": the rows are listed and the
-// flag is set. A world source failure is an error.
-func TestPSIRT_EstateAndWorldFailures(t *testing.T) {
-	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
-	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Score: 9.8, Published: now, Affected: []string{"openssl"}}}}
-	estate, sboms, inv := psirtEstateFixture()
+// A world index or a tie store that cannot be read is an error, never an empty list. The state
+// of the matching is passed on, and a matching that has never completed and last failed never
+// reads as "no product hit".
+func TestPSIRT_FailuresAndMatchingState(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Score: 9.8, Published: now}}}
 
-	cases := map[string]*app.PSIRTService{
-		"unwired":         app.NewPSIRTService(world, nil, sboms, inv, &movingClock{now: now}),
-		"registry down":   app.NewPSIRTService(world, &psirtEstate{err: errors.New("registry down")}, sboms, inv, &movingClock{now: now}),
-		"evidence list":   app.NewPSIRTService(world, estate, psirtSBOMs{err: errors.New("401")}, inv, &movingClock{now: now}),
-		"inventory fails": app.NewPSIRTService(world, estate, sboms, psirtInventory{err: errors.New("500")}, &movingClock{now: now}),
-	}
-	for name, svc := range cases {
-		res, err := svc.Alerts(context.Background(), 7, "high")
-		if err != nil || !res.EstateUnavailable || len(res.Alerts) != 1 || len(res.Alerts[0].Matches) != 0 {
-			t.Errorf("%s: %+v, %v", name, res, err)
-		}
-	}
-
-	if _, err := app.NewPSIRTService(&psirtWorld{err: app.ErrPublishedUnavailable}, estate, sboms, inv, &movingClock{now: now}).
-		Alerts(context.Background(), 7, "high"); !errors.Is(err, app.ErrPublishedUnavailable) {
+	if _, err := app.NewPSIRTService(&psirtWorld{err: app.ErrPublishedUnavailable}, &psirtTies{}).Alerts(ctx, 7, "high"); !errors.Is(err, app.ErrPublishedUnavailable) {
 		t.Errorf("world failure = %v", err)
 	}
+	down := errors.New("db down")
+	if _, err := app.NewPSIRTService(world, &psirtTies{err: down}).Alerts(ctx, 7, "high"); !errors.Is(err, down) {
+		t.Errorf("tie store failure = %v", err)
+	}
 
-	// The estate cache expires after its TTL.
-	clock := &movingClock{now: now}
-	fresh := &psirtEstate{releases: estate.releases}
-	svc := app.NewPSIRTService(world, fresh, sboms, inv, clock)
-	_, _ = svc.Alerts(context.Background(), 7, "high")
-	clock.now = now.Add(app.PSIRTEstateTTL + time.Second)
-	_, _ = svc.Alerts(context.Background(), 7, "high")
-	if fresh.calls != 2 {
-		t.Errorf("estate walked %d times, want 2 across the TTL", fresh.calls)
+	estate, sboms, inv := psirtEstateFixture()
+	store := &candStore{}
+	matching := app.NewCandidateService(estate, sboms, inv, store, &movingClock{now: now})
+	svc := app.NewPSIRTService(world, &psirtTies{}).WithMatching(matching)
+
+	// Before the first pass: nothing has failed, so nothing is claimed either way.
+	res, err := svc.Alerts(ctx, 7, "high")
+	if err != nil || res.EstateUnavailable || res.Matching == nil || !res.Matching.LastSuccessAt.IsZero() {
+		t.Fatalf("before the first pass: %+v, %v", res, err)
+	}
+	// A pass that fails before any has completed: the estate was never read.
+	estate.err = errors.New("registry down")
+	if _, err := matching.RunOnce(ctx); err == nil {
+		t.Fatal("a failed walk is an error")
+	}
+	if res, _ := svc.Alerts(ctx, 7, "high"); !res.EstateUnavailable || res.Matching.LastError != "registry down" {
+		t.Errorf("never completed, last try failed: %+v", res)
+	}
+	// A pass completes: the state says when and what it could not check.
+	estate.err = nil
+	if _, err := matching.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = svc.Alerts(ctx, 7, "high")
+	if res.EstateUnavailable || !res.Matching.LastSuccessAt.Equal(now) || res.Matching.LastError != "" ||
+		res.Matching.Releases != 4 || res.Matching.Checked != 3 || len(res.Matching.NotChecked) != 1 {
+		t.Errorf("after a complete pass: %+v", res.Matching)
+	}
+	// A later failure keeps the stored ties in force: the last complete pass stands.
+	estate.err = errors.New("registry down")
+	_, _ = matching.RunOnce(ctx)
+	if res, _ := svc.Alerts(ctx, 7, "high"); res.EstateUnavailable || res.Matching.LastError == "" || res.Matching.LastSuccessAt.IsZero() {
+		t.Errorf("a later failure: %+v", res.Matching)
 	}
 }
 
-// Ties sort deterministically: same score and time order by CVE id.
+// Rows sort deterministically: same score and time order by CVE id. Two products with one name
+// stay two products, ordered by id.
 func TestPSIRT_TieOrder(t *testing.T) {
 	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
 	world := &psirtWorld{rows: []app.PublishedCVE{
-		{CVE: "CVE-2026-9", Score: 7.5, Published: now, Affected: []string{"a1b"}},
-		{CVE: "CVE-2026-8", Score: 7.5, Published: now, Affected: []string{"a1b"}},
+		{CVE: "CVE-2026-9", Score: 7.5, Published: now},
+		{CVE: "CVE-2026-8", Score: 7.5, Published: now},
 	}}
-	// Two products with one name stay two products, ordered by id.
-	estate := &psirtEstate{releases: map[string]app.ProductRef{"r1": {ID: "p9", Name: "same"}, "r2": {ID: "p8", Name: "same"}}}
-	sboms := psirtSBOMs{ids: map[string]string{"r1": "e1", "r2": "e1"}}
-	inv := psirtInventory{inv: map[string]app.Inventory{"e1": {Components: []app.InventoryComponent{{Name: "a1b"}}}}}
-	res, _ := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now}).Alerts(context.Background(), 7, "high")
+	a, b := storedTie("CVE-2026-8", "r1", "p9", "a1b", domain.RungName, now), storedTie("CVE-2026-8", "r2", "p8", "a1b", domain.RungName, now)
+	a.ProductName, b.ProductName = "same", "same"
+	c := storedTie("CVE-2026-8", "r2", "p8", "a0a", domain.RungName, now)
+	c.ProductName = "same"
+	res, _ := app.NewPSIRTService(world, &psirtTies{rows: []domain.Association{a, b, c}}).Alerts(context.Background(), 7, "high")
 	if len(res.Alerts) != 2 || res.Alerts[0].CVE != "CVE-2026-8" {
-		t.Errorf("tie order = %+v", res.Alerts)
+		t.Errorf("row order = %+v", res.Alerts)
 	}
-	if m := res.Alerts[0].Matches; len(m) != 2 || m[0].ProductID != "p8" || m[1].ProductID != "p9" {
+	if m := res.Alerts[0].Matches; len(m) != 3 || m[0].ProductID != "p8" || m[0].Component != "a0a" || m[1].ProductID != "p8" || m[2].ProductID != "p9" {
 		t.Errorf("same-name products = %+v", m)
-	}
-}
-
-// EDR-PSIRT-01 P4: a CVE Themis already filed shows the products its own correlation found,
-// marked "themis" and listed first; a name match for the same component is not repeated; a
-// release outside the estate walk is left out; only carded rows are asked about. The index's
-// "fed" flag, its coverage and each line's own sources are passed on (EDR-PSIRT-02 I1).
-func TestPSIRT_EngineMatchesForCardedRows(t *testing.T) {
-	now := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
-	cov := []app.SourceCoverage{{Source: "nvd", Status: app.CoverageOK, CoveredFrom: now.Add(-720 * time.Hour), CoveredUpTo: now}}
-	world := &psirtWorld{fed: true, coverage: cov, rows: []app.PublishedCVE{
-		{CVE: "CVE-2026-30", Score: 8.2, Published: now, Carded: true, Affected: []string{"libxml2", "openssl"}},
-		{CVE: "CVE-2026-31", Score: 7.5, Published: now, Carded: true},
-		{CVE: "CVE-2026-32", Score: 7.5, Published: now, Affected: []string{"openssl"}},
-		{CVE: "CVE-2026-33", Score: 4.0, Published: now, Carded: true},
-	}}
-	engine := &psirtEngine{m: map[string][]app.EngineMatch{
-		"CVE-2026-30": {{ReleaseID: "r2", Component: "libxml2"}, {ReleaseID: "r1", Component: "libxml2"}, {ReleaseID: "r3", Component: "libxml2"}, {ReleaseID: "r1", Component: "libxml2-utils"}, {ReleaseID: "gone", Component: "x"}},
-		"CVE-2026-31": {{ReleaseID: "gone", Component: "x"}},
-	}}
-	estate, sboms, inv := psirtEstateFixture()
-	svc := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now}).WithEngine(engine)
-	res, err := svc.Alerts(context.Background(), 7, "high")
-	if err != nil || !res.Fed || len(res.Coverage) != 1 || res.Coverage[0].Status != app.CoverageOK || res.EstateUnavailable {
-		t.Fatalf("res = %+v, %v", res, err)
-	}
-	if a := res.Alerts[0]; a.FirstNamedBy != "nvd" || len(a.Sources) != 1 || a.Sources[0].SourceID != a.CVE || a.ScoreSource != "nvd" {
-		t.Errorf("the line's sources were not passed on: %+v", a)
-	}
-	if fmt.Sprint(engine.got) != "[CVE-2026-30 CVE-2026-31]" {
-		t.Errorf("asked about %v, want the carded rows at or above the floor", engine.got)
-	}
-	by := map[string][]app.PSIRTMatch{}
-	for _, a := range res.Alerts {
-		by[a.CVE] = a.Matches
-	}
-	if got := fmt.Sprintf("%+v", by["CVE-2026-30"]); got != "[{ProductID:p1 ProductName:product-a Component:libxml2 MatchedOn:themis} {ProductID:p1 ProductName:product-a Component:libxml2-utils MatchedOn:themis} {ProductID:p2 ProductName:product-b Component:libxml2 MatchedOn:themis} {ProductID:p1 ProductName:product-a Component:openssl-libs MatchedOn:openssl}]" {
-		t.Errorf("engine matches = %s", got)
-	}
-	if len(by["CVE-2026-31"]) != 0 || len(by["CVE-2026-32"]) != 1 {
-		t.Errorf("a release gone from the estate adds nothing; an uncarded row keeps its name match: %+v", by)
-	}
-
-	// An engine read that fails says the estate view is incomplete, never "no product hit".
-	failing := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now}).WithEngine(&psirtEngine{err: errors.New("db down")})
-	if res, err := failing.Alerts(context.Background(), 7, "high"); err != nil || !res.EstateUnavailable {
-		t.Errorf("engine down: %+v, %v", res, err)
-	}
-	// Without an estate there is no product to name, so the engine is not asked.
-	unwired := &psirtEngine{}
-	_, _ = app.NewPSIRTService(world, nil, sboms, inv, &movingClock{now: now}).WithEngine(unwired).Alerts(context.Background(), 7, "high")
-	if len(unwired.got) != 0 {
-		t.Errorf("asked without an estate: %v", unwired.got)
-	}
-}
-
-// The background refresh (PSIRT-COLD-READ-1): it walks when the kept inventory is older than
-// the age it is given and not before; a page read after it pays for no walk; a failed refresh
-// keeps the old copy until its time is over, and only then does the read say the inventory
-// could not be read.
-func TestPSIRT_RefreshEstate(t *testing.T) {
-	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now, Score: 9.8, Severity: "critical", Affected: []string{"openssl"}}}}
-	estate, sboms, inv := psirtEstateFixture()
-	ctx := context.Background()
-
-	// Nothing to refresh on a node with no estate source: no error to log every few minutes.
-	if err := app.NewPSIRTService(world, nil, sboms, inv, &movingClock{now: now}).RefreshEstate(ctx, time.Minute); err != nil {
-		t.Errorf("unwired: %v", err)
-	}
-
-	clock := &movingClock{now: now}
-	svc := app.NewPSIRTService(world, estate, sboms, inv, clock)
-	const age = 8 * time.Minute
-	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 1 {
-		t.Fatalf("first refresh: %v, walks %d", err, estate.calls)
-	}
-	res, err := svc.Alerts(ctx, 7, "high")
-	if err != nil || res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 || estate.calls != 1 {
-		t.Fatalf("a read after the refresh walks nothing: %+v, %v, walks %d", res, err, estate.calls)
-	}
-	clock.now = now.Add(4 * time.Minute)
-	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 1 {
-		t.Fatalf("a young copy is not walked again: %v, walks %d", err, estate.calls)
-	}
-	clock.now = now.Add(9 * time.Minute)
-	if err := svc.RefreshEstate(ctx, age); err != nil || estate.calls != 2 {
-		t.Fatalf("an old copy is walked again: %v, walks %d", err, estate.calls)
-	}
-
-	// Registry goes down. The refresh says so; the read keeps the copy of minute 9.
-	estate.err = errors.New("registry down")
-	clock.now = now.Add(18 * time.Minute)
-	if err := svc.RefreshEstate(ctx, age); err == nil {
-		t.Fatal("a failed walk is an error")
-	}
-	if res, _ := svc.Alerts(ctx, 7, "high"); res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
-		t.Errorf("the kept copy still serves inside its time: %+v", res)
-	}
-	clock.now = now.Add(9*time.Minute + app.PSIRTEstateTTL + time.Second)
-	if res, _ := svc.Alerts(ctx, 7, "high"); !res.EstateUnavailable {
-		t.Errorf("past its time the read says the inventory could not be read: %+v", res)
-	}
-}
-
-// gatedEstate holds a walk open until it is released, and says when a walk has entered.
-type gatedEstate struct {
-	*psirtEstate
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (g *gatedEstate) ReleaseProducts(ctx context.Context) (map[string]app.ProductRef, error) {
-	g.entered <- struct{}{}
-	<-g.release
-	return g.psirtEstate.ReleaseProducts(ctx)
-}
-
-// A read is not held up by a refresh that is under way: it is answered from the copy already
-// kept. And two readers that both find nothing kept cause one walk, not two.
-func TestPSIRT_OneWalkAtATimeAndReadsDoNotWait(t *testing.T) {
-	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now, Score: 9.8, Severity: "critical", Affected: []string{"openssl"}}}}
-	inner, sboms, inv := psirtEstateFixture()
-	estate := &gatedEstate{psirtEstate: inner, entered: make(chan struct{}), release: make(chan struct{})}
-	svc := app.NewPSIRTService(world, estate, sboms, inv, &movingClock{now: now})
-	ctx := context.Background()
-	read := func(done chan<- app.PSIRTResult) {
-		res, _ := svc.Alerts(ctx, 7, "high")
-		done <- res
-	}
-
-	// Two cold readers: the first is inside the walk, the second starts while it is.
-	first, second := make(chan app.PSIRTResult, 1), make(chan app.PSIRTResult, 1)
-	go read(first)
-	<-estate.entered
-	go read(second)
-	estate.release <- struct{}{}
-	for _, done := range []chan app.PSIRTResult{first, second} {
-		select {
-		case res := <-done:
-			if res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
-				t.Errorf("cold reader = %+v", res)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("a cold reader did not return")
-		}
-	}
-	if inner.calls != 1 {
-		t.Fatalf("two cold readers walked %d times, want once", inner.calls)
-	}
-
-	// A forced refresh is held inside its walk; a read meanwhile returns at once.
-	refreshed := make(chan error, 1)
-	go func() { refreshed <- svc.RefreshEstate(ctx, 0) }()
-	<-estate.entered
-	during := make(chan app.PSIRTResult, 1)
-	go read(during)
-	select {
-	case res := <-during:
-		if res.EstateUnavailable || len(res.Alerts[0].Matches) != 1 {
-			t.Errorf("read during a refresh = %+v", res)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("a read waited for the refresh under way")
-	}
-	estate.release <- struct{}{}
-	if err := <-refreshed; err != nil || inner.calls != 2 {
-		t.Fatalf("refresh: %v, walks %d", err, inner.calls)
 	}
 }

@@ -99,7 +99,8 @@ type config struct {
 	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
 	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
 	psirtEnrichLimit   int           // THEMIS_PSIRT_ENRICH_LIMIT — how many waiting records one pass of the PSIRT enrichment queue asks CVE.org about (default 2000; EDR-PSIRT-02 I2). The queue runs under THEMIS_PSIRT_INGEST_ENABLED and asks THEMIS_CVEORG_URL, at most five lookups a second; a pass that leaves records due is followed by the next after a few seconds.
-	psirtWarmInterval  time.Duration // THEMIS_PSIRT_WARM_INTERVAL — how often Knowledge prepares the PSIRT alert ahead of a page read: the product inventory walk and the answer of the Overview's opening view (default 4m; "0" or "off" disables; backlog PSIRT-COLD-READ-1). Keep it under 5m, which is how long an answer is kept; a longer period leaves gaps in which the first reader waits again.
+	psirtWarmInterval  time.Duration // THEMIS_PSIRT_WARM_INTERVAL — how often Knowledge prepares the answer of the Overview's opening view of the PSIRT alert ahead of a page read (default 4m; "0" or "off" disables; backlog PSIRT-COLD-READ-1). Keep it under 5m, which is how long an answer is kept; a longer period leaves gaps in which the first reader computes it.
+	psirtMatchInterval time.Duration // THEMIS_PSIRT_MATCH_INTERVAL — how often the background matching walks the product inventories, ties the world index to their components and stores each tie with its strength (EDR-PSIRT-02 I3; default 10m; "0" or "off" disables — the alert then shows only the ties an earlier pass stored and says estate_unavailable). It reads Registry (THEMIS_REGISTRY_URL) and Evidence with THEMIS_API_KEY and writes only Knowledge's own tables.
 	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
 
 	alpineEnabled      bool          // THEMIS_ALPINE_ENABLED=1 — enable the scheduled Alpine secdb feed (branch-DB fetch, fixed apk version bounds folded onto already-carded CVEs; EDR-VEX-01 D7; default off).
@@ -180,7 +181,8 @@ func loadConfig() config {
 		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
 		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
 		psirtEnrichLimit:   envIntDefault("THEMIS_PSIRT_ENRICH_LIMIT", app.DefaultPSIRTEnrichLimit),
-		psirtWarmInterval:  warmInterval(os.Getenv("THEMIS_PSIRT_WARM_INTERVAL")),
+		psirtWarmInterval:  loopInterval(os.Getenv("THEMIS_PSIRT_WARM_INTERVAL"), defaultPSIRTWarmInterval),
+		psirtMatchInterval: loopInterval(os.Getenv("THEMIS_PSIRT_MATCH_INTERVAL"), defaultPSIRTMatchInterval),
 		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
 
 		alpineEnabled:      os.Getenv("THEMIS_ALPINE_ENABLED") == "1",
@@ -454,13 +456,22 @@ func main() {
 		logger.Info("psirt ingest worker DISABLED — the PSIRT alert lists only what an earlier run stored (set THEMIS_PSIRT_INGEST_ENABLED=1)")
 	}
 
-	// The PSIRT alert is prepared ahead of a page read (PSIRT-COLD-READ-1): the first reader
-	// after a quiet quarter of an hour used to wait for the whole product inventory walk.
+	// The background matching (EDR-PSIRT-02 I3): ties the world index to the products'
+	// components and stores each tie, so that a page read walks no inventory.
+	if cfg.psirtMatchInterval > 0 {
+		go psirtMatchLoop(kn.PSIRTMatch, cfg.psirtMatchInterval, logger.Component("psirt-match"))
+		logger.Info("psirt matching enabled", observability.String("interval", cfg.psirtMatchInterval.String()))
+	} else {
+		logger.Info("psirt matching DISABLED — the PSIRT alert shows only the matches an earlier pass stored (THEMIS_PSIRT_MATCH_INTERVAL)")
+	}
+
+	// The answer of the Overview's opening view is prepared ahead of a page read
+	// (PSIRT-COLD-READ-1).
 	if cfg.psirtWarmInterval > 0 {
 		go psirtWarmLoop(kn.PSIRTWarm, cfg.psirtWarmInterval, logger.Component("psirt-warm"))
 		logger.Info("psirt alert warm-up enabled", observability.String("interval", cfg.psirtWarmInterval.String()))
 	} else {
-		logger.Info("psirt alert warm-up DISABLED — the first page read does the product inventory walk itself (THEMIS_PSIRT_WARM_INTERVAL)")
+		logger.Info("psirt alert warm-up DISABLED — the first page read computes the answer itself (THEMIS_PSIRT_WARM_INTERVAL)")
 	}
 
 	// The bus reader drives correlation off the Evidence stream (EB-07/08). Without a bus it
@@ -863,18 +874,56 @@ func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger
 // the Overview's opening view never runs out between two warm-ups.
 const defaultPSIRTWarmInterval = 4 * time.Minute
 
-// psirtWarmTimeout bounds one warm-up: a walk that hangs must not hold the next one back
+// psirtWarmTimeout bounds one warm-up: a read that hangs must not hold the next one back
 // for ever.
 const psirtWarmTimeout = 5 * time.Minute
 
-// warmInterval reads THEMIS_PSIRT_WARM_INTERVAL: "0" or "off" disables the warm-up, anything
+// defaultPSIRTMatchInterval is how often the background matching runs. A new SBOM or a new
+// world record shows its ties after at most this long.
+const defaultPSIRTMatchInterval = 10 * time.Minute
+
+// psirtMatchTimeout bounds one matching pass: a walk that hangs must not hold the next one
+// back for ever. A pass that ran out of time changes nothing.
+const psirtMatchTimeout = 10 * time.Minute
+
+// loopInterval reads the period of a background loop: "0" or "off" disables the loop, anything
 // that is not a duration above zero selects the default.
-func warmInterval(value string) time.Duration {
+func loopInterval(value string, def time.Duration) time.Duration {
 	switch v := strings.ToLower(strings.TrimSpace(value)); v {
 	case "0", "off":
 		return 0
 	default:
-		return parseDurationDefault(v, defaultPSIRTWarmInterval)
+		return parseDurationDefault(v, def)
+	}
+}
+
+// psirtMatchLoop runs the background matching on a period (EDR-PSIRT-02 I3). It logs every
+// pass that changed a tie, the first pass, the first failure and the first success after
+// failures: a pass that finds everything as it was every few minutes is not news.
+func psirtMatchLoop(match func(context.Context) (app.CandidatePassReport, error), interval time.Duration, logger *observability.Logger) {
+	time.Sleep(10 * time.Second) // let the HTTP clients' peers come up after a common restart
+	first, failing := true, false
+	for {
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), psirtMatchTimeout)
+		rep, err := match(ctx)
+		cancel()
+		took := time.Since(started)
+		switch {
+		case err != nil && !failing:
+			logger.Warn("psirt matching pass failed; the stored matches stay as they were",
+				observability.Err(err), observability.Int("took_ms", int(took.Milliseconds())))
+		case err == nil && (first || failing || rep.Created+rep.Changed+rep.Retired > 0):
+			logger.Info("psirt matching pass complete",
+				observability.Int("releases", rep.Releases), observability.Int("checked", rep.Checked),
+				observability.Int("not_checked", rep.NotChecked), observability.Int("components", rep.Components),
+				observability.Int("lines", rep.Lines), observability.Int("ties", rep.Ties),
+				observability.Int("created", rep.Created), observability.Int("changed", rep.Changed),
+				observability.Int("retired", rep.Retired), observability.Int("took_ms", int(took.Milliseconds())))
+		}
+		first, failing = false, err != nil
+		// At least a short pause, so a pass slower than the period does not run without a break.
+		time.Sleep(max(interval-took, 10*time.Second))
 	}
 }
 

@@ -41,6 +41,8 @@ type Handler struct {
 	psirtCache psirtCache
 	// bulletins serves the PSIRT bulletin register (EDR-PSIRT-01 revision 3). nil ⇒ 503.
 	bulletins *app.BulletinService
+	// aliases serves the PSIRT alias list (EDR-PSIRT-02 D6). nil ⇒ 503.
+	aliases *app.AliasService
 }
 
 // WithSanity wires the fan-out guard's flag reader (KN-SANITY-1).

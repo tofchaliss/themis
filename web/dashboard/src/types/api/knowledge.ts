@@ -76,10 +76,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit by name match (Q1; version ignored). Read from the STORED world index (EDR-PSIRT-02 I1): the read walks no source, so no CVE is lost to a read limit. `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. The read asks no source anything: what NVD left without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and `enrichment` says how many stored records still wait for that answer. No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502 when the index cannot be read. */
+        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit. Read from the STORED world index (EDR-PSIRT-02 I1) and the STORED ties to the estate's components (I3): the read walks no source and no inventory and compares no name. Each match states its strength (`rung` 1 to 4, EDR-PSIRT-02 D4): only rung 1 is the engine's own, version-aware match; rungs 2 to 4 say "may be present" and compare no version. `matching` says when the background matching last completed and which releases it could not check — a release not checked is never "nothing found". `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. The read asks no source anything: what NVD left without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and `enrichment` says how many stored records still wait for that answer. No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502 when the index cannot be read. */
         get: operations["getPSIRTAlerts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The alias list (EDR-PSIRT-02 D6): the statements in force about which source name means which of our components, newest first. An alias is about names and about no CVE; it is never an issue correlation (D12). With `history=true` the ended statements are listed too. 503 when no alias list is wired on this node. */
+        get: operations["listPSIRTAliases"];
+        put?: never;
+        /** State an alias (admin only, EDR-PSIRT-02 D6): `confirmed` raises every tie of the pair to rung 3, `rejected` removes the pair from the name rung, `proposed` only records it. A later statement about the same pair ends the one in force; nothing is rewritten or deleted. The actor is the authenticated key, never a field of the body. A reason is required. 400 on an invalid statement, 403 for a key without the admin scope (a product-scoped key included), 503 when no alias list is wired. */
+        post: operations["setPSIRTAlias"];
         delete?: never;
         options?: never;
         head?: never;
@@ -321,15 +339,75 @@ export interface components {
         };
         PSIRTAlerts: {
             alerts: components["schemas"]["PSIRTAlert"][];
-            /** @description The product inventory could not be read (Registry or Evidence unreachable, or not wired). Rows are still listed, but none carries matches, so the page must not read "no product hit". */
+            /** @description No matching runs on this node, or it has not completed since the node started and its last try failed (Registry or Evidence unreachable). Rows are still listed, with the matches that are stored, but the page must not read "no product hit". */
             estate_unavailable: boolean;
             /** @description Whether the PSIRT ingest worker is switched on for this node (THEMIS_PSIRT_INGEST_ENABLED). False means the list is only what an earlier run stored, possibly nothing: the page must say it is not fed, never "no alerts". */
             fed: boolean;
             /** @description Per source, what the worker has stored and how it is doing. A window that reaches outside a source's covered range is not covered there, which is never "no match". */
             coverage: components["schemas"]["PSIRTSourceCoverage"][];
             enrichment?: components["schemas"]["PSIRTEnrichment"];
+            matching?: components["schemas"]["PSIRTMatching"];
             /** @description The version of the CWE-to-issue-type table behind every issue_type. */
             issue_type_table: string;
+        };
+        /** @description The background matching (EDR-PSIRT-02 I3) that ties the world index to the estate's components and stores each tie. Absent when no matching is wired on this node. */
+        PSIRTMatching: {
+            /**
+             * Format: date-time
+             * @description When the last complete pass ended. Absent when none completed since the node started.
+             */
+            last_success_at?: string;
+            /** @description The last pass's error. Absent when the last pass was good. */
+            last_error?: string;
+            /** @description How many releases the estate had at the last complete pass. */
+            releases: number;
+            /** @description How many of them the pass could read. */
+            checked: number;
+            /** @description The releases the pass could not read. Their stored matches stay as they were, and none of them reads as "nothing found" (D4: no match is not proof of absence). */
+            not_checked: components["schemas"]["PSIRTReleaseNotChecked"][];
+        };
+        PSIRTReleaseNotChecked: {
+            release_id: string;
+            product_id: string;
+            product_name: string;
+            /** @enum {string} */
+            reason: "no_sbom" | "inventory_unreadable";
+        };
+        /** @description One statement about a pair of names (EDR-PSIRT-02 D6). It is never rewritten: a later statement about the same pair ends it, and both stay. */
+        PSIRTAlias: {
+            /** Format: int64 */
+            id: number;
+            /** @description The source's vendor in normal form; empty for a package name with no vendor. */
+            source_vendor: string;
+            /** @description The source's product or package name in normal form. */
+            source_name: string;
+            /** @description Our side: the component's package identity ("type/namespace/name", no version) when it has a purl, else "name:" and its normalized name. */
+            component_identity: string;
+            /** @enum {string} */
+            state: "proposed" | "confirmed" | "rejected";
+            /** @description Who said it, resolved by the server: "key:" and the key id, or "dev:unauthenticated" on a node with auth off. */
+            actor_id: string;
+            /** Format: date-time */
+            set_at: string;
+            reason: string;
+            /** Format: date-time */
+            ended_at?: string;
+            ended_by?: string;
+            end_cause?: string;
+        };
+        PSIRTAliasInput: {
+            source_vendor?: string;
+            source_name: string;
+            /** @description A package identity, a purl (its version is dropped) or "name:<name>". */
+            component_identity: string;
+            /** @enum {string} */
+            state: "proposed" | "confirmed" | "rejected";
+            reason: string;
+        };
+        PSIRTAliasResult: {
+            alias: components["schemas"]["PSIRTAlias"];
+            /** @description Whether the stored matches already follow the statement. False when the background matching has not completed since the node started: its next pass applies it. */
+            matches_updated: boolean;
         };
         /** @description The enrichment queue (EDR-PSIRT-02 D3.7). A stored record NVD left without a score or without affected names waits here until the source was asked about its CVE in the background. A waiting record is listed as NVD gave it, and one without a score is not an alert yet, so the list is not complete while `pending` is above zero. */
         PSIRTEnrichment: {
@@ -486,12 +564,33 @@ export interface components {
             title: string;
             bulletin_url: string;
         };
+        /** @description One product component a CVE is tied to, and how strongly (EDR-PSIRT-02 D4). The same component in several releases of a product is one match, with the releases beside it. */
         PSIRTMatch: {
             product_id: string;
             product_name: string;
             component: string;
-            /** @description What tied the CVE to the component: "themis" when the Themis engine already filed it against a release of the product (exact, version-aware); otherwise the affected name that matched ("vendor:product" for a match on a path's last segment). */
+            /** @description What tied the CVE to the component: "themis" when the Themis engine already filed it against a release of the product (exact, version-aware); a package identity ("type/namespace/name") on rung 2; otherwise the source name that matched ("vendor:product" for an alias or for a match on a path's last segment). */
             matched_on: string;
+            /** @description The strength of the tie: 1 the engine's own match, 2 the source states the same package identity, 3 a person confirmed the name, 4 the names are alike and nothing more. Rungs 2 to 4 say "may be present", never "affected". */
+            rung: number;
+            /**
+             * @description The rung by name.
+             * @enum {string}
+             */
+            kind: "match" | "identity" | "alias" | "name";
+            /** @description The component's version-free identity, our side of an alias statement. */
+            component_identity?: string;
+            /** @description The source's vendor of the name that matched (rungs 3 and 4), the source side of an alias statement. */
+            source_vendor?: string;
+            /** @description The source's product or package name that matched (rungs 3 and 4). */
+            source_name?: string;
+            /** @description The releases of the product that hold the tie. */
+            release_ids: string[];
+            /**
+             * Format: date-time
+             * @description When Themis first stored the tie; never the CVE's publish date.
+             */
+            first_associated_at?: string;
         };
         RecentFaultline: {
             /**
@@ -878,6 +977,58 @@ export interface operations {
                 };
             };
             502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listPSIRTAliases: {
+        parameters: {
+            query?: {
+                history?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTAlias"][];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setPSIRTAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTAliasInput"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTAliasResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
     };

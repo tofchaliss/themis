@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/themis-project/themis/internal/kernel/value"
@@ -80,8 +81,12 @@ func CVEOrgSourceStatement(body []byte) (domain.SourceStatement, bool, error) {
 			cwes = append(cwes, d.CWEID)
 		}
 	}
+	var packages []string
 	for _, a := range cna.Affected {
 		affected = append(affected, cveOrgProduct(a.Vendor, a.Product, a.PackageName))
+		if id := cveOrgPackageIdentity(a.CollectionURL, a.PackageName, a.PackageURL); id != "" {
+			packages = append(packages, id)
+		}
 	}
 	summary := ""
 	for _, d := range cna.Descriptions {
@@ -99,7 +104,58 @@ func CVEOrgSourceStatement(body []byte) (domain.SourceStatement, bool, error) {
 		Published: domain.CanonicalTime(nvdZoned(rec.CVEMetadata.DatePublished)),
 		Modified:  domain.CanonicalTime(nvdZoned(rec.CVEMetadata.DateUpdated)),
 		Status:    status, Summary: summary, Score: score, Severity: severity,
-		CWEs: domain.NormalizeCWEs(cwes...), Affected: affected,
+		CWEs: domain.NormalizeCWEs(cwes...), Affected: affected, Packages: packages,
 	})
 	return st, err == nil, nil
+}
+
+// cveOrgCollections maps the host of a CVE.org `collectionURL` to the purl type of the
+// packages it holds. Only registries whose package names read straight into a purl are here:
+// a collection this table does not know states no package identity, and the record then ties
+// by name like any other.
+var cveOrgCollections = map[string]string{
+	"registry.npmjs.org":    "npm",
+	"www.npmjs.com":         "npm",
+	"npmjs.com":             "npm",
+	"pypi.org":              "pypi",
+	"pypi.python.org":       "pypi",
+	"repo.maven.apache.org": "maven",
+	"repo1.maven.org":       "maven",
+	"search.maven.org":      "maven",
+	"central.sonatype.com":  "maven",
+	"pkg.go.dev":            "golang",
+	"proxy.golang.org":      "golang",
+	"crates.io":             "cargo",
+	"rubygems.org":          "gem",
+	"packagist.org":         "composer",
+	"www.nuget.org":         "nuget",
+	"nuget.org":             "nuget",
+	"api.nuget.org":         "nuget",
+}
+
+// cveOrgPackageIdentity reads the package identity a CVE.org `affected` entry states, in the
+// form the PSIRT ladder compares (domain.PackageIdentity): the entry's own purl when it gives
+// one, else its package name in the registry its collection URL names. A Maven name is
+// "group:artifact"; without the group there is no identity. "" when the entry states none.
+func cveOrgPackageIdentity(collectionURL, packageName, packageURL string) string {
+	if id := domain.PackageIdentity(packageURL); id != "" {
+		return id
+	}
+	name := strings.TrimSpace(packageName)
+	u, err := url.Parse(strings.TrimSpace(collectionURL))
+	if err != nil || name == "" {
+		return ""
+	}
+	typ, known := cveOrgCollections[strings.ToLower(u.Hostname())]
+	if !known {
+		return ""
+	}
+	if typ == "maven" {
+		group, artifact, ok := strings.Cut(name, ":")
+		if !ok {
+			return ""
+		}
+		name = group + "/" + artifact
+	}
+	return domain.PackageIdentity("pkg:" + typ + "/" + name)
 }

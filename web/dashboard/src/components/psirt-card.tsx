@@ -9,6 +9,9 @@
 //
 // Since step I2 a record NVD gave no score or no names waits in a queue for its CVE.org check,
 // which the same worker node does in the background. The card says how many wait.
+//
+// Since step I3 the matches are stored too, each with its strength (psirt-matches.tsx), and
+// the card says which releases the background matching could not check.
 import { useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +24,7 @@ import { Paged } from "@/components/pager";
 import { Empty, ErrorPanel } from "@/components/states";
 import { ago, when } from "@/components/when";
 import { BulletinForm, BulletinTable, canEditBulletins, type BulletinDraft } from "@/components/bulletins";
+import { AliasForm, MatchList, matchingGaps, sourcePair, type AliasAsk } from "@/components/psirt-matches";
 import { useBulletins, usePSIRTAlerts, useWhoAmI, type Bulletin, type FeedHealth, type PSIRTAlert, type PSIRTAlerts } from "@/lib/queries";
 import { asArray } from "@/lib/utils";
 
@@ -77,34 +81,6 @@ function IssueType({ a }: { a: PSIRTAlert }) {
   );
 }
 
-function Components({ a, product, estateUnavailable }: { a: PSIRTAlert; product: string; estateUnavailable: boolean }) {
-  const matches = asArray<PSIRTAlert["matches"][number]>(a.matches).filter((m) => !product || m.product_id === product);
-  if (!matches.length) {
-    return <span className="text-xs text-muted">{estateUnavailable ? "inventory not read" : "not known"}</span>;
-  }
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {matches.map((m) => (
-        <li
-          key={`${m.product_id}/${m.component}`}
-          title={
-            m.matched_on === "themis"
-              ? "already filed by the Themis engine against a release of this product (exact, version-aware)"
-              : `matched on the affected name "${m.matched_on}" (name only, version ignored)`
-          }
-        >
-          <span className="font-medium">{m.product_name || m.product_id}</span> · <span className="font-mono text-xs">{m.component}</span>
-          {m.matched_on === "themis" && (
-            <Badge tone="good" className="ml-1">
-              Themis
-            </Badge>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function BulletinCell({ a, onAdd }: { a: PSIRTAlert; onAdd?: (cve: string) => void }) {
   const b = a.bulletin;
   if (b) {
@@ -131,11 +107,13 @@ function Table({
   product,
   estateUnavailable,
   onAdd,
+  onAlias,
 }: {
   rows: PSIRTAlert[];
   product: string;
   estateUnavailable: boolean;
   onAdd?: (cve: string) => void;
+  onAlias?: (ask: AliasAsk) => void;
 }) {
   return (
     <Paged rows={rows} size={25}>
@@ -178,7 +156,7 @@ function Table({
                   )}
                 </td>
                 <td className="py-2 pr-3">
-                  <Components a={a} product={product} estateUnavailable={estateUnavailable} />
+                  <MatchList a={a} product={product} estateUnavailable={estateUnavailable} onAlias={onAlias} />
                 </td>
                 <td className="py-2 pr-3">
                   {a.carded ? (
@@ -280,6 +258,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
   const [tab, setTab] = useState<Tab>("products");
   const [product, setProduct] = useState("");
   const [draft, setDraft] = useState<BulletinDraft | null>(null);
+  const [aliasAsk, setAliasAsk] = useState<AliasAsk | null>(null);
   const q = usePSIRTAlerts(days, floor);
   const bq = useBulletins();
   const canEdit = canEditBulletins(useWhoAmI().data);
@@ -297,6 +276,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
   const behind = sourcesBehind(feeds);
   const gaps = indexGaps(q.data, days);
   const queue = enrichmentNote(q.data);
+  const unmatched = matchingGaps(q.data);
   const stored = q.data?.fed !== undefined;
   const floorWord = floor === "critical" ? "critical" : "critical or high";
 
@@ -313,7 +293,8 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           )}
         </CardTitle>
         <CardDescription className="max-w-prose">
-          New CVEs in the world by original score, and the components they may hit by name. Before the Themis engine: the team assesses each one.
+          New CVEs in the world by original score, and the components they may hit, each with how strong the match is. Only "Themis" compared a
+          version. Before the Themis engine: the team assesses each one.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -379,7 +360,8 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
         {estateUnavailable && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs">
             <AlertTriangle className="size-3.5 text-warn" aria-hidden />
-            The product inventory could not be read, so no row can say which product it hits. Use All world until it is back.
+            The product inventory could not be read, so the matches shown are only what an earlier run stored, and may be missing. Use All
+            world until it is back.
           </div>
         )}
         <IndexStrip data={q.data} gaps={gaps} />
@@ -387,6 +369,17 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           <div role="status" aria-label="CVE.org checks" className={queue.warn ? "flex items-start gap-2 text-xs" : "text-xs text-ink-2"}>
             {queue.warn && <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />}
             {queue.text}
+          </div>
+        )}
+
+        {unmatched.length > 0 && (
+          <div role="status" aria-label="PSIRT matching" className="flex flex-col gap-1 rounded-lg border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs">
+            {unmatched.map((g) => (
+              <span key={g} className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+                {g}
+              </span>
+            ))}
           </div>
         )}
 
@@ -432,9 +425,17 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             product={tab === "products" ? pick : ""}
             estateUnavailable={estateUnavailable}
             onAdd={canEdit && bq.data ? (cve) => setDraft({ cve }) : undefined}
+            onAlias={canEdit ? setAliasAsk : undefined}
           />
         )}
         {draft && <BulletinForm key={draft.bulletin?.id ?? draft.cve ?? "new"} draft={draft} onClose={() => setDraft(null)} />}
+        {aliasAsk && (
+          <AliasForm
+            key={`${sourcePair(aliasAsk.match)}/${aliasAsk.match.component_identity}/${aliasAsk.state}`}
+            ask={aliasAsk}
+            onClose={() => setAliasAsk(null)}
+          />
+        )}
       </CardContent>
     </Card>
   );

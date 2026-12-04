@@ -119,10 +119,15 @@ type Knowledge struct {
 	// canonical twin is already recorded leaves the active projection. Always set — it rides
 	// only Knowledge's own store; the composition root runs it.
 	Retire *app.RetireService
-	// PSIRTWarm does ahead of time what a PSIRT alert read with nothing in memory would wait
-	// for: the product inventory walk and the answer of the Overview's opening view (backlog
-	// PSIRT-COLD-READ-1). The composition root calls it on a period; it is never nil.
+	// PSIRTWarm computes ahead of time the answer of the Overview's opening view of the PSIRT
+	// alert (backlog PSIRT-COLD-READ-1). The composition root calls it on a period; it is
+	// never nil.
 	PSIRTWarm func(ctx context.Context) error
+	// PSIRTMatch runs one pass of the background matching (EDR-PSIRT-02 I3): it walks the
+	// estate's inventories, ties the world index to their components and stores each tie with
+	// its rung, so that a page read only reads rows. The composition root calls it on a
+	// period; it is never nil. A pass that changed a tie drops the kept alert answers.
+	PSIRTMatch func(ctx context.Context) (app.CandidatePassReport, error)
 	// PSIRTIngest is the worker that stores the world's source records for the PSIRT index
 	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
 	// its loop.
@@ -198,10 +203,10 @@ type CVEOrgConfig struct {
 	HTTP    *http.Client // optional; nil → http.DefaultClient
 }
 
-// PSIRTConfig configures the PSIRT early alert (EDR-PSIRT-01 P2, EDR-PSIRT-02 I1). The alert
-// itself is a read of the stored world index and has no enable flag. RegistryURL is the product
-// source for the name match: empty ⇒ the alert lists the world rows with estate_unavailable set,
-// never a silent "no product hit".
+// PSIRTConfig configures the PSIRT early alert (EDR-PSIRT-01 P2, EDR-PSIRT-02 I1, I3). The
+// alert itself is a read of the stored world index and the stored ties, and has no enable flag.
+// RegistryURL is the product source of the background matching: empty ⇒ no pass can complete
+// and the alert says estate_unavailable, never a silent "no product hit".
 //
 // IngestEnabled switches on the worker that FEEDS the index (opt-in like every outbound feed:
 // no silent outbound calls). Without it the alert answers with fed=false and whatever an
@@ -368,20 +373,24 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	// press, never a schedule — so it needs no enable flag either, and it stores nothing.
 	published := app.NewPublishedService(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP), st, sysClock{})
 	// The PSIRT early alert (EDR-PSIRT-01 P2) reads the STORED world index (EDR-PSIRT-02 I1: no
-	// source is walked or asked on a page view) and name-matches it against the products'
-	// components: Registry names the products, the same Evidence client supplies each release's
-	// SBOM inventory. What NVD left open is filled by the enrichment queue (I2), whose length
-	// the read states.
+	// source is walked or asked on a page view) and the STORED ties to the products'
+	// components (I3). The ties are made by the background matching: Registry names the
+	// products, the same Evidence client supplies each release's SBOM inventory, and the
+	// ladder (D4) says how strong each tie is. What NVD left open is filled by the enrichment
+	// queue (I2), whose length the read states.
 	var estate app.EstateProducts
 	if strings.TrimSpace(psirt.RegistryURL) != "" {
 		estate = registry.NewClient(psirt.RegistryURL, psirt.HTTP).WithAPIKey(readAPIKey)
 	}
 	world := app.NewWorldIndexService(st, sysClock{}, psirt.IngestEnabled, psirt.PollInterval).WithEnrichment(feed.CVEOrgSourceName)
-	psirtSvc := app.NewPSIRTService(world, estate, evClient, evClient, sysClock{}).WithEngine(st)
-	handler := knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
+	candidates := app.NewCandidateService(estate, evClient, evClient, st, sysClock{})
+	psirtSvc := app.NewPSIRTService(world, st).WithMatching(candidates)
+	aliases := app.NewAliasService(st, sysClock{}).WithTies(candidates)
+	handler := knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
 	kn := Knowledge{
 		Handler:     handler.Router(),
 		PSIRTWarm:   handler.WarmPSIRT,
+		PSIRTMatch:  handler.MatchPSIRT(candidates),
 		Store:       st,
 		Consumer:    inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc)),
 		Correlation: corr,

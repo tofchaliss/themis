@@ -96,6 +96,9 @@ func TestGate_ScopeMatrix(t *testing.T) {
 		{"product op reads bulletins", productOp, http.MethodGet, "/api/knowledge/psirt/bulletins", http.StatusOK},
 		{"product op still writes elsewhere", productOp, http.MethodPost, "/api/knowledge/psirt/bulletins-other", http.StatusOK},
 		{"admin adds a bulletin", adminOp, http.MethodPost, "/api/knowledge/psirt/bulletins", http.StatusOK},
+		{"product op CANNOT state an alias", productOp, http.MethodPost, "/api/knowledge/psirt/aliases", http.StatusForbidden},
+		{"product op reads the alias list", productOp, http.MethodGet, "/api/knowledge/psirt/aliases", http.StatusOK},
+		{"admin states an alias", adminOp, http.MethodPost, "/api/knowledge/psirt/aliases", http.StatusOK},
 		{"admin edits a bulletin", adminOp, http.MethodPut, "/api/knowledge/psirt/bulletins/b-1", http.StatusOK},
 		// EDR-SCORING-01 OS4: setting or removing an owner-set severity is admin only, enforced
 		// here for the same reason. Reading it and the preview (records nothing) stay reads.

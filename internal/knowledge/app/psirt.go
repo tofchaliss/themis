@@ -2,10 +2,8 @@ package app
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/themis-project/themis/internal/kernel/value"
@@ -30,28 +28,40 @@ type worldListing interface {
 	Listing(ctx context.Context, days int) (WorldListing, error)
 }
 
-// EngineMatch is one release component the Themis engine has already matched a CVE to.
-type EngineMatch struct {
-	ReleaseID string
-	Component string
+// AssociationReader reads the stored ties in force of the given CVEs (EDR-PSIRT-02 I3).
+type AssociationReader interface {
+	ActiveAssociations(ctx context.Context, cves []string) ([]domain.Association, error)
 }
 
-// EngineMatches reads what the engine already filed for the given CVEs: their live (not
-// retired) match rows, by CVE. It is Knowledge's own correlation, read from its own store.
-type EngineMatches interface {
-	MatchesByCVE(ctx context.Context, cves []string) (map[string][]EngineMatch, error)
+// matchingState says how the background matching is doing (CandidateService.Status).
+type matchingState interface {
+	Status() MatchingStatus
 }
 
 // MatchedOnThemis is PSIRTMatch.MatchedOn for a match the Themis engine made (exact and
-// version-aware), as opposed to a name match.
-const MatchedOnThemis = "themis"
+// version-aware), as opposed to a tie on a name.
+const MatchedOnThemis = domain.MatchedOnEngine
 
-// PSIRTMatch is one product component a world CVE's affected name matched (Q1, name match).
+// PSIRTMatch is one product component a world CVE is tied to, and how strongly (EDR-PSIRT-02
+// D4). The ties of one component in several releases of a product read as one match, with the
+// releases beside it.
 type PSIRTMatch struct {
 	ProductID   string
 	ProductName string
 	Component   string
 	MatchedOn   string
+	// Rung is the ladder's rung, 1 (the engine's match) to 4 (name only); Kind is its name.
+	Rung int
+	Kind string
+	// ComponentIdentity, SourceVendor and SourceName are the pair an alias statement about
+	// this match would be about; the source names are empty when no name was what matched.
+	ComponentIdentity string
+	SourceVendor      string
+	SourceName        string
+	// ReleaseIDs are the releases of the product that hold the tie.
+	ReleaseIDs []string
+	// FirstAssociatedAt is when the earliest of the ties was found: never the publish date.
+	FirstAssociatedAt time.Time
 }
 
 // PSIRTAlert is one row of the PSIRT early alert: a CVE the world published recently, its
@@ -73,8 +83,9 @@ type PSIRTAlert struct {
 // PSIRTResult is the alert list plus what the page must say beside it.
 type PSIRTResult struct {
 	Alerts []PSIRTAlert
-	// EstateUnavailable is set when the product inventory could not be read: the rows are still
-	// listed, but "no product matched" would then be a lie, so the page says why instead.
+	// EstateUnavailable is set when no matching runs on this node, or when it has not
+	// completed since the node started and its last try failed: "no product matched" would
+	// then be a lie, so the page says why instead. The rows still show what is stored.
 	EstateUnavailable bool
 	// Fed reports whether the ingest worker is switched on for this node. When it is not, the
 	// list is whatever an earlier run stored, and the page says it is not fed.
@@ -85,96 +96,69 @@ type PSIRTResult struct {
 	// Enrichment is the state of the enrichment queue (EDR-PSIRT-02 D3.7): how many stored
 	// records still wait for CVE.org's answer. nil when the index has no queue.
 	Enrichment *EnrichStatus
+	// Matching is the state of the background matching (EDR-PSIRT-02 I3): when it last
+	// completed, and which releases it could not check. nil when none is wired on this node.
+	Matching *MatchingStatus
 }
-
-// PSIRTEstateTTL is how long the product inventory is reused between reads. Releases and SBOMs
-// change on upload, minutes apart at most; one walk per read would be one Evidence round-trip
-// per release on every page view.
-const PSIRTEstateTTL = 15 * time.Minute
 
 // PSIRTService builds the PSIRT early alert (EDR-PSIRT-01 P2). It reads the STORED world index
-// (EDR-PSIRT-02 I1: no source is walked on a page view, so no CVE is lost to a read limit) and
-// name-matches each CVE against the estate's components. It decides nothing, and it asks no
-// source anything: what NVD left without a score or names is filled by the enrichment queue in
-// the background (I2), and a row still waiting is listed as NVD gave it.
+// (EDR-PSIRT-02 I1) and the STORED ties to the estate's components (I3): no source is asked,
+// no inventory is walked and no name is compared on a page view. It decides nothing.
 type PSIRTService struct {
-	world     worldListing
-	estate    EstateProducts
-	sboms     ReleaseSBOMSource
-	inventory InventoryReader
-	engine    EngineMatches // may be nil: carded rows get name matches only
-	clock     Clock
-
-	// mu guards the kept inventory below. It is never held across a walk, so a read is not
-	// held up by a refresh that is under way.
-	mu       sync.Mutex
-	cachedAt time.Time
-	cached   []productComponents
-	// releaseOf maps a release to its product, from the same walk as cached.
-	releaseOf map[string]ProductRef
-	// walkMu lets one walk run at a time: a read that finds nothing kept waits for the walk
-	// that is under way instead of starting a second one.
-	walkMu sync.Mutex
+	world    worldListing
+	ties     AssociationReader
+	matching matchingState // may be nil: no matching runs on this node
 }
 
-type productComponents struct {
-	ref   ProductRef
-	comps []domain.ComponentRef
+// NewPSIRTService wires the alert over the stored index and the stored ties.
+func NewPSIRTService(world worldListing, ties AssociationReader) *PSIRTService {
+	return &PSIRTService{world: world, ties: ties}
 }
 
-// NewPSIRTService wires the alert. A nil estate, SBOM source or inventory reader lists the
-// world rows with EstateUnavailable set.
-func NewPSIRTService(world worldListing, estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, clock Clock) *PSIRTService {
-	return &PSIRTService{world: world, estate: estate, sboms: sboms, inventory: inventory, clock: clock}
-}
-
-// WithEngine adds the engine's own matches: a CVE Themis already filed shows the products its
-// correlation found, beside any name match (EDR-PSIRT-01 P4).
-func (s *PSIRTService) WithEngine(e EngineMatches) *PSIRTService {
-	s.engine = e
+// WithMatching names the background matching whose state the alert reports.
+func (s *PSIRTService) WithMatching(c *CandidateService) *PSIRTService {
+	if c != nil {
+		s.matching = c
+	}
 	return s
 }
 
 // Alerts lists the CVEs published in the last `days` days whose original score is at least
 // minSeverity ("critical" | "high" | "medium" | "low"; "" = "high"), sorted by score, then
-// newest first, each with the product components it may hit.
+// newest first, each with the product components it is tied to.
 func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string) (PSIRTResult, error) {
 	listing, err := s.world.Listing(ctx, days)
 	if err != nil {
 		return PSIRTResult{}, err
 	}
 	floor := severityFloor(minSeverity)
-	alerts := make([]PSIRTAlert, len(listing.Lines))
-	for i, l := range listing.Lines {
-		alerts[i] = PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
-			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt}
+	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage, Enrichment: listing.Enrichment, EstateUnavailable: true}
+	if s.matching != nil {
+		st := s.matching.Status()
+		res.Matching = &st
+		res.EstateUnavailable = st.LastSuccessAt.IsZero() && st.LastError != ""
 	}
-	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage, Enrichment: listing.Enrichment}
-
-	products, releaseOf, estateErr := s.products(ctx)
-	res.EstateUnavailable = estateErr != nil
-	kept := alerts[:0]
-	var carded []string
-	for _, a := range alerts {
+	kept := make([]PSIRTAlert, 0, len(listing.Lines))
+	cves := make([]string, 0, len(listing.Lines))
+	for _, l := range listing.Lines {
 		// An unscored row is not an alert at any floor: the alert is about severity.
-		if severityRankOf(a.Score) < floor {
+		if severityRankOf(l.Score) < floor {
 			continue
 		}
-		if a.Carded {
-			carded = append(carded, a.CVE)
-		}
-		// The bare names (no vendor) still match whole component names; the vendor:product
-		// pairs also allow a path's last segment (domain.MatchComponents).
-		refs := domain.AffectedRefs(append(append([]string(nil), a.Affected...), a.AffectedRefs...))
-		for _, p := range products {
-			for _, m := range domain.MatchComponents(refs, p.comps) {
-				a.Matches = append(a.Matches, PSIRTMatch{ProductID: p.ref.ID, ProductName: p.ref.Name, Component: m.Component, MatchedOn: m.MatchedOn})
-			}
-		}
-		kept = append(kept, a)
+		kept = append(kept, PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
+			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt})
+		cves = append(cves, l.CVE)
 	}
-	if err := s.addEngineMatches(ctx, kept, carded, releaseOf); err != nil {
-		res.EstateUnavailable = true
+	ties, err := s.ties.ActiveAssociations(ctx, cves)
+	if err != nil {
+		return PSIRTResult{}, err
+	}
+	byCVE := map[string][]domain.Association{}
+	for _, a := range ties {
+		byCVE[a.Key.CVE] = append(byCVE[a.Key.CVE], a)
+	}
+	for i := range kept {
+		kept[i].Matches = matchesOf(byCVE[kept[i].CVE])
 	}
 	sort.SliceStable(kept, func(i, j int) bool {
 		if kept[i].Score != kept[j].Score {
@@ -189,158 +173,56 @@ func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string)
 	return res, nil
 }
 
-// addEngineMatches puts the engine's own matches first on each carded row: what Themis already
-// filed is exact and version-aware, so it beats a name match for the same component, which is
-// then not repeated. A release outside the estate walk (removed since) is left out.
-func (s *PSIRTService) addEngineMatches(ctx context.Context, alerts []PSIRTAlert, cves []string, releaseOf map[string]ProductRef) error {
-	if s.engine == nil || len(cves) == 0 || releaseOf == nil {
-		return nil
+// matchesOf reads one CVE's ties as the page shows them: one match per product, component and
+// rung, with the releases that hold it. The strongest rung comes first, then the product and
+// the component by name.
+func matchesOf(ties []domain.Association) []PSIRTMatch {
+	type key struct {
+		product, component string
+		rung               int
 	}
-	byCVE, err := s.engine.MatchesByCVE(ctx, cves)
-	if err != nil {
-		return err
-	}
-	for i := range alerts {
-		a := &alerts[i]
-		seen := map[[2]string]struct{}{}
-		var engine []PSIRTMatch
-		for _, m := range byCVE[a.CVE] {
-			ref, ok := releaseOf[m.ReleaseID]
-			if !ok {
-				continue
-			}
-			key := [2]string{ref.ID, m.Component}
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
-			engine = append(engine, PSIRTMatch{ProductID: ref.ID, ProductName: ref.Name, Component: m.Component, MatchedOn: MatchedOnThemis})
+	at := map[key]int{}
+	var out []PSIRTMatch
+	for _, a := range ties {
+		component := a.ComponentName
+		if component == "" {
+			component = a.ComponentPURL
 		}
-		if len(engine) == 0 {
-			continue
+		k := key{product: a.ProductID, component: component, rung: a.Evidence.Rung}
+		i, seen := at[k]
+		if !seen {
+			i = len(out)
+			at[k] = i
+			out = append(out, PSIRTMatch{
+				ProductID: a.ProductID, ProductName: a.ProductName, Component: component, MatchedOn: a.Evidence.MatchedOn,
+				Rung: a.Evidence.Rung, Kind: domain.RungKind(a.Evidence.Rung),
+				ComponentIdentity: a.ComponentIdentity, SourceVendor: a.Evidence.SourceVendor, SourceName: a.Evidence.SourceName,
+				FirstAssociatedAt: a.FirstAssociatedAt,
+			})
 		}
-		sort.Slice(engine, func(x, y int) bool {
-			if engine[x].ProductName != engine[y].ProductName {
-				return engine[x].ProductName < engine[y].ProductName
-			}
-			return engine[x].Component < engine[y].Component
-		})
-		for _, m := range a.Matches {
-			if _, dup := seen[[2]string{m.ProductID, m.Component}]; !dup {
-				engine = append(engine, m)
-			}
-		}
-		a.Matches = engine
-	}
-	return nil
-}
-
-// products returns every product with the components of all its releases' latest SBOMs,
-// reused for PSIRTEstateTTL. Any failure is an error: a partial estate would silently read as
-// "no product matched".
-func (s *PSIRTService) products(ctx context.Context) ([]productComponents, map[string]ProductRef, error) {
-	return s.estateWithin(ctx, PSIRTEstateTTL)
-}
-
-// RefreshEstate walks the product inventory now unless the kept copy is younger than maxAge,
-// so that a page read finds it in memory and does not pay for the walk itself (backlog
-// PSIRT-COLD-READ-1). It is called from a background loop; a read that arrives while it walks
-// is answered from the copy already kept. A failed walk keeps the old copy for the rest of
-// its PSIRTEstateTTL. On a node with no estate source there is nothing to refresh.
-func (s *PSIRTService) RefreshEstate(ctx context.Context, maxAge time.Duration) error {
-	if s.estate == nil || s.sboms == nil || s.inventory == nil {
-		return nil
-	}
-	_, _, err := s.estateWithin(ctx, maxAge)
-	return err
-}
-
-// kept returns the inventory in memory when it is younger than maxAge.
-func (s *PSIRTService) kept(maxAge time.Duration) ([]productComponents, map[string]ProductRef, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cached != nil && s.clock.Now().Sub(s.cachedAt) < maxAge {
-		return s.cached, s.releaseOf, true
-	}
-	return nil, nil, false
-}
-
-// estateWithin returns the kept inventory when it is younger than maxAge, and walks the estate
-// otherwise. One walk runs at a time: the kept copy is looked at once before waiting for a walk
-// under way and once after, so the caller that waited uses that walk's result.
-func (s *PSIRTService) estateWithin(ctx context.Context, maxAge time.Duration) ([]productComponents, map[string]ProductRef, error) {
-	if s.estate == nil || s.sboms == nil || s.inventory == nil {
-		return nil, nil, errEstateUnwired
-	}
-	unlock := func() {}
-	defer func() { unlock() }()
-	for pass := 0; pass < 2; pass++ {
-		if comps, releaseOf, ok := s.kept(maxAge); ok {
-			return comps, releaseOf, nil
-		}
-		if pass == 0 {
-			s.walkMu.Lock()
-			unlock = s.walkMu.Unlock
+		m := &out[i]
+		m.ReleaseIDs = append(m.ReleaseIDs, a.Key.ReleaseID)
+		if a.FirstAssociatedAt.Before(m.FirstAssociatedAt) {
+			m.FirstAssociatedAt = a.FirstAssociatedAt
 		}
 	}
-	now := s.clock.Now()
-	releases, err := s.estate.ReleaseProducts(ctx)
-	if err != nil {
-		return nil, nil, err
+	for i := range out {
+		out[i].ReleaseIDs = dedupeSorted(out[i].ReleaseIDs)
 	}
-	byProduct := map[string]*productComponents{}
-	seen := map[string]map[domain.ComponentRef]struct{}{}
-	ids := make([]string, 0, len(releases))
-	for id := range releases {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, releaseID := range ids {
-		ref := releases[releaseID]
-		evidenceID, found, err := s.sboms.SBOMForRelease(ctx, releaseID)
-		if err != nil {
-			return nil, nil, err
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Rung != out[j].Rung {
+			return out[i].Rung < out[j].Rung
 		}
-		pc := byProduct[ref.ID]
-		if pc == nil {
-			pc = &productComponents{ref: ref}
-			byProduct[ref.ID], seen[ref.ID] = pc, map[domain.ComponentRef]struct{}{}
+		if out[i].ProductName != out[j].ProductName {
+			return out[i].ProductName < out[j].ProductName
 		}
-		if !found {
-			continue
+		if out[i].ProductID != out[j].ProductID {
+			return out[i].ProductID < out[j].ProductID
 		}
-		inv, err := s.inventory.GetInventory(ctx, evidenceID)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, c := range inv.Components {
-			ref := domain.ComponentRef{Name: strings.TrimSpace(c.Name), Source: strings.TrimSpace(c.Source)}
-			if ref.Name == "" {
-				continue
-			}
-			if _, dup := seen[pc.ref.ID][ref]; !dup {
-				seen[pc.ref.ID][ref] = struct{}{}
-				pc.comps = append(pc.comps, ref)
-			}
-		}
-	}
-	out := make([]productComponents, 0, len(byProduct))
-	for _, pc := range byProduct {
-		out = append(out, *pc)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].ref.Name != out[j].ref.Name {
-			return out[i].ref.Name < out[j].ref.Name
-		}
-		return out[i].ref.ID < out[j].ref.ID
+		return out[i].Component < out[j].Component
 	})
-	s.mu.Lock()
-	s.cached, s.cachedAt, s.releaseOf = out, now, releases
-	s.mu.Unlock()
-	return out, releases, nil
+	return out
 }
-
-var errEstateUnwired = errors.New("psirt: no estate source wired on this node")
 
 // severityFloor maps the requested minimum to a rank; anything unknown is "high", the
 // owner's default for the alert.
