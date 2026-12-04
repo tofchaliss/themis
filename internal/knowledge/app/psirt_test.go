@@ -308,3 +308,61 @@ func TestPSIRT_TieOrder(t *testing.T) {
 		t.Errorf("same-name products = %+v", m)
 	}
 }
+
+// A match states what the engine says about the version (EDR-PSIRT-02 D5): two releases of one
+// product with different answers are two matches, the latest check and the earliest tie are
+// kept, and matches that differ only in the answer have a fixed order.
+func TestPSIRT_MatchesCarryTheEngineAnswer(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	world := &psirtWorld{rows: []app.PublishedCVE{{CVE: "CVE-2026-8", Score: 9.1, Published: now}}}
+	judged := func(release string, rung int, code domain.VerdictReasonCode, at time.Time) domain.Association {
+		a := storedTie("CVE-2026-8", release, "p1", "libz", rung, now)
+		a.Judgement = domain.AssociationJudgement{Code: code, JudgedAt: at}
+		return a
+	}
+	in1 := judged("r1", domain.RungIdentity, domain.ReasonInRange, now.Add(time.Hour))
+	in2 := judged("r2", domain.RungIdentity, domain.ReasonInRange, now.Add(2*time.Hour))
+	in2.FirstAssociatedAt = now.Add(-time.Hour)
+	in3 := judged("r5", domain.RungIdentity, domain.ReasonInRange, now.Add(30*time.Minute))
+	out := judged("r3", domain.RungIdentity, domain.ReasonOutOfRange, now.Add(time.Hour))
+	waitingCard := storedTie("CVE-2026-8", "r4", "p1", "libz", domain.RungIdentity, now)
+	waitingCard.Judgement = domain.Waiting(domain.PendingCardNotFound)
+	waitingInv := storedTie("CVE-2026-8", "r6", "p1", "libz", domain.RungIdentity, now)
+	waitingInv.Judgement = domain.Waiting(domain.PendingInventory)
+	engine := storedTie("CVE-2026-8", "r1", "p1", "zlib", domain.RungMatch, now)
+	engine.EngineCode = domain.ReasonBelowVendorFix
+	engine.Judgement = domain.AssociationJudgement{Code: domain.ReasonOutOfRange, JudgedAt: now.Add(9 * time.Hour)}
+	name := storedTie("CVE-2026-8", "r1", "p1", "zlibng", domain.RungName, now)
+	asked := storedTie("CVE-2026-8", "r2", "p1", "zlibng", domain.RungName, now)
+	asked.CheckRequestedAt, asked.CheckRequestedBy = now, "key:k1"
+	asked.Judgement = domain.Waiting(domain.PendingCard)
+
+	ties := &psirtTies{rows: []domain.Association{name, asked, waitingInv, waitingCard, out, in3, in2, in1, engine}}
+	res, err := app.NewPSIRTService(world, ties).Alerts(context.Background(), 7, "high")
+	if err != nil || len(res.Alerts) != 1 {
+		t.Fatalf("alerts = %+v, %v", res, err)
+	}
+	var got []string
+	for _, m := range res.Alerts[0].Matches {
+		got = append(got, fmt.Sprintf("%d %s %s/%s/%s %v asked:%t", m.Rung, m.Component, m.VersionStatus, m.ReasonCode, m.Pending, m.ReleaseIDs, m.CheckRequested))
+	}
+	sameLines(t, "matches", got, []string{
+		"1 zlib affected/below_vendor_fix/ [r1] asked:false",
+		"2 libz unknown//card_not_found [r4] asked:false",
+		"2 libz unknown//inventory [r6] asked:false",
+		"2 libz affected/in_range/ [r1 r2 r5] asked:false",
+		"2 libz not_affected/out_of_range/ [r3] asked:false",
+		"4 zlibng unknown//card [r2] asked:true",
+		"4 zlibng unknown//person [r1] asked:false",
+	})
+	m := res.Alerts[0].Matches
+	if !m[0].CheckedAt.IsZero() {
+		t.Errorf("the engine's own match states no check time of a tie: %s", m[0].CheckedAt)
+	}
+	if !m[3].CheckedAt.Equal(now.Add(2*time.Hour)) || !m[3].FirstAssociatedAt.Equal(now.Add(-time.Hour)) {
+		t.Errorf("latest check and earliest tie: checked %s, first %s", m[3].CheckedAt, m[3].FirstAssociatedAt)
+	}
+	if !m[1].CheckedAt.IsZero() || !m[6].CheckedAt.IsZero() {
+		t.Error("a waiting match was never checked")
+	}
+}

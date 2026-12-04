@@ -106,6 +106,7 @@ type config struct {
 	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
 	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
 	psirtEnrichLimit   int           // THEMIS_PSIRT_ENRICH_LIMIT — how many waiting records one pass of the PSIRT enrichment queue asks CVE.org about (default 2000; EDR-PSIRT-02 I2). The queue runs under THEMIS_PSIRT_INGEST_ENABLED and asks THEMIS_CVEORG_URL, at most five lookups a second; a pass that leaves records due is followed by the next after a few seconds.
+	psirtGatherLimit   int           // THEMIS_PSIRT_GATHER_LIMIT — how many CVE cards one background pass fetches for PSIRT matches whose strength fetches by itself: "Same package" and "Confirmed name" (EDR-PSIRT-02 D5, step I4 part 2; default 20; "0" or "off" = no automatic fetch). Each fetch asks every gather source (NVD, Red Hat) once for one CVE. It runs only with THEMIS_PSIRT_INGEST_ENABLED=1, the opt-in for outbound calls on the PSIRT path. A person's "Check" of a name-only match fetches whatever this says. A CVE no source has yet is asked again after 12h, then at doubling waits up to 7 days; a source that failed after 15m, doubling up to 12h.
 	psirtWarmInterval  time.Duration // THEMIS_PSIRT_WARM_INTERVAL — how often Knowledge prepares the answer of the Overview's opening view of the PSIRT alert ahead of a page read (default 4m; "0" or "off" disables; backlog PSIRT-COLD-READ-1). Keep it under 5m, which is how long an answer is kept; a longer period leaves gaps in which the first reader computes it.
 	psirtMatchInterval time.Duration // THEMIS_PSIRT_MATCH_INTERVAL — how often the background matching walks the product inventories, ties the world index to their components and stores each tie with its strength (EDR-PSIRT-02 I3; default 10m; "0" or "off" disables — the alert then shows only the ties an earlier pass stored and says estate_unavailable). It reads Registry (THEMIS_REGISTRY_URL) and Evidence with THEMIS_API_KEY and writes only Knowledge's own tables.
 	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
@@ -191,6 +192,7 @@ func loadConfig() config {
 		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
 		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
 		psirtEnrichLimit:   envIntDefault("THEMIS_PSIRT_ENRICH_LIMIT", app.DefaultPSIRTEnrichLimit),
+		psirtGatherLimit:   envCountOrOff("THEMIS_PSIRT_GATHER_LIMIT", app.DefaultPSIRTGatherLimit),
 		psirtWarmInterval:  loopInterval(os.Getenv("THEMIS_PSIRT_WARM_INTERVAL"), defaultPSIRTWarmInterval),
 		psirtMatchInterval: loopInterval(os.Getenv("THEMIS_PSIRT_MATCH_INTERVAL"), defaultPSIRTMatchInterval),
 		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
@@ -329,6 +331,7 @@ func main() {
 		ReconcileLookbackDays: cfg.psirtLookbackDays,
 		PollInterval:          cfg.psirtPollInterval,
 		EnrichLimit:           cfg.psirtEnrichLimit,
+		GatherLimit:           cfg.psirtGatherLimit,
 	})
 
 	// Whether the Evidence read seam carries a credential is the difference between a working
@@ -492,7 +495,19 @@ func main() {
 	// The background matching (EDR-PSIRT-02 I3): ties the world index to the products'
 	// components and stores each tie, so that a page read walks no inventory.
 	if cfg.psirtMatchInterval > 0 {
-		go psirtMatchLoop(kn.PSIRTMatch, cfg.psirtMatchInterval, logger.Component("psirt-match"))
+		// What follows a match (step I4 part 2) runs after each matching pass: the cards the
+		// matches wait for are fetched and the engine judges them. It records verdicts, so a
+		// process the verdict fence holds out ties and does not judge.
+		judge := kn.PSIRTJudge
+		if !assesses {
+			judge = nil
+			logger.Warn("psirt matches are NOT judged: this process does not assess (verdict fence); the matching still runs")
+		} else {
+			logger.Info("psirt matches are judged after each matching pass",
+				observability.Int("card_fetches_per_pass", kn.PSIRTGatherLimit),
+				observability.Bool("automatic_fetch", kn.PSIRTGatherLimit > 0))
+		}
+		go psirtMatchLoop(kn.PSIRTMatch, judge, kn.PSIRTNudged, cfg.psirtMatchInterval, logger.Component("psirt-match"))
 		logger.Info("psirt matching enabled", observability.String("interval", cfg.psirtMatchInterval.String()))
 	} else {
 		logger.Info("psirt matching DISABLED — the PSIRT alert shows only the matches an earlier pass stored (THEMIS_PSIRT_MATCH_INTERVAL)")
@@ -515,7 +530,10 @@ func main() {
 		logger.Warn("evidence-stream reader NOT started: this process does not assess (verdict fence); uploads wait on the bus")
 	} else if busPool != nil {
 		reader := inbound.Subscription.NewReader(busPool, logger.Component("reader"),
-			store.NewInboxConsumer(pool, kn.Consumer).WithLockTimeout(bounds.input))
+			// A committed envelope may be a new SBOM whose correlation just completed: the
+			// matching is asked for a pass now, so the new inventory meets the index today
+			// (EDR-PSIRT-02 D5 item 4). After the commit, or the pass would not see the rows.
+			store.NewInboxConsumer(pool, kn.Consumer).WithLockTimeout(bounds.input).WithAfterCommit(kn.PSIRTNudge))
 		go readerLoop(reader, logger.Component("reader"))
 		logger.Info("evidence-stream reader enabled")
 	} else {
@@ -951,17 +969,19 @@ func loopInterval(value string, def time.Duration) time.Duration {
 	}
 }
 
-// psirtMatchLoop runs the background matching on a period (EDR-PSIRT-02 I3). It logs every
-// pass that changed a tie, the first pass, the first failure and the first success after
-// failures: a pass that finds everything as it was every few minutes is not news.
-func psirtMatchLoop(match func(context.Context) (app.CandidatePassReport, error), interval time.Duration, logger *observability.Logger) {
+// psirtMatchLoop runs the background matching on a period (EDR-PSIRT-02 I3), and after each
+// pass what follows a match (step I4 part 2; judge is nil in a process that does not assess).
+// A nudge runs the next pass now: a new SBOM was correlated, or a name was confirmed. It logs
+// every pass that changed something, the first pass, the first failure and the first success
+// after failures: a pass that finds everything as it was every few minutes is not news.
+func psirtMatchLoop(match func(context.Context) (app.CandidatePassReport, error), judge func(context.Context) (app.JudgeReport, error),
+	nudged <-chan struct{}, interval time.Duration, logger *observability.Logger) {
 	time.Sleep(10 * time.Second) // let the HTTP clients' peers come up after a common restart
-	first, failing := true, false
+	first, failing, judgeFailing := true, false, false
 	for {
 		started := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), psirtMatchTimeout)
 		rep, err := match(ctx)
-		cancel()
 		took := time.Since(started)
 		switch {
 		case err != nil && !failing:
@@ -975,10 +995,46 @@ func psirtMatchLoop(match func(context.Context) (app.CandidatePassReport, error)
 				observability.Int("created", rep.Created), observability.Int("changed", rep.Changed),
 				observability.Int("retired", rep.Retired), observability.Int("took_ms", int(took.Milliseconds())))
 		}
+		// The judging works on the stored matches, so it runs also when this walk failed.
+		if judge != nil {
+			judgeFailing = psirtJudgePass(ctx, judge, first, judgeFailing, logger)
+		}
+		cancel()
 		first, failing = false, err != nil
-		// At least a short pause, so a pass slower than the period does not run without a break.
-		time.Sleep(max(interval-took, 10*time.Second))
+		// At least a short pause, so a pass slower than the period does not run without a break,
+		// and so a burst of uploads is a few passes and not one per SBOM.
+		time.Sleep(10 * time.Second)
+		select {
+		case <-time.After(max(interval-time.Since(started), 0)):
+		case <-nudged:
+		}
 	}
+}
+
+// psirtJudgePass runs one judging pass and logs it when it did something, on the first pass,
+// on the first failure and on the first success after failures. It returns whether it failed.
+func psirtJudgePass(ctx context.Context, judge func(context.Context) (app.JudgeReport, error), first, failing bool, logger *observability.Logger) bool {
+	started := time.Now()
+	rep, err := judge(ctx)
+	fields := []observability.Field{
+		observability.Int("matches", rep.Ties), observability.Int("cards_fetched", rep.Fetched),
+		observability.Int("affected", rep.Affected), observability.Int("not_affected", rep.NotAffected),
+		observability.Int("cannot_tell", rep.CannotTell), observability.Int("waiting", rep.Waiting),
+		observability.Int("discarded", rep.Discarded), observability.Int("changed", rep.Changed),
+		observability.Int("took_ms", int(time.Since(started).Milliseconds())),
+	}
+	switch {
+	case errors.Is(err, app.ErrAssessmentFenced):
+		// The fence moved while this process was running. Nothing was committed for the match
+		// it stopped at; the passes keep saying so until the process is replaced or restarted.
+		logger.Error("psirt judging REFUSED by the verdict fence: this binary's judging generation is not the estate's",
+			append(fields, observability.Err(err))...)
+	case err != nil && !failing:
+		logger.Warn("psirt judging pass failed; what it judged before the failure is stored", append(fields, observability.Err(err))...)
+	case err == nil && (first || failing || rep.Changed+rep.Fetched+rep.Discarded > 0):
+		logger.Info("psirt judging pass complete", fields...)
+	}
+	return err != nil
 }
 
 // psirtWarmLoop prepares the PSIRT alert on a period (PSIRT-COLD-READ-1). It logs the first
@@ -1297,6 +1353,19 @@ func envIntDefault(key string, def int) int {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
 		}
+	}
+	return def
+}
+
+// envCountOrOff reads a count where "0" and "off" are a choice (the thing is switched off) and
+// not a typo: unset or unreadable keeps the default, a negative number too.
+func envCountOrOff(key string, def int) int {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if v == "off" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		return n
 	}
 	return def
 }

@@ -83,24 +83,33 @@ func (s *Store) IndexEngineTies(ctx context.Context) ([]app.EngineTie, error) {
 	return out, rows.Err()
 }
 
-const associationColumns = `association_id, cve_id, release_id, component_key, component_name, component_purl,
-	component_identity, product_id, product_name, rung, previous_rung, matched_on, matched_field,
-	source_vendor, source_name, first_associated_at, rung_since, retired_at, retire_cause`
+// associationColumns are the columns of psirt_associations under the alias "a". Every query
+// that scans an association selects them and then ONE more expression: the reason code of the
+// engine's own match, or ” where the query does not read the match table.
+const associationColumns = `a.association_id, a.cve_id, a.release_id, a.component_key, a.component_name, a.component_purl,
+	a.component_identity, a.product_id, a.product_name, a.rung, a.previous_rung, a.matched_on, a.matched_field,
+	a.source_vendor, a.source_name, a.first_associated_at, a.rung_since, a.retired_at, a.retire_cause,
+	a.check_requested_at, a.check_requested_by, a.judged_at, a.judged_code, a.judged_reason,
+	a.judged_card_version, a.judged_inventory_version, a.judged_generation, a.judge_pending`
 
 func scanAssociations(rows pgx.Rows) ([]domain.Association, error) {
 	defer rows.Close()
 	var out []domain.Association
 	for rows.Next() {
 		var (
-			a       domain.Association
-			retired *time.Time
+			a                          domain.Association
+			retired, requested, judged *time.Time
 		)
 		if err := rows.Scan(&a.ID, &a.Key.CVE, &a.Key.ReleaseID, &a.Key.ComponentKey, &a.ComponentName, &a.ComponentPURL,
 			&a.ComponentIdentity, &a.ProductID, &a.ProductName, &a.Evidence.Rung, &a.PreviousRung, &a.Evidence.MatchedOn, &a.Evidence.Field,
-			&a.Evidence.SourceVendor, &a.Evidence.SourceName, &a.FirstAssociatedAt, &a.RungSince, &retired, &a.RetireCause); err != nil {
+			&a.Evidence.SourceVendor, &a.Evidence.SourceName, &a.FirstAssociatedAt, &a.RungSince, &retired, &a.RetireCause,
+			&requested, &a.CheckRequestedBy, &judged, &a.Judgement.Code, &a.Judgement.Reason,
+			&a.Judgement.CardVersion, &a.Judgement.InventoryVersion, &a.Judgement.Generation, &a.Judgement.Pending,
+			&a.EngineCode); err != nil {
 			return nil, err
 		}
 		a.FirstAssociatedAt, a.RungSince, a.RetiredAt = a.FirstAssociatedAt.UTC(), a.RungSince.UTC(), timeOrZero(retired)
+		a.CheckRequestedAt, a.Judgement.JudgedAt = timeOrZero(requested), timeOrZero(judged)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -108,22 +117,27 @@ func scanAssociations(rows pgx.Rows) ([]domain.Association, error) {
 
 // Associations returns every stored association, retired ones included.
 func (s *Store) Associations(ctx context.Context) ([]domain.Association, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+` FROM psirt_associations ORDER BY association_id`)
+	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+`, '' FROM psirt_associations a ORDER BY a.association_id`)
 	if err != nil {
 		return nil, err
 	}
 	return scanAssociations(rows)
 }
 
-// ActiveAssociations returns the associations in force of the given CVEs.
+// ActiveAssociations returns the associations in force of the given CVEs. A tie on rung 1 is
+// read with the reason code of the engine's own live match of that component (step I4 part 2):
+// the version verdict of a match is the match table's, and is never copied onto the tie.
 func (s *Store) ActiveAssociations(ctx context.Context, cves []string) ([]domain.Association, error) {
 	if len(cves) == 0 {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+`
-		  FROM psirt_associations
-		 WHERE cve_id = ANY($1) AND retired_at IS NULL
-		 ORDER BY cve_id, rung, product_name, component_name, release_id, association_id`, cves)
+	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+`, COALESCE(m.verdict_reason_code, '')
+		  FROM psirt_associations a
+		  LEFT JOIN faultlines f ON a.rung = $2 AND f.cve = a.cve_id
+		  LEFT JOIN faultline_matches m ON m.faultline_id = f.id AND m.release_id = a.release_id
+		       AND m.component_purl = a.component_purl AND m.retired_at IS NULL
+		 WHERE a.cve_id = ANY($1) AND a.retired_at IS NULL
+		 ORDER BY a.cve_id, a.rung, a.product_name, a.component_name, a.release_id, a.association_id`, cves, domain.RungMatch)
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `VerdictGeneration` is 6, so the first sweeps after the upgrade judge every occurrence once
   and fill the new columns; they announce only real changes. Proved by a 24-case locking
   regression on a real PostgreSQL, each order established from the lock catalog.
+- **PSIRT: the engine answers for a match** (EDR-PSIRT-02 step I4, part 2). Until now a match
+  on the same package or on a confirmed name said "may be present" and nothing followed. Now
+  Knowledge fetches the CVE's card for it through the existing gather (NVD, Red Hat) and the
+  engine compares the version. The PSIRT alert shows the answer beside the strength:
+  **Affected**, **Not affected** or **Cannot tell**, with the reason, or what the match waits
+  for (the CVE record, the release's SBOM, a package identity). Affected and cannot tell are
+  recorded as an occurrence and open a Finding as for any match; not affected is kept on the
+  match and opens nothing. A **name-only** match is not fetched by itself: an admin clicks
+  **Check** on the row (`POST /psirt/checks`, admin only). A new SBOM and an alias statement
+  are matched and judged at once instead of after the period. The automatic fetch runs only
+  with `THEMIS_PSIRT_INGEST_ENABLED=1`, at most `THEMIS_PSIRT_GATHER_LIMIT` cards per pass
+  (default 20, `0` disables); a CVE no source has yet is asked again after 12 hours, then at
+  doubling waits up to 7 days. `GET /psirt/alerts` matches gain `version_status`,
+  `reason_code`, `pending`, `checked_at`, `check_requested`. Knowledge migration 000019 (table
+  `psirt_card_gathers`, ten columns on `psirt_associations`). A fetch decides nothing and an
+  answer is never a Position.
 - **PSIRT: stored matches that say how strong they are, and a name list** (EDR-PSIRT-02 step
   I3). A background matching (`THEMIS_PSIRT_MATCH_INTERVAL`, default 10m, `0` disables) reads
   every release's inventory, ties the stored world index to the components and stores each tie

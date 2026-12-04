@@ -131,6 +131,16 @@ type Knowledge struct {
 	// its rung, so that a page read only reads rows. The composition root calls it on a
 	// period; it is never nil. A pass that changed a tie drops the kept alert answers.
 	PSIRTMatch func(ctx context.Context) (app.CandidatePassReport, error)
+	// PSIRTJudge runs one pass of what follows a match (EDR-PSIRT-02 D5, step I4 part 2): it
+	// fetches the cards the matches wait for and lets the engine judge them. It records
+	// verdicts, so the composition root runs it only in a process that assesses.
+	PSIRTJudge func(ctx context.Context) (app.JudgeReport, error)
+	// PSIRTNudge asks the loop of the two passes above to run now, and PSIRTNudged is the
+	// channel that loop waits on beside its period.
+	PSIRTNudge  func()
+	PSIRTNudged <-chan struct{}
+	// PSIRTGatherLimit is the bound on automatic card fetches in force, for the startup log.
+	PSIRTGatherLimit int
 	// PSIRTIngest is the worker that stores the world's source records for the PSIRT index
 	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
 	// its loop.
@@ -231,6 +241,12 @@ type PSIRTConfig struct {
 	// EnrichLimit is how many waiting records one pass of the enrichment queue asks about
 	// (0 → 2000).
 	EnrichLimit int
+	// GatherLimit is how many CVE cards one background pass fetches for the matches whose rung
+	// fetches by itself (EDR-PSIRT-02 D5, step I4 part 2). 0 switches the automatic fetch off.
+	// It is also off while IngestEnabled is false: fetching by itself is a silent outbound
+	// call, and the ingest switch is the operator's opt-in for those on the PSIRT path. A
+	// person's check fetches either way: the person is the opt-in.
+	GatherLimit int
 }
 
 // RockyConfig configures the optional Rocky errata feeds (GUI-5, EDR-VEX-01 D11; KN-MODULE-4).
@@ -411,16 +427,30 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	// The judging-generation fence (EDR-PSIRT-02 D9). This binary's generation is the constant
 	// it was compiled with; the fence row says whether that is the estate's.
 	fence := app.NewFenceService(st, sysClock{}, domain.VerdictGeneration)
-	handler := knhttp.NewHandler(read, health).WithFence(fence).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
+	// What follows a match (EDR-PSIRT-02 D5): the card is fetched through the SAME gather the
+	// operator's POST uses, and the engine judges through the same store seam as every match.
+	gatherLimit := psirt.GatherLimit
+	if !psirt.IngestEnabled {
+		gatherLimit = 0
+	}
+	judge := app.NewCandidateJudgeService(st, st, gather, st, evClient, st, sysClock{}, gatherLimit).
+		WithInferredBridge(!verdict.DisableInferredBridge).
+		WithMaxDiscards(verdict.MaxDiscards)
+	handler := knhttp.NewHandler(read, health).WithFence(fence).WithCandidateJudge(judge).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
 	kn := Knowledge{
 		Handler:     handler.Router(),
 		PSIRTWarm:   handler.WarmPSIRT,
 		PSIRTMatch:  handler.MatchPSIRT(candidates),
-		Store:       st,
-		Consumer:    inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc)),
-		Correlation: corr,
-		Relay:       store.NewRelay(pool, pub, 100),
-		Health:      health,
+		PSIRTJudge:  handler.JudgePSIRT(judge),
+		PSIRTNudge:  candidates.Nudge,
+		PSIRTNudged: candidates.NudgeC(),
+
+		PSIRTGatherLimit: judge.GatherLimit(),
+		Store:            st,
+		Consumer:         inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc)),
+		Correlation:      corr,
+		Relay:            store.NewRelay(pool, pub, 100),
+		Health:           health,
 		// Same discovery fan-out correlation uses — one path to the feeds, not two.
 		Reattribute: app.NewReattributeService(st, disc, fold, 0),
 		RangeRepair: app.NewRangeRepair(st, st, fold, sysClock{}),

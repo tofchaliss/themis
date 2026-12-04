@@ -44,7 +44,8 @@ const MatchedOnThemis = domain.MatchedOnEngine
 
 // PSIRTMatch is one product component a world CVE is tied to, and how strongly (EDR-PSIRT-02
 // D4). The ties of one component in several releases of a product read as one match, with the
-// releases beside it.
+// releases beside it — as long as the engine says the same about them: releases with another
+// answer are another match.
 type PSIRTMatch struct {
 	ProductID   string
 	ProductName string
@@ -62,6 +63,20 @@ type PSIRTMatch struct {
 	ReleaseIDs []string
 	// FirstAssociatedAt is when the earliest of the ties was found: never the publish date.
 	FirstAssociatedAt time.Time
+	// ReasonCode is the closed reason code of the engine's version verdict for these releases
+	// (EDR-PSIRT-02 D5, O8), and VersionStatus the status it stands for: affected, not
+	// affected, cannot tell, or unknown while the engine has not answered. On rung 1 it is the
+	// code of the engine's own match. Never a Position.
+	ReasonCode    domain.VerdictReasonCode
+	VersionStatus domain.VersionStatus
+	// Pending is why there is no answer yet (domain.Pending*); "" when there is one, and on a
+	// tie nothing is waited for.
+	Pending string
+	// CheckedAt is when the engine last answered for one of the releases; zero on rung 1,
+	// whose verdict is the match table's.
+	CheckedAt time.Time
+	// CheckRequested reports that a person asked to check this name match.
+	CheckRequested bool
 }
 
 // PSIRTAlert is one row of the PSIRT early alert: a CVE the world published recently, its
@@ -173,13 +188,15 @@ func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string)
 	return res, nil
 }
 
-// matchesOf reads one CVE's ties as the page shows them: one match per product, component and
-// rung, with the releases that hold it. The strongest rung comes first, then the product and
-// the component by name.
+// matchesOf reads one CVE's ties as the page shows them: one match per product, component,
+// rung and engine answer, with the releases that hold it. The strongest rung comes first, then
+// the product and the component by name.
 func matchesOf(ties []domain.Association) []PSIRTMatch {
 	type key struct {
 		product, component string
 		rung               int
+		code               domain.VerdictReasonCode
+		pending            string
 	}
 	at := map[key]int{}
 	var out []PSIRTMatch
@@ -188,7 +205,8 @@ func matchesOf(ties []domain.Association) []PSIRTMatch {
 		if component == "" {
 			component = a.ComponentPURL
 		}
-		k := key{product: a.ProductID, component: component, rung: a.Evidence.Rung}
+		code, pending := a.Answer()
+		k := key{product: a.ProductID, component: component, rung: a.Evidence.Rung, code: code, pending: pending}
 		i, seen := at[k]
 		if !seen {
 			i = len(out)
@@ -198,10 +216,15 @@ func matchesOf(ties []domain.Association) []PSIRTMatch {
 				Rung: a.Evidence.Rung, Kind: domain.RungKind(a.Evidence.Rung),
 				ComponentIdentity: a.ComponentIdentity, SourceVendor: a.Evidence.SourceVendor, SourceName: a.Evidence.SourceName,
 				FirstAssociatedAt: a.FirstAssociatedAt,
+				ReasonCode:        code, VersionStatus: code.Status(), Pending: pending,
 			})
 		}
 		m := &out[i]
 		m.ReleaseIDs = append(m.ReleaseIDs, a.Key.ReleaseID)
+		m.CheckRequested = m.CheckRequested || !a.CheckRequestedAt.IsZero()
+		if a.Evidence.Rung != domain.RungMatch && code != "" && a.Judgement.JudgedAt.After(m.CheckedAt) {
+			m.CheckedAt = a.Judgement.JudgedAt
+		}
 		if a.FirstAssociatedAt.Before(m.FirstAssociatedAt) {
 			m.FirstAssociatedAt = a.FirstAssociatedAt
 		}
@@ -219,7 +242,13 @@ func matchesOf(ties []domain.Association) []PSIRTMatch {
 		if out[i].ProductID != out[j].ProductID {
 			return out[i].ProductID < out[j].ProductID
 		}
-		return out[i].Component < out[j].Component
+		if out[i].Component != out[j].Component {
+			return out[i].Component < out[j].Component
+		}
+		if out[i].ReasonCode != out[j].ReasonCode {
+			return out[i].ReasonCode < out[j].ReasonCode
+		}
+		return out[i].Pending < out[j].Pending
 	})
 	return out
 }

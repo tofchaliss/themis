@@ -159,10 +159,40 @@ type Association struct {
 	RungSince         time.Time
 	RetiredAt         time.Time
 	RetireCause       string
+	// CheckRequestedAt and CheckRequestedBy record a person's action on a rung-4 tie: "fetch
+	// the card and let the engine look" (D5 item 2). Zero when nobody asked. A pass that ties
+	// the index never writes them.
+	CheckRequestedAt time.Time
+	CheckRequestedBy string
+	// Judgement is the engine's answer about this tie, or why it has none yet (step I4 part
+	// 2). It is written by the judging pass only; a pass that ties the index carries it along
+	// unchanged.
+	Judgement AssociationJudgement
+	// EngineCode is the reason code of the engine's own match of this component (rung 1). It
+	// is read with the tie from the match table and is never stored on the tie.
+	EngineCode VerdictReasonCode
 }
 
 // Active reports whether the association is in force (not retired).
 func (a Association) Active() bool { return a.RetiredAt.IsZero() }
+
+// Answer is what a page states about the version for this tie: the reason code of the engine's
+// verdict, and what the tie waits for when there is none. Rung 1 reads the engine's own match.
+// A tie the engine is asked about reads its stored answer. A rung-4 tie nobody asked to check
+// waits for a person, and an answer it kept from an earlier rung is not shown: nothing
+// refreshes it any more.
+func (a Association) Answer() (code VerdictReasonCode, pending string) {
+	switch {
+	case a.Evidence.Rung == RungMatch:
+		return a.EngineCode, ""
+	case a.Judgeable():
+		return a.Judgement.Code, a.Judgement.Pending
+	case a.Active() && a.Evidence.Rung == RungName:
+		return "", PendingPerson
+	default:
+		return "", ""
+	}
+}
 
 // DesiredAssociation is a tie a pass found: what the stored row must say after it.
 type DesiredAssociation struct {

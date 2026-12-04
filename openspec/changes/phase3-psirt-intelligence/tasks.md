@@ -208,23 +208,35 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
     is documented (PSIRT-R12) — scenario S9 of 4.11.
 - [x] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
   is a domain-model change**. *(Shown 2026-12-04, on the owner's go of that day for I4 to I7.
-  I4 lands as two PRs: part 1 is 4.5 to 4.13a — EDR section 10 — and part 2 is 4.2 to 4.4.)*
-- [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
+  I4 lands as two PRs: part 1 is 4.5 to 4.13a — EDR section 10 — and part 2 is 4.2 to 4.4.
+  The VM check of part 1 passed 2026-12-04, EDR section 10.6; 4.15 is the VM check of part 2.)*
+- [x] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
   the component, the rung, what matched on what, the evidence and `first_associated_at` — which is
   **not** `published`, because a CVE from last month can become ours today. For a candidate,
   Knowledge **gathers** the CVE through the existing on-demand gather, the same sources and fold
   path as the sweeps (inside EDR-KNOWLEDGE-01 D5: the card is created because a component we hold
   named it). **Gathering says nothing about applicability** — it only puts the card where the
   engine can judge it.
-- [ ] 4.3 The releases carrying the component are correlated against the new card and **the engine
+  *(Done in part 2, EDR section 11: the fetch runs through the existing gather, for a match on
+  rung 2 or 3 by itself and for rung 4 after a person's "Check" (`POST /psirt/checks`, admin
+  only); what was asked of the sources is on record per CVE in `psirt_card_gathers`, with a wait
+  before a CVE no source has is asked again; bounded by `THEMIS_PSIRT_GATHER_LIMIT`.)*
+- [x] 4.3 The releases carrying the component are correlated against the new card and **the engine
   gives the version verdict** (D5.3): affected ⇒ a Finding in Governance as for any CVE; not
   affected by the stated range ⇒ the evidence and the association kept in the history, no active
   Finding, not in the queue; **cannot tell ⇒ an open Finding labelled "cannot tell"**, undecided,
   with priority and a deadline like any open Finding, never shown or counted as affected
   (`internal/knowledge/domain/verdict.go`; EDR-KNOWLEDGE-01 D13–D14, EDR-CORRELATION-01 D3).
-- [ ] 4.4 **A new SBOM re-opens the question** (D5.4): when a release's correlation completes its
+  *(Done in part 2, EDR section 11: affected and cannot tell are recorded as an occurrence under
+  the assessment contract and open the Finding over `knowledge.component_matched`; not affected
+  is kept on the association with its code and stamps and opens nothing. **The label "cannot
+  tell" on the Finding itself is I5's**, which mirrors the reason code into Governance; the
+  PSIRT alert states it now.)*
+- [x] 4.4 **A new SBOM re-opens the question** (D5.4): when a release's correlation completes its
   inventory is checked against the index, so an old CVE that only now meets a component becomes a
   candidate with today's association date — the "newly associated" the Overview filters on.
+  *(Done in part 2, EDR section 11: the inbox wakes the matching loop after an applied envelope
+  committed, and the loop runs one matching pass and one judging pass.)*
 - [x] 4.5 **F4, the write set.** All six commit in one Knowledge transaction or none does: the
   occurrence verdict (`verdict_state`, `verdict_grade`, `verdict_reason`); the staleness stamps it
   was judged against (`verdict_card_version`, `verdict_generation`); the newly minted
@@ -421,8 +433,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   occurrences and judges them at the pinned generation, which is the repair the design has. The
   decision is the owner's, asked with I4 like O3 and O8. *(Answered 2026-12-04: **O12 accepted as
   non-retroactive, O13 the three defaults as proposed** — "Yes, both as proposed".)*
-- [ ] 4.14 Coverage registration; `make check` and `make vet-tags` green (the latter type-checks
-  the integration-tagged regression). *(Green for part 1; ticked with part 2.)*
+- [x] 4.14 Coverage registration; `make check` and `make vet-tags` green (the latter type-checks
+  the integration-tagged regression). *(Green for part 1 and for part 2.)*
 - [ ] 4.15 VM check: a candidate becomes a card, the engine gives the three verdicts, a new SBOM
   produces a "newly associated" row, and a verdict transition is announced **once** — never on a
   recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as

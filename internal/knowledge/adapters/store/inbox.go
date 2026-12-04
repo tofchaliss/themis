@@ -68,6 +68,9 @@ type InboxConsumer struct {
 	// longer than a single assessment would, and when the wait runs out the whole unit of work
 	// rolls back — the claim with it — and the bus redelivers the envelope.
 	lockTimeout time.Duration
+	// afterCommit, when set, is called after an envelope was applied and its unit of work
+	// committed (never for a duplicate, never on a failure).
+	afterCommit func()
 }
 
 // NewInboxConsumer wraps inner with exactly-once application over pool (this context's DB).
@@ -82,6 +85,15 @@ func (ic *InboxConsumer) WithLockTimeout(d time.Duration) *InboxConsumer {
 	if d > 0 {
 		ic.lockTimeout = d
 	}
+	return ic
+}
+
+// WithAfterCommit names a function to call once an envelope was applied and its unit of work
+// has COMMITTED. It is how work that reads what the unit of work wrote is woken at the right
+// moment: a call made inside the transaction would wake a reader that cannot see the rows yet.
+// The function must not block; it is not called for a redelivery, which applied nothing.
+func (ic *InboxConsumer) WithAfterCommit(fn func()) *InboxConsumer {
+	ic.afterCommit = fn
 	return ic
 }
 
@@ -133,7 +145,13 @@ func (ic *InboxConsumer) Handle(ctx context.Context, env event.Envelope) error {
 	} else if err := ic.inner.Handle(txCtx, env); err != nil {
 		return err // deferred rollback undoes the claim and any partial writes
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if ic.afterCommit != nil {
+		ic.afterCommit()
+	}
+	return nil
 }
 
 // alreadyApplied reports whether env.ID is already recorded in the inbox (a committed, prior
