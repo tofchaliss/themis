@@ -62,6 +62,8 @@ type Handler struct {
 	scores *app.ScoreService
 	// severity serves the owner-set severity (EDR-SCORING-01 section 7.1). Nil ⇒ 503.
 	severity *app.SeverityService
+	// cases serves the PSIRT cases and the triage state (EDR-PSIRT-02 step I5). Nil ⇒ 503.
+	cases *app.CaseService
 	// now stamps generated_at; replaceable in tests.
 	now func() time.Time
 	// logger carries the DETAIL of an authorization refusal, which the HTTP response
@@ -930,7 +932,9 @@ func toComponents(in []domain.MatchedComponent) []gen.Component {
 			Ecosystem: strptr(c.Ecosystem), Source: strptr(c.Source),
 			ClaimClass: strptr(c.ClaimClass), DetectionOrigin: strptr(c.DetectionOrigin),
 			VerdictState: verdictStatePtr(c.VerdictState), VerdictGrade: verdictGradePtr(c.VerdictGrade),
-			VerdictReason: strptr(c.VerdictReason),
+			VerdictReason:     strptr(c.VerdictReason),
+			VerdictReasonCode: verdictReasonCodePtr(c.VerdictReasonCode),
+			VersionStatus:     versionStatusPtr(c),
 		})
 	}
 	return out
@@ -1239,6 +1243,21 @@ func verdictStatePtr(s string) *gen.ComponentVerdictState {
 		return nil
 	}
 	v := gen.ComponentVerdictState(s)
+	return &v
+}
+
+func verdictReasonCodePtr(s string) *gen.ComponentVerdictReasonCode {
+	if s == "" {
+		return nil
+	}
+	v := gen.ComponentVerdictReasonCode(s)
+	return &v
+}
+
+// versionStatusPtr states the engine's word about a component's version (EDR-PSIRT-02 D5): the
+// label that tells "cannot tell" apart from "affected" on an open occurrence.
+func versionStatusPtr(c domain.MatchedComponent) *gen.ComponentVersionStatus {
+	v := gen.ComponentVersionStatus(domain.VersionStatusOf(c.VerdictState, c.VerdictReasonCode))
 	return &v
 }
 

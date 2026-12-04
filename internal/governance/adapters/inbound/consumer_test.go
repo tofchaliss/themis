@@ -163,7 +163,8 @@ func TestConsumer_ComponentMatchedCarriesVerdict(t *testing.T) {
 	repo := newMemRepo()
 	payload := []byte(`{"FaultlineID":"fl-1","CVE":"CVE-2025-47273","ReleaseID":"rel-1",
 		"Components":[{"PURL":"pkg:pypi/setuptools@39.2.0","Name":"setuptools","Version":"39.2.0","Ecosystem":"pypi",
-		"VerdictState":"cleared_vendor_fix","VerdictGrade":"observed","VerdictReason":"vendor fix present"}]}`)
+		"VerdictState":"cleared_vendor_fix","VerdictGrade":"observed","VerdictReason":"vendor fix present",
+		"VerdictReasonCode":"vendor_fix_present"}]}`)
 	if err := consumer(repo).Handle(context.Background(), mkEnv("knowledge.component_matched", payload)); err != nil {
 		t.Fatalf("handle: %v", err)
 	}
@@ -171,13 +172,18 @@ func TestConsumer_ComponentMatchedCarriesVerdict(t *testing.T) {
 	if c.VerdictState != "cleared_vendor_fix" || c.VerdictGrade != "observed" || c.VerdictReason != "vendor fix present" {
 		t.Errorf("component verdict = %q/%q/%q, want the mirrored clearance", c.VerdictState, c.VerdictGrade, c.VerdictReason)
 	}
+	// The closed reason code rides with the verdict, as stated (EDR-PSIRT-02 O8).
+	if c.VerdictReasonCode != "vendor_fix_present" {
+		t.Errorf("reason code = %q, want vendor_fix_present", c.VerdictReasonCode)
+	}
 }
 
 func TestConsumer_ComponentVerdictChanged(t *testing.T) {
 	repo := newMemRepo()
 	payload := []byte(`{"FaultlineID":"fl-1","CVE":"CVE-2025-47273","ReleaseID":"rel-1",
 		"Component":{"PURL":"pkg:pypi/setuptools@39.2.0","Name":"setuptools","Version":"39.2.0","Ecosystem":"pypi",
-		"VerdictState":"cleared_vendor_fix","VerdictGrade":"inferred","VerdictReason":"matched to python-setuptools at the distro version"}}`)
+		"VerdictState":"cleared_vendor_fix","VerdictGrade":"inferred","VerdictReason":"matched to python-setuptools at the distro version",
+		"VerdictReasonCode":"vendor_fix_present"}}`)
 	if err := consumer(repo).Handle(context.Background(), mkEnv("knowledge.component_verdict_changed", payload)); err != nil {
 		t.Fatalf("handle: %v", err)
 	}
@@ -186,6 +192,9 @@ func TestConsumer_ComponentVerdictChanged(t *testing.T) {
 	}
 	if repo.lastVerdict.VerdictState != "cleared_vendor_fix" || repo.lastVerdict.VerdictGrade != "inferred" {
 		t.Errorf("mirrored verdict = %+v, want the inferred clearance", repo.lastVerdict)
+	}
+	if repo.lastVerdict.VerdictReasonCode != "vendor_fix_present" {
+		t.Errorf("mirrored reason code = %q, want vendor_fix_present", repo.lastVerdict.VerdictReasonCode)
 	}
 }
 

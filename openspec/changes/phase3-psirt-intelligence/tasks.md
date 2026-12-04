@@ -447,22 +447,22 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
 ## Group 5 — I5 the PSIRT Case in Governance (**owner approval required** — a new domain model, and none is on record)
 
-- [ ] 5.1 Ask the owner for I5 with its why, alternatives, impact and files. D7 is a **new domain
-  model**; nothing is built before the approval.
-- [ ] 5.2 The record of D7: **PSIRT Case** (one per issue: owner, lifecycle, history) → **product
+- [x] 5.1 Ask the owner for I5 with its why, alternatives, impact and files. D7 is a **new domain
+  model**; nothing is built before the approval. *(Shown 2026-12-04 under the owner's go for I4 to I7; EDR-PSIRT-02 section 12.)*
+- [x] 5.2 The record of D7: **PSIRT Case** (one per issue: owner, lifecycle, history) → **product
   workstream** (one per *associated* product: its own owner and progress) → **release exposure**
-  (the component and the evidence) → the existing **Finding** → **Position**.
-- [ ] 5.3 The five things kept apart, each with its own state and none a copy of another: case
+  (the component and the evidence) → the existing **Finding** → **Position**. *(Built in part 1: `internal/governance/domain/psirt_case.go`, migration 33. Section 12.1.)*
+- [x] 5.3 The five things kept apart, each with its own state and none a copy of another: case
   lifecycle (`intake`, `investigation`, `assessment`, `remediation_coordination`, `closed`, and a
   closed case can be reopened); workstream progress (`open`, `assessed`, `remediation_linked`,
   `done`); release exposure (rung and version status); Position (as today); triage state
-  (`awaiting_triage`, `under_investigation`, `triaged`).
-- [ ] 5.4 The rules that keep the boundary: the Finding and the Position are **unchanged** and a
+  (`awaiting_triage`, `under_investigation`, `triaged`). *(Built in part 1. Section 12.2, readings 13 and 15.)*
+- [x] 5.4 The rules that keep the boundary: the Finding and the Position are **unchanged** and a
   case holds no decision of its own about applicability; a Finding does not need a case; a
   workstream is for an *associated* product and **confirms nothing**; a workstream may reach
   `done` while the case stays open for another product; **workstream states are progress, never a
   Position**; remediation work stays in the ticket system, linked from the workstream — Themis
-  does not become a second ticket system.
+  does not become a second ticket system. *(Built in part 1. Section 12.3, readings 3, 6 and 14.)*
 - [ ] 5.5 The **opening rule** (D13): a person opens a case from the investigation queue, on a
   match or a candidate; a rule the owner sets may open one by itself **only for an
   engine-confirmed match**, is configuration, can be switched off, and has two independent
@@ -471,19 +471,19 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   never merged and never silently the highest; and **known exploited**, which triggers by itself.
   The case records the rule, the trigger, the value, where it was read from and the time. **A
   later change never closes or downgrades a case** — it is shown on it. Nothing else opens a case,
-  and one issue has one case.
-- [ ] 5.6 The **closing guard** (D14): the case owner closes it; Themis refuses while a linked
+  and one issue has one case. *(**Half done.** Part 1: a person opens a case over `POST /psirt/cases`; one issue has one case; the model refuses a rule opening that is not on an engine match or records no rule and trigger. **Part 2, open:** the rule itself with its two triggers, its switch and its record.)*
+- [x] 5.6 The **closing guard** (D14): the case owner closes it; Themis refuses while a linked
   Finding has no decision or an `affected` one has no ticket linked; **open tickets do not block**;
   every close carries a reason from the closed set — `no_exposure_confirmed`, `all_not_affected`,
   `remediation_in_tickets`, `duplicate` (with a link to the case that stays) — **and its
   evidence**, written by the case owner. A closed case keeps everything and reopens on new
-  evidence or a new exposure.
-- [ ] 5.7 Migrations after `000032_rebuild_recommendations` (up and down) + integration test;
+  evidence or a new exposure. *(Built in part 1. The guard also refuses a case with no owner; "the case owner closes it" is not compared with the key yet (section 12.3, reading 10). Reopening is a person's act; "reopens on a new exposure" by itself is part 2.)*
+- [x] 5.7 Migrations after `000032_rebuild_recommendations` (up and down) + integration test;
   domain and app at 100% coverage per `scripts/check-coverage.sh`; `make check`, `make vet-tags`,
-  `make clean-arch` and `make arch-test` green.
+  `make clean-arch` and `make arch-test` green. *(Part 1: migration 000033 up and down with its test; domain and app 100%; the checks green.)*
 - [ ] 5.8 VM check: one issue, one case across two products, a workstream per associated product
   with its owner, an automatic opening with its recorded trigger, a refused close and a close with
-  its reason. Result recorded in the EDR as "Step I5 as built".
+  its reason. Result recorded in the EDR as "Step I5 as built". *(**Not run yet.** Part 1's half: one case across two products, an owner per workstream, a refused close, a close with its reason. The automatic opening is part 2's half.)*
 
 ## Group 6 — I6 the Overview as a projection (**O9 is asked here**)
 

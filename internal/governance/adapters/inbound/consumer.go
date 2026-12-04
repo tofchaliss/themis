@@ -238,6 +238,9 @@ type componentDTO struct {
 	VerdictState  string `json:"VerdictState"`
 	VerdictGrade  string `json:"VerdictGrade"`
 	VerdictReason string `json:"VerdictReason"`
+	// VerdictReasonCode is the closed reason code beside the verdict (EDR-PSIRT-02 O8). Absent
+	// on payloads predating the code, which decodes to "" and reads as "not stated".
+	VerdictReasonCode string `json:"VerdictReasonCode"`
 }
 
 func (c componentDTO) toDomain() domain.MatchedComponent {
@@ -245,6 +248,7 @@ func (c componentDTO) toDomain() domain.MatchedComponent {
 		PURL: c.PURL, Name: c.Name, Version: c.Version, Ecosystem: c.Ecosystem, Source: c.Source,
 		ClaimClass: c.ClaimClass, DetectionOrigin: c.DetectionOrigin,
 		VerdictState: c.VerdictState, VerdictGrade: c.VerdictGrade, VerdictReason: c.VerdictReason,
+		VerdictReasonCode: c.VerdictReasonCode,
 	}
 }
 

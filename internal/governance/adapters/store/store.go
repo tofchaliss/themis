@@ -149,7 +149,7 @@ func (s *Store) loadComponents(ctx context.Context, id string) ([]domain.Matched
 	// one place that knows which list a consumer wants, and every projection uses it.
 	rows, err := s.querier(ctx).Query(ctx,
 		`SELECT purl, name, version, ecosystem, source, claim_class, detection_origin,
-		        verdict_state, verdict_grade, verdict_reason, retired_at IS NOT NULL
+		        verdict_state, verdict_grade, verdict_reason, verdict_reason_code, retired_at IS NOT NULL
 		 FROM finding_components WHERE finding_id = $1 ORDER BY purl`, id)
 	if err != nil {
 		return nil, err
@@ -160,7 +160,7 @@ func (s *Store) loadComponents(ctx context.Context, id string) ([]domain.Matched
 	for rows.Next() {
 		var c domain.MatchedComponent
 		if err := rows.Scan(&c.PURL, &c.Name, &c.Version, &c.Ecosystem, &c.Source, &c.ClaimClass, &c.DetectionOrigin,
-			&c.VerdictState, &c.VerdictGrade, &c.VerdictReason, &c.Retired); err != nil {
+			&c.VerdictState, &c.VerdictGrade, &c.VerdictReason, &c.VerdictReasonCode, &c.Retired); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -346,8 +346,8 @@ func (s *Store) saveComponents(ctx context.Context, tx pgx.Tx, f domain.Finding)
 	for _, c := range f.Components() {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO finding_components (finding_id, purl, name, version, ecosystem, source, claim_class, detection_origin,
-			                                verdict_state, verdict_grade, verdict_reason)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+			                                verdict_state, verdict_grade, verdict_reason, verdict_reason_code)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 			ON CONFLICT (finding_id, purl) DO UPDATE SET
 				source = CASE WHEN finding_components.source = '' THEN EXCLUDED.source ELSE finding_components.source END,
 				-- A later, better-attributed classification may arrive once NVD has enriched the
@@ -390,9 +390,19 @@ func (s *Store) saveComponents(ctx context.Context, tx pgx.Tx, f domain.Finding)
 				-- blank a recorded verdict.
 				verdict_state = CASE WHEN EXCLUDED.verdict_state <> '' THEN EXCLUDED.verdict_state ELSE finding_components.verdict_state END,
 				verdict_grade = CASE WHEN EXCLUDED.verdict_state <> '' THEN EXCLUDED.verdict_grade ELSE finding_components.verdict_grade END,
-				verdict_reason = CASE WHEN EXCLUDED.verdict_state <> '' THEN EXCLUDED.verdict_reason ELSE finding_components.verdict_reason END`,
+				verdict_reason = CASE WHEN EXCLUDED.verdict_state <> '' THEN EXCLUDED.verdict_reason ELSE finding_components.verdict_reason END,
+				-- The reason code rides with the verdict it explains (EDR-PSIRT-02 O8). A payload
+				-- that states a verdict and no code (a Knowledge node older than the code) must
+				-- not blank a code already recorded for the SAME state; for another state the
+				-- old code would explain a verdict that no longer stands, so it goes.
+				verdict_reason_code = CASE
+					WHEN EXCLUDED.verdict_state = '' THEN finding_components.verdict_reason_code
+					WHEN EXCLUDED.verdict_reason_code <> '' THEN EXCLUDED.verdict_reason_code
+					WHEN EXCLUDED.verdict_state = finding_components.verdict_state THEN finding_components.verdict_reason_code
+					ELSE ''
+				END`,
 			string(f.ID()), c.PURL, c.Name, c.Version, c.Ecosystem, c.Source, c.ClaimClass, c.DetectionOrigin,
-			c.VerdictState, c.VerdictGrade, c.VerdictReason); err != nil {
+			c.VerdictState, c.VerdictGrade, c.VerdictReason, c.VerdictReasonCode); err != nil {
 			return err
 		}
 	}
@@ -871,7 +881,7 @@ func (s *Store) attachComponents(ctx context.Context, releaseID string, entries 
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.finding_id, c.purl, c.name, c.version, c.ecosystem, c.source, c.claim_class, c.detection_origin,
-		       c.verdict_state, c.verdict_grade, c.verdict_reason
+		       c.verdict_state, c.verdict_grade, c.verdict_reason, c.verdict_reason_code
 		FROM finding_components c
 		JOIN findings f ON f.id = c.finding_id
 		WHERE f.release_id = $1 AND c.retired_at IS NULL
@@ -886,7 +896,7 @@ func (s *Store) attachComponents(ctx context.Context, releaseID string, entries 
 		var fid string
 		var c domain.MatchedComponent
 		if err := rows.Scan(&fid, &c.PURL, &c.Name, &c.Version, &c.Ecosystem, &c.Source, &c.ClaimClass, &c.DetectionOrigin,
-			&c.VerdictState, &c.VerdictGrade, &c.VerdictReason); err != nil {
+			&c.VerdictState, &c.VerdictGrade, &c.VerdictReason, &c.VerdictReasonCode); err != nil {
 			return nil, err
 		}
 		byFinding[fid] = append(byFinding[fid], c)
@@ -918,10 +928,15 @@ func (s *Store) SetBaseScore(ctx context.Context, faultlineID string, score int)
 func (s *Store) SetComponentVerdict(ctx context.Context, releaseID, faultlineID string, comp domain.MatchedComponent) error {
 	_, err := s.exec(ctx).Exec(ctx, `
 		UPDATE finding_components c
-		SET verdict_state = $4, verdict_grade = $5, verdict_reason = $6
+		SET verdict_state = $4, verdict_grade = $5, verdict_reason = $6,
+		    verdict_reason_code = CASE
+		        WHEN $7 <> '' THEN $7
+		        WHEN c.verdict_state = $4 THEN c.verdict_reason_code
+		        ELSE ''
+		    END
 		FROM findings f
 		WHERE c.finding_id = f.id AND f.release_id = $1 AND f.faultline_id = $2 AND c.purl = $3`,
-		releaseID, faultlineID, comp.PURL, comp.VerdictState, comp.VerdictGrade, comp.VerdictReason)
+		releaseID, faultlineID, comp.PURL, comp.VerdictState, comp.VerdictGrade, comp.VerdictReason, comp.VerdictReasonCode)
 	return err
 }
 

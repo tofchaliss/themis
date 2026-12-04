@@ -211,6 +211,410 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/cases:
+    get:
+      operationId: listPSIRTCases
+      summary: >-
+        The PSIRT cases (EDR-PSIRT-02 D7), one line each: the open ones first, then the newest
+        opening. A case holds one issue across products; until step I9 the issue is the CVE. Read
+        scope. `state` narrows to one case state and `cve` to the case of one CVE.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [intake, investigation, assessment, remediation_coordination, closed]
+        - name: cve
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTCaseSummary'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: openPSIRTCase
+      summary: >-
+        A person opens the case of a CVE (EDR-PSIRT-02 D13). Admin scope. The case starts in
+        `intake` with the exposures the CVE has at that moment: one workstream per associated
+        product, one exposure per component of a release. The engine's matches come from
+        Governance's own Findings and the candidates from Knowledge's stored ties; when
+        Knowledge cannot be asked the case opens on the matches alone and `sources` says so. A
+        CVE that is tied to nothing needs `note`: what prompted the case. One issue has one case:
+        a CVE that already has one answers 409 with that case's id, and a closed case is
+        reopened, never doubled. Opening a case decides nothing about any Finding.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseOpen'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: The CVE already has a case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseExists'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}:
+    get:
+      operationId: getPSIRTCase
+      summary: >-
+        One PSIRT case whole: what opened it, its owner and state, a workstream per associated
+        product with its exposures, the recorded dispositions and the history. Read scope.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/owner:
+    post:
+      operationId: setPSIRTCaseOwner
+      summary: Name the person who owns the case. Admin scope. Refused on a closed case (409).
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseOwnerSet'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/state:
+    post:
+      operationId: movePSIRTCase
+      summary: >-
+        Move the case to another of its four open states (`intake`, `investigation`,
+        `assessment`, `remediation_coordination`). Admin scope. The lifecycle says where the
+        investigation stands and may go back. Closing and reopening are acts of their own.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseMove'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/refresh:
+    post:
+      operationId: refreshPSIRTCase
+      summary: >-
+        Bring the exposures of an open case in line with the sources as they are now. Admin
+        scope. A product seen for the first time gets a workstream, a new component of a release
+        an exposure; an exposure that is no longer tied is ended and one tied again is in force
+        again. Nothing is deleted, and a Finding once linked stays linked. When Knowledge cannot
+        be asked, the exposures known from it alone are left as they are.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseAct'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/close:
+    post:
+      operationId: closePSIRTCase
+      summary: >-
+        Close the case under the closing guard (EDR-PSIRT-02 D14). Admin scope. Every close
+        carries a `reason` from the closed set and its `evidence` in the case owner's words; a
+        `duplicate` names the case that stays. The exposures are refreshed first. Themis then
+        refuses (409, with everything that stands in the way at once) while the case has no
+        owner, a linked Finding has no decision, a product with a Finding decided `affected` has
+        no ticket linked, or a workstream that is not `done` has no account in `dispositions`.
+        Open tickets do not block. A workstream need not be done: it must be accounted for.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseClose'
+      responses:
+        '200':
+          description: Closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: The closing guard refused, or the case is closed already.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseCloseRefused'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/reopen:
+    post:
+      operationId: reopenPSIRTCase
+      summary: >-
+        Reopen a closed case on new evidence or a new exposure. Admin scope. It reopens the
+        question, not the record: the case returns to `investigation`, the dispositions in force
+        are marked superseded and kept, every workstream is where it was, and the exposures are
+        refreshed in the same act.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseReopen'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/workstreams/{productId}:
+    post:
+      operationId: changePSIRTWorkstream
+      summary: >-
+        Change the workstream of one associated product: its owner, how far the work is, the
+        ticket the remediation lives in. Admin scope. A field left out is left as it is. The
+        states are progress and never a decision; `remediation_linked` needs a ticket. Themis
+        only points at the ticket: the remediation stays in the ticket system.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+        - $ref: '#/components/parameters/PSIRTProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTWorkstreamChange'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/workstreams/{productId}/disposition:
+    post:
+      operationId: correctPSIRTDisposition
+      summary: >-
+        Record a new version of the account of one workstream of a CLOSED case. Admin scope. A
+        disposition is never edited: the version before it stays readable, marked superseded.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+        - $ref: '#/components/parameters/PSIRTProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTDispositionInput'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/triage:
+    get:
+      operationId: listPSIRTTriage
+      summary: >-
+        The triage state of CVEs (EDR-PSIRT-02 D7): whether a person has picked the item up. It
+        is its own state and says nothing about a case, a workstream or a decision. Read scope.
+        With `cves` (comma-separated) the answer has one row for each, in the order asked, and a
+        CVE nobody has touched reads `awaiting_triage`; without it, every CVE a person has set
+        a state for.
+      parameters:
+        - name: cves
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTTriage'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/triage/{cve}:
+    put:
+      operationId: setPSIRTTriage
+      summary: >-
+        Set the triage state of one CVE. Admin scope. Every setting is kept; the newest is the
+        one in force. It changes no case, no workstream and no decision.
+      parameters:
+        - name: cve
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTTriageSet'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTTriage'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /findings/{id}/scope-targets:
     get:
       operationId: getScopeTargets
@@ -1393,6 +1797,18 @@ paths:
           $ref: '#/components/responses/Problem'
 components:
   parameters:
+    PSIRTCaseId:
+      name: caseId
+      in: path
+      required: true
+      schema:
+        type: string
+    PSIRTProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        type: string
     WatchId:
       name: watchId
       in: path
@@ -1777,6 +2193,22 @@ components:
             Plain-language premise of the verdict (e.g. "vendor fix 0:39.2.0-9.el8_10 present"),
             stated by Knowledge and rendered verbatim - a clearance nobody can read the reason
             for is one nobody can audit.
+        verdict_reason_code:
+          type: string
+          enum: [vendor_fix_present, out_of_range, below_vendor_fix, in_range, source_matched, version_unreadable, no_range, no_range_for_world]
+          description: >-
+            The closed reason code Knowledge states beside the verdict (EDR-PSIRT-02 O8),
+            mirrored as-is. Absent on a row mirrored before the code existed, until Knowledge
+            announces a verdict for it again.
+        version_status:
+          type: string
+          enum: [affected, not_affected, cannot_tell, unknown]
+          description: >-
+            The engine's word about this component's version (EDR-PSIRT-02 D5), read from
+            `verdict_reason_code`: `affected`, `not_affected`, `cannot_tell` (the engine looked
+            and could not decide - an open occurrence that is NOT stated as affected), or
+            `unknown` when no code is recorded. A cleared row with no code reads `not_affected`.
+            It is a fact about software and never a Position.
     OwnerSeverity:
       type: object
       required: [kind, level, score, reason, set_by, set_at]
@@ -3190,6 +3622,459 @@ components:
       properties:
         proposal_id:
           type: string
+    PSIRTIssue:
+      type: object
+      required: [kind, key]
+      description: The issue a case is about. Until step I9 the only kind is `cve` and the key is the CVE id.
+      properties:
+        kind:
+          type: string
+          enum: [cve]
+        key:
+          type: string
+    PSIRTCaseSummary:
+      type: object
+      required: [id, issue, state, owner, opened_how, opened_at, updated_at, workstreams, workstreams_not_done, exposures, findings]
+      properties:
+        id:
+          type: string
+        issue:
+          $ref: '#/components/schemas/PSIRTIssue'
+        state:
+          type: string
+          enum: [intake, investigation, assessment, remediation_coordination, closed]
+        owner:
+          type: string
+          description: The person who owns the case; empty while nobody has taken it.
+        opened_how:
+          type: string
+          enum: [person, rule]
+        opened_at:
+          type: string
+          format: date-time
+        closed_reason:
+          type: string
+          enum: [no_exposure_confirmed, all_not_affected, remediation_in_tickets, duplicate]
+        closed_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        workstreams:
+          type: integer
+          description: The associated products.
+        workstreams_not_done:
+          type: integer
+        exposures:
+          type: integer
+          description: The exposures in force.
+        findings:
+          type: integer
+          description: The Findings those exposures link.
+    PSIRTCaseOpening:
+      type: object
+      required: [how, by, at, "on"]
+      description: >-
+        What opened the case (EDR-PSIRT-02 D13). A later change to the value a rule read never
+        closes or downgrades the case.
+      properties:
+        how:
+          type: string
+          enum: [person, rule]
+        by:
+          type: string
+        at:
+          type: string
+          format: date-time
+        "on":
+          type: string
+          enum: [match, candidate, nothing]
+          description: What the issue was tied to at that moment.
+        note:
+          type: string
+        rule:
+          type: string
+        trigger:
+          type: string
+          enum: [severity, known_exploited]
+        value:
+          type: string
+        read_from:
+          type: string
+    PSIRTCaseClosure:
+      type: object
+      required: [reason, evidence, by, at]
+      properties:
+        reason:
+          type: string
+          enum: [no_exposure_confirmed, all_not_affected, remediation_in_tickets, duplicate]
+        evidence:
+          type: string
+        duplicate_of:
+          type: string
+          description: The case that stays, for a duplicate.
+        by:
+          type: string
+        at:
+          type: string
+          format: date-time
+    PSIRTExposure:
+      type: object
+      required: [release_id, component_key, evidence, version_status, in_force, added_at]
+      description: >-
+        One component of one release in a case. A candidate has no Finding, and that is not a
+        missing row: an exposure without a Finding is not an affected release. Only a Position
+        says a release is affected.
+      properties:
+        release_id:
+          type: string
+        component_key:
+          type: string
+          description: The component's purl, or `name:<name>` when the SBOM gives none.
+        component_name:
+          type: string
+        component_purl:
+          type: string
+        evidence:
+          type: string
+          enum: [match, identity, alias, name]
+          description: >-
+            How it came in: `match` the engine's own, version-aware match; `identity` the source
+            names the same package; `alias` a name a person confirmed; `name` the names are alike
+            and nothing more. The last three say "may be present".
+        version_status:
+          type: string
+          enum: [affected, not_affected, cannot_tell, unknown]
+          description: >-
+            The engine's word about the version (EDR-PSIRT-02 D5). `cannot_tell`: the engine
+            looked and could not decide. `unknown`: it has not answered. Never a Position.
+        finding_id:
+          type: string
+          description: The Finding of this CVE on this release, once there is one. It stays once linked.
+        in_force:
+          type: boolean
+        added_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          description: When the tie stopped being in force. The row is kept.
+    PSIRTWorkstream:
+      type: object
+      required: [product_id, product_name, owner, state, ticket, added_at, exposures]
+      description: >-
+        The work for one associated product. Its states are progress and never a decision, and a
+        workstream confirms nothing about the product.
+      properties:
+        product_id:
+          type: string
+        product_name:
+          type: string
+        owner:
+          type: string
+        state:
+          type: string
+          enum: [open, assessed, remediation_linked, done]
+        ticket:
+          type: string
+          description: The ticket the remediation lives in. Themis only points at it.
+        added_at:
+          type: string
+          format: date-time
+        exposures:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTExposure'
+    PSIRTDisposition:
+      type: object
+      required: [product_id, version, state_at_close, reason, evidence_refs, recorded_by, recorded_at, current]
+      description: >-
+        The case owner's account of a workstream that was not done when the case closed
+        (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited. The
+        closed set of disposition codes comes with step I9.
+      properties:
+        product_id:
+          type: string
+        version:
+          type: integer
+        state_at_close:
+          type: string
+          enum: [open, assessed, remediation_linked, done]
+        reason:
+          type: string
+        evidence_refs:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+          description: Who supplied the reason, when it was not the case owner.
+        recorded_by:
+          type: string
+        recorded_at:
+          type: string
+          format: date-time
+        superseded_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+    PSIRTCaseEvent:
+      type: object
+      required: [seq, at, actor, kind]
+      properties:
+        seq:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        kind:
+          type: string
+          description: >-
+            opened, owner_set, state_moved, workstream_added, workstream_owner_set,
+            workstream_state_moved, ticket_linked, exposure_added, exposure_ended, exposure_back,
+            finding_linked, closed, reopened or disposition_recorded.
+        product_id:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        note:
+          type: string
+    PSIRTCase:
+      type: object
+      required: [id, issue, state, owner, opening, workstreams, dispositions, history, version]
+      properties:
+        id:
+          type: string
+        issue:
+          $ref: '#/components/schemas/PSIRTIssue'
+        state:
+          type: string
+          enum: [intake, investigation, assessment, remediation_coordination, closed]
+        owner:
+          type: string
+        opening:
+          $ref: '#/components/schemas/PSIRTCaseOpening'
+        closure:
+          $ref: '#/components/schemas/PSIRTCaseClosure'
+        workstreams:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTWorkstream'
+        dispositions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTDisposition'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTCaseEvent'
+        version:
+          type: integer
+    PSIRTCaseSources:
+      type: object
+      required: [candidates_read, unplaced_findings]
+      description: >-
+        What the read of the sources behind this answer could not do. What could not be read is
+        left as it was and is never read as "nothing there".
+      properties:
+        candidates_read:
+          type: boolean
+          description: False when Knowledge's stored ties were not asked or did not answer.
+        candidates_error:
+          type: string
+        unplaced_findings:
+          type: array
+          items:
+            type: string
+          description: >-
+            Findings of the issue whose release has no product Themis could name, so no
+            workstream could take them.
+    PSIRTCaseResult:
+      type: object
+      required: [case, sources]
+      properties:
+        case:
+          $ref: '#/components/schemas/PSIRTCase'
+        sources:
+          $ref: '#/components/schemas/PSIRTCaseSources'
+    PSIRTCaseExists:
+      type: object
+      required: [title, detail, case_id, state]
+      properties:
+        title:
+          type: string
+        detail:
+          type: string
+        case_id:
+          type: string
+        state:
+          type: string
+    PSIRTCaseCloseRefused:
+      type: object
+      required: [title, detail, no_owner, undecided_findings, products_without_ticket, workstreams_unaccounted]
+      description: Everything that stands in the way of the close, at once.
+      properties:
+        title:
+          type: string
+        detail:
+          type: string
+        no_owner:
+          type: boolean
+        undecided_findings:
+          type: array
+          items:
+            type: string
+        products_without_ticket:
+          type: array
+          items:
+            type: string
+          description: Product ids with a Finding decided `affected` and no ticket linked.
+        workstreams_unaccounted:
+          type: array
+          items:
+            type: string
+          description: Product ids whose workstream is not done and has no account in `dispositions`.
+    PSIRTCaseOpen:
+      type: object
+      required: [cve]
+      properties:
+        cve:
+          type: string
+        owner:
+          type: string
+        note:
+          type: string
+          description: What prompted the case. Required when the CVE is tied to nothing.
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseAct:
+      type: object
+      properties:
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseOwnerSet:
+      type: object
+      required: [owner]
+      properties:
+        owner:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseMove:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [intake, investigation, assessment, remediation_coordination]
+        note:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseReopen:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: The new evidence or the new exposure.
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTWorkstreamChange:
+      type: object
+      properties:
+        owner:
+          type: string
+        state:
+          type: string
+          enum: [open, assessed, remediation_linked, done]
+        ticket:
+          type: string
+        note:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTDispositionInput:
+      type: object
+      required: [reason]
+      properties:
+        product_id:
+          type: string
+          description: Required inside a close; taken from the path on a correction.
+        reason:
+          type: string
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: What it rests on - a ticket, a Finding, a report.
+        source:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated. Read on a correction only.
+    PSIRTCaseClose:
+      type: object
+      required: [reason, evidence]
+      properties:
+        reason:
+          type: string
+          enum: [no_exposure_confirmed, all_not_affected, remediation_in_tickets, duplicate]
+        evidence:
+          type: string
+          description: Why the case can close, in the case owner's words.
+        duplicate_of:
+          type: string
+        dispositions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTDispositionInput'
+          description: One account for each workstream that is not done.
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTTriage:
+      type: object
+      required: [cve, state]
+      properties:
+        cve:
+          type: string
+        state:
+          type: string
+          enum: [awaiting_triage, under_investigation, triaged]
+        set_by:
+          type: string
+          description: Absent while nobody has set a state.
+        set_at:
+          type: string
+          format: date-time
+        note:
+          type: string
+    PSIRTTriageSet:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [awaiting_triage, under_investigation, triaged]
+        note:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
     WatchCreate:
       type: object
       required: [name, identifiers]

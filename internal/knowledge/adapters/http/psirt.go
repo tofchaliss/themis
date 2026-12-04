@@ -274,3 +274,52 @@ func timeptr(t time.Time) *time.Time {
 	}
 	return &t
 }
+
+// GetPSIRTAssociations handles GET /psirt/associations: the stored ties in force of one CVE,
+// one row per component of a release (EDR-PSIRT-02 step I5 reads them from Governance). Stored
+// rows only: no source is asked. It is not kept in the alert's memory: the caller is a case
+// being opened or refreshed, which must see the ties as they are now.
+func (h *Handler) GetPSIRTAssociations(w http.ResponseWriter, r *http.Request, params gen.GetPSIRTAssociationsParams) {
+	if h.psirt == nil {
+		writeProblem(w, http.StatusServiceUnavailable, "no PSIRT alert wired",
+			"this node does not serve the PSIRT alert")
+		return
+	}
+	cve, err := value.NewCVEID(strings.TrimSpace(params.Cve))
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid cve", "cve is a CVE id, for example CVE-2026-0001")
+		return
+	}
+	ties, err := h.psirt.Ties(r.Context(), cve.String())
+	if err != nil {
+		writeProblem(w, http.StatusBadGateway, "cannot read the PSIRT ties", err.Error())
+		return
+	}
+	out := gen.PSIRTAssociations{Cve: cve.String(), Ties: make([]gen.PSIRTTie, 0, len(ties))}
+	for _, t := range ties {
+		item := gen.PSIRTTie{
+			ReleaseId: t.ReleaseID, ProductId: t.ProductID, ProductName: t.ProductName, ComponentKey: t.ComponentKey,
+			Rung: t.Rung, Kind: gen.PSIRTTieKind(t.Kind), VersionStatus: gen.PSIRTTieVersionStatus(t.VersionStatus),
+			FirstAssociatedAt: t.FirstAssociatedAt,
+		}
+		if t.ComponentName != "" {
+			item.ComponentName = strptr(t.ComponentName)
+		}
+		if t.ComponentPURL != "" {
+			item.ComponentPurl = strptr(t.ComponentPURL)
+		}
+		if t.ComponentIdentity != "" {
+			item.ComponentIdentity = strptr(t.ComponentIdentity)
+		}
+		if t.ReasonCode != "" {
+			code := gen.PSIRTTieReasonCode(t.ReasonCode)
+			item.ReasonCode = &code
+		}
+		if t.Pending != "" {
+			pending := gen.PSIRTTiePending(t.Pending)
+			item.Pending = &pending
+		}
+		out.Ties = append(out.Ties, item)
+	}
+	writeJSON(w, http.StatusOK, out)
+}

@@ -366,3 +366,44 @@ func TestPSIRT_MatchesCarryTheEngineAnswer(t *testing.T) {
 		t.Error("a waiting match was never checked")
 	}
 }
+
+// EDR-PSIRT-02 step I5: the ties of one CVE, ungrouped, as a PSIRT case in Governance reads
+// them: one row per component of a release, with the rung by name and the engine's word.
+func TestPSIRT_TiesOfOneCVE(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	engine := storedTie("CVE-2026-8", "r1", "p1", "zlib", domain.RungMatch, now)
+	engine.ComponentPURL, engine.EngineCode = "pkg:generic/zlib@1.2", domain.ReasonNoRange
+	judged := storedTie("CVE-2026-8", "r2", "p2", "libz", domain.RungIdentity, now)
+	judged.Judgement = domain.AssociationJudgement{Code: domain.ReasonOutOfRange, JudgedAt: now}
+	name := storedTie("CVE-2026-8", "r3", "p2", "zlibng", domain.RungName, now)
+	retired := storedTie("CVE-2026-8", "r4", "p2", "gone", domain.RungName, now)
+	retired.RetiredAt = now
+	other := storedTie("CVE-2026-9", "r1", "p1", "zlib", domain.RungMatch, now)
+
+	ties := &psirtTies{rows: []domain.Association{engine, judged, name, retired, other}}
+	svc := app.NewPSIRTService(&psirtWorld{}, ties)
+	got, err := svc.Ties(context.Background(), "CVE-2026-8")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("ties = %+v, %v", got, err)
+	}
+	if len(ties.got) != 1 || ties.got[0] != "CVE-2026-8" {
+		t.Fatalf("asked the store for %v", ties.got)
+	}
+	if e := got[0]; e.ReleaseID != "r1" || e.ProductID != "p1" || e.ProductName != "product-p1" || e.ComponentKey != "name:zlib" ||
+		e.ComponentName != "zlib" || e.ComponentPURL != "pkg:generic/zlib@1.2" || e.ComponentIdentity != "name:zlib" ||
+		e.Rung != domain.RungMatch || e.Kind != "match" || e.ReasonCode != domain.ReasonNoRange ||
+		e.VersionStatus != domain.VersionCannotTell || e.Pending != "" || !e.FirstAssociatedAt.Equal(now) {
+		t.Fatalf("engine tie = %+v", e)
+	}
+	if j := got[1]; j.Kind != "identity" || j.VersionStatus != domain.VersionNotAffected || j.ReasonCode != domain.ReasonOutOfRange {
+		t.Fatalf("judged tie = %+v", j)
+	}
+	if n := got[2]; n.Kind != "name" || n.VersionStatus != domain.VersionUnknown || n.Pending != domain.PendingPerson {
+		t.Fatalf("name tie = %+v", n)
+	}
+
+	ties.err = errors.New("db down")
+	if _, err := svc.Ties(context.Background(), "CVE-2026-8"); err == nil {
+		t.Fatal("a store that cannot be read is an error")
+	}
+}

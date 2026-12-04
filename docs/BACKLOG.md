@@ -737,7 +737,31 @@ three angles, and two of them proposed fixes that would not have worked.
   Finding over the existing path; not affected is kept on the match and opens nothing. A new
   SBOM and an alias statement wake the loop. Knowledge migration 19 (table `psirt_card_gathers`,
   ten columns on `psirt_associations`), setting `THEMIS_PSIRT_GATHER_LIMIT` (20). **Its VM check
-  (task 4.15) is not run yet.** Next: I5, I6, I7.
+  (task 4.15) is not run yet.**
+  **Step I5, part 1, built 2026-12-04** (section 12): the PSIRT Case in Governance. One case per
+  CVE, a workstream per product, release exposures with their evidence (the engine's matches
+  from Governance's own Findings, the candidates from Knowledge's new
+  `GET /psirt/associations?cve=`), the closing guard, reopening, the account of a workstream
+  that is not done, and a triage state per CVE. API only, every write admin only. Governance
+  migration 33 (six `psirt_` tables, `finding_components.verdict_reason_code`). A person opens
+  a case; **part 2** is the rule that opens one by itself and the keeping of an open case's
+  exposures up to date. **Its VM check (task 5.8) is not run yet.** Next: I5 part 2, I6, I7.
+
+- [ ] **Findings from before step I5 carry no reason code** (id `PSIRT-CODE-MIRROR-BACKFILL-1`,
+  2026-12-04, left out of I5 part 1 on purpose, S4). Governance stores the engine's reason
+  code beside the verdict it mirrors from the day of migration 33. Knowledge did not announce
+  the one-time re-judge of step I4, so an older Finding's component reads
+  `version_status: unknown` (a cleared one `not_affected`) until its verdict next changes. A
+  case's exposure fills the gap from Knowledge's answer where Knowledge can be read. Wanted: a
+  one-time pass that reads the codes from Knowledge per release, the way the range re-judge
+  catches up. EDR-PSIRT-02 section 12.3, reading 8.
+
+- [ ] **A PSIRT case read is not confined to a product** (id `PSIRT-CASE-READ-SCOPE-1`,
+  2026-12-04, left out of I5 part 1 on purpose, S4). Every case write is admin only. A read
+  key of any scope reads a case whole, with every product's workstream, as it reads any
+  Governance record today. Wanted when product-scoped people use the case pages (I6): show a
+  product-scoped reader its own product's workstream and only the count of the others.
+  EDR-PSIRT-02 section 12.4.
 
 - [ ] **A request to check a name-only match cannot be taken back** (id `PSIRT-CHECK-UNDO-1`,
   2026-12-04, left out of I4 part 2 on purpose, S4). After an admin's "Check" the match stays

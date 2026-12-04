@@ -45,6 +45,13 @@ judged without waiting out the period. What it adds was shown to the owner the s
 was built and every reading made while building it are in **section 11**. **Its VM check (task
 4.15) is not run yet.**
 
+**Step I5, part 1, is built (2026-12-04), on the same go** — D7 and D14 in Governance: the PSIRT
+Case of one CVE, a workstream per product, the release exposures with their evidence, the
+closing guard, reopening, and the triage state, all over the API and admin only. A person opens
+a case; the rule that opens one by itself (D13) is part 2. What it adds was shown to the owner
+the same day. What was built and every reading made while building it are in **section 12**.
+**Its VM check (task 5.8) is not run yet.**
+
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
 outcomes its own locking protocol forbids: an in-flight assessment was said to *discard* when an
@@ -3593,6 +3600,202 @@ Coverage: domain and app 100%, the store 86.9%, the HTTP adapter 97.9%.
 To be recorded here: migration 19, the judging log line, a "Check" on a name-only match with
 the card fetched and the engine's answer on the row, a confirmed name judged by itself, and a
 new SBOM matched and judged without waiting out the period.
+
+## 12. Step I5 (part 1) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7. The step adds a domain model, six tables,
+one column and API routes in two nodes, so what it adds was shown to the owner the same day
+(CLAUDE.md "must ask"). Governance holds the case; Knowledge gains one read; the GUI is not
+changed.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+The step is in two parts. **Part 1 (this section)** is the case a person opens, works and
+closes. **Part 2** is the rule that opens a case by itself (D13) and the keeping of an open
+case's exposures up to date without a person asking. Nothing in part 1 opens a case by itself.
+
+### 12.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The model with no I/O: the case of one issue, its workstreams, its release exposures, the account of a workstream at a close, the history, the closing guard, the triage state | `internal/governance/domain/psirt_case.go` |
+| Migration 000033: the tables `psirt_cases`, `psirt_case_events`, `psirt_workstreams`, `psirt_exposures`, `psirt_workstream_dispositions`, `psirt_triage_states`; the column `finding_components.verdict_reason_code`; an index on `findings (cve)` | `internal/governance/adapters/store/migrations/000033_psirt_cases.{up,down}.sql` |
+| The store: a case is saved whole in one transaction under its version; nothing is deleted | `internal/governance/adapters/store/psirt_case.go` |
+| The service: read what the issue is tied to, open, change, refresh, close under the guard, reopen, correct an account, triage | `internal/governance/app/psirt_case.go` (`CaseService`) |
+| The routes under `/psirt/cases` and `/psirt/triage` (table below) | `api/governance.openapi.yaml`, `internal/governance/adapters/http/psirt_case.go` |
+| Knowledge: `GET /psirt/associations?cve=`, the stored ties in force of one CVE, each with its release, product, component, strength and the engine's answer | `api/knowledge.openapi.yaml`, `internal/knowledge/app/psirt.go` (`Ties`), `adapters/http/psirt.go` |
+| Governance's client of that read | `internal/governance/adapters/knowledge/psirt.go` |
+| The engine's reason code kept beside the verdict Governance mirrors, and a component on a Finding stating `verdict_reason_code` and `version_status` | `internal/governance/domain/component.go`, `adapters/inbound/consumer.go`, `adapters/store/store.go`, `adapters/http/handler.go` |
+| The dashboard lets only an admin session send a case or triage write | `internal/dashboard/proxy/gate.go` |
+
+The routes. Every write is **admin only** and takes the actor from the key.
+
+| Route | What it does |
+| --- | --- |
+| `GET /psirt/cases` (`state`, `cve`) | The cases, open ones first, each with its counts |
+| `POST /psirt/cases` | A person opens the case of a CVE. 409 with the existing case's id when the CVE has one |
+| `GET /psirt/cases/{id}` | One case whole: opening, workstreams, exposures, accounts, history |
+| `POST /psirt/cases/{id}/owner` | Name or change the case owner |
+| `POST /psirt/cases/{id}/state` | Move between the four open states |
+| `POST /psirt/cases/{id}/refresh` | Read the sources again and bring the exposures in line |
+| `POST /psirt/cases/{id}/workstreams/{product}` | Owner, state, linked ticket of one product's workstream |
+| `POST /psirt/cases/{id}/close` | Close under the guard. 409 with everything that stands in the way |
+| `POST /psirt/cases/{id}/reopen` | Reopen a closed case, with the reason |
+| `POST /psirt/cases/{id}/workstreams/{product}/disposition` | A new version of a workstream's account on a closed case |
+| `GET /psirt/triage` (`cves`) | The triage state in force per CVE |
+| `PUT /psirt/triage/{cve}` | A person sets the triage state of a CVE |
+
+### 12.2 The life of one case
+
+1. **A person opens it** with a CVE id, and may name the owner. Governance reads what the CVE
+   is tied to at that moment (step 2) and stores the case in the state `intake`, with who
+   opened it, when, and whether it was opened on a match, on candidates only, or on nothing.
+   A CVE tied to nothing needs a note saying what prompted the case. A CVE that already has a
+   case answers 409 with that case's id and state.
+2. **What the CVE is tied to** comes from two places. Governance's own Findings of that CVE are
+   the engine's matches: each live component of each Finding is an exposure with the evidence
+   `match`, linked to that Finding. Knowledge's ties add the candidates (`identity`, `alias`,
+   `name`), which have no Finding. Where both name the same component of the same release, the
+   Finding is the exposure.
+3. **A workstream per product.** Every product that has an exposure gets one workstream, in the
+   state `open`, with no owner yet. The product of a release is Registry's word; where Registry
+   cannot say, the product the tie was stored with.
+4. **People work it.** The case moves between `intake`, `investigation`, `assessment` and
+   `remediation_coordination` in any order. A workstream gets its owner, moves between `open`,
+   `assessed`, `remediation_linked` and `done` in any order, and has one linked ticket.
+   `remediation_linked` is refused while no ticket is linked.
+5. **A refresh** reads step 2 again. A new product gets a workstream, a new component an
+   exposure, an exposure that is no longer tied is ended with its time, and one that is tied
+   again is in force again. A Finding linked once stays linked.
+6. **A close** refreshes first, then asks every linked Finding for its Position, then the guard
+   answers. It refuses, with all of it at once, while: the case has no owner; a linked Finding
+   has no decision; a product has a Finding decided `affected` and no ticket linked; a
+   workstream is neither `done` nor accounted for in the request. An open ticket does not
+   block. A close carries a reason from the closed set and its evidence in words; `duplicate`
+   names the case that stays, which must exist.
+7. **A workstream that is not done is accounted for.** The close request carries, per such
+   product, why it is not done, what that rests on (references) and where it was learned. It
+   is stored as version 1 of that workstream's account with the workstream's state at the
+   close. "Done" and "stopped, for this reason" stay apart.
+8. **A closed case keeps everything.** It can be reopened with a reason: it returns to
+   `investigation`, the accounts in force are marked superseded, the closure stays in the
+   history, the workstreams are where they were, and the exposures are refreshed.
+9. **An account can be corrected on a closed case**: a new version is added and the one before
+   it is marked superseded and stays readable.
+10. **Every change is one line of history** with its number, time, actor, kind, product, from,
+    to and note.
+
+### 12.3 Readings made while building
+
+1. **The issue is a CVE until I9.** The case stores an issue kind and key (`cve`, the id), so
+   that an issue without a CVE (D11, I9) is a new kind and not a new table.
+2. **One issue, one case, closed ones included.** D13 says an issue has one open case; D7 says
+   one per issue. The table allows one row per issue. Opening on a CVE whose case is closed
+   answers 409 and names it: the person reopens it, so the history stays in one place. Two
+   cases for one issue can come only from a merge of issues, which is I9.
+3. **The engine's matches are read from Governance, not from Knowledge.** D7 says the case
+   links the Finding, and a Finding is Governance's record. Reading Findings by CVE needs no
+   call to another node, so a case can be opened, refreshed and closed on its matches while
+   Knowledge is down.
+4. **Knowledge down is stated, never guessed.** The answer of open, refresh, close and reopen
+   carries `sources`: whether the candidates could be read, and the error if not. In that case
+   the matches are still brought in line, and an exposure with no Finding is left as it is:
+   "could not read" is never "no longer tied".
+5. **A Finding nobody can place on a product is reported, not dropped silently.** With Registry
+   unreachable and no tie naming the product, the Finding's id is listed under
+   `sources.unplaced_findings` and the case holds no exposure for it. The next refresh places
+   it.
+6. **Optional means "not yet", never "no longer" (D7).** An exposure keeps the Finding it was
+   linked to. A later "not affected" from the engine changes the exposure's version status and
+   nothing else: not the Finding, not the workstream, not the case.
+7. **The version status of an exposure.** For a match it is read from the reason code beside
+   the verdict Governance mirrors: `affected`, `not_affected`, `cannot_tell`. Where the Finding
+   has no code yet (reading 8), Knowledge's answer for the same component is used, and where
+   there is none the status is `unknown`, or `not_affected` for a component the engine cleared.
+   A status is never guessed from a missing code, the same rule as in Knowledge.
+8. **The reason code is mirrored from now on, not backwards.** `component_matched` and
+   `component_verdict_changed` already carried the code (I4). Governance now stores it:
+   a stated code replaces the stored one, the same verdict with no code keeps it, another
+   verdict with no code blanks it. Knowledge did not announce the one-time re-judge of step I4
+   (section 10), so the Findings that existed before this step have no code until their verdict
+   next changes (`PSIRT-CODE-MIRROR-BACKFILL-1`). This is also what closes reading 10 of
+   section 11.3: a component of a Finding now states `cannot_tell` on the API. The pages show
+   it with I6.
+9. **Every write is admin only.** A case spans products, and a product-scoped key is confined
+   to one product. The node enforces it for a key; the dashboard gate enforces it for a GUI
+   session, because the node sees the dashboard's key and not the person's.
+10. **The closing guard and "the case owner closes it" (D14).** Themis cannot yet tell that the
+    key in use belongs to the named owner: a GUI session's writes arrive under the dashboard's
+    key (`PSIRT-BULLETIN-ACTOR-1`). So the guard refuses a close while the case has **no**
+    owner, and the record states who closed it. Comparing the two is left to that item.
+11. **A refused close still stores what it read.** The refresh before the guard is true whether
+    or not the close goes through, so it is saved with the refusal.
+12. **The account of a workstream has four of D14's five fields.** Reason, references, where it
+    was learned, and who and when are stored. `disposition_code` is gate F2 and comes with I9;
+    until then the reason is words and nothing counts or filters on it.
+13. **A workstream state may go back**, and so may a case state between its four open ones.
+    They are progress (D7), and progress is corrected by moving it.
+14. **One ticket per workstream.** A workstream links one ticket key or URL as text. Themis
+    does not read the ticket's state (D14: open tickets do not block).
+15. **Triage is its own record per CVE.** It is append-only, the newest row is in force, and a
+    CVE nobody touched reads `awaiting_triage`. It changes no case and no decision, and a CVE
+    needs no case to have one.
+16. **A case is saved under a version.** Two people changing one case at the same moment: the
+    second write is refused with 409 and nothing of it is stored. The history lines keep their
+    numbers.
+17. **A rule opening is in the model and has no caller.** The model already refuses a rule
+    opening that is not on an engine match or that does not record its rule and trigger (D13).
+    The rule itself is part 2.
+
+### 12.4 Not done, on purpose
+
+1. **No automatic opening** (D13's rule). Part 2.
+2. **No refresh without a person.** An open case's exposures move on a refresh, a close or a
+   reopen. Keeping them in line on the release-evaluation path and on a period is part 2, and
+   so is the reading for "a new exposure reopens a closed case".
+3. **No page.** The case pages come with the Overview (I6). Until then the case is API only.
+4. **No events.** The Case-lifecycle family of D9 joins the bus at I8.
+5. **No report evidence** (`report`, D15) and no issue without a CVE. I9.
+6. **No backfill of the reason code** on Findings that existed before (reading 8).
+7. **No check that the closer is the owner** (reading 10).
+8. **A case read is not confined to a product.** Any read key reads a case whole, as it reads
+   any Governance record today (`PSIRT-CASE-READ-SCOPE-1`).
+
+### 12.5 What the tests prove
+
+Without a database, the model (`domain/psirt_case_test.go`): the vocabulary; the opening and
+its refusals; that a refresh adds, ends and brings back without deleting, and leaves a
+candidate alone when Knowledge could not be read; that a linked Finding stays linked; the
+workstream changes and the ticket rule; each refusal of the guard and all of them at once; the
+requests the guard does not judge; close, reopen, close again with the accounts superseded in
+order; the triage state.
+
+The service (`app/psirt_case_test.go`, fakes of the store, the Findings, Knowledge and
+Registry): open with its refusals and failures; the read with Knowledge not wired and with
+Knowledge failing; a release placed by Registry, by the tie, and not at all; a Finding winning
+over a tie for the same component, and the tie's answer filling a missing code; the changes;
+the refresh; the close under the guard with the refresh stored on a refusal; the reopen with a
+failing read; the duplicate that names a case that does not exist; triage.
+
+The API (`adapters/http/psirt_case_test.go`): a whole life over HTTP, 403 on every write for a
+key that is not admin, 400, 404, 409 for an existing case, for a refused
+close with its lists, and for a closed case, 503 when not wired, the actor from the key.
+The Knowledge read (`TestPSIRT_TiesOfOneCVE`, `TestGetPSIRTAssociations`) and Governance's
+client of it (`TestPSIRTTies`, `TestPSIRTTies_Errors`). The dashboard gate: a product operator
+reads the cases and cannot open, close or triage.
+
+On the embedded PostgreSQL (`psirt_case_integration_test.go`): a case saved and read back
+whole; the version refusing a stale write; a second case for one CVE refused; close, reopen
+and a corrected account kept with their versions; the list with its filters and order; the
+Findings of a CVE; the newest triage row in force; the reason code mirror with its three
+rules; migration 33 down and up.
+
+Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.2%.
+
+### 12.6 VM check (task 5.8, the part-1 half) — not run yet
+
+To be recorded here: migration 33, one case across two products opened over the API, an owner
+per workstream, a refused close with its lists, and a close with its reason. The automatic
+opening with its recorded trigger is part 2's check.
 
 ## Appendix A — Review record
 
