@@ -52,7 +52,17 @@ Case of one CVE, a workstream per product, the release exposures with their evid
 closing guard, reopening, and the triage state, all over the API and admin only. A person opens
 a case; the rule that opens one by itself (D13) is part 2. What it adds was shown to the owner
 the same day. What was built and every reading made while building it are in **section 12**.
-**Its VM check (task 5.8) is not run yet.**
+**Its VM check (task 5.8, the part-1 half) passed 2026-12-04** (section 12.6); the VM has one
+product, so one case across two products is proven by the tests only.
+
+**Step I5, part 2, is built (2026-12-04), on the same go** — D13's rule and the keeping of a
+case up to date without a person. The rule is a stored setting, **off until a person switches it
+on**, with the two triggers of D13; it acts only on what happens after the switch-on. A new
+match, a CVE becoming known exploited and a severity changing are recorded as **case signals**
+and settled by a worker: the rule opens a case, an open case is brought in line, a closed case
+is reopened on a new exposure or shows the change and stays closed. Open cases are also
+refreshed on a period. What it adds was listed for the owner with part 1. What was built and
+every reading made while building it are in **section 13**. **Its VM check is not run yet.**
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -3632,9 +3642,11 @@ sources, NVD and Red Hat: for a CVE of the last weeks NVD often has no analysed 
 yet, and Red Hat states a fixed build only once there is one. Two sources that could state a
 range are not asked: the CVE.org record Themis already stores for that CVE (its `affected`
 versions), and OSV by CVE id. What follows from it: every "cannot tell" opens a Finding (D5),
-which a person must judge by hand. Tracked as `PSIRT-GATHER-RANGE-1`. **The owner paused the
-automatic fetch on the VM the same day** (`THEMIS_PSIRT_GATHER_LIMIT=0`): the matches wait, a
-person's "Check" still fetches.
+which a person must judge by hand. Tracked as `PSIRT-GATHER-RANGE-1`. **The owner first chose
+to pause the automatic fetch on the VM and, the same day, chose to let it run**
+(`THEMIS_PSIRT_GATHER_LIMIT` is not set to 0): the waiting matches are fetched and judged, and
+those whose card states no range read "cannot tell" until a source that states a range is
+asked.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 
@@ -3826,11 +3838,198 @@ rules; migration 33 down and up.
 
 Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.2%.
 
-### 12.6 VM check (task 5.8, the part-1 half) — not run yet
+### 12.6 VM check (task 5.8, the part-1 half) — passed 2026-12-04, one part not shown
 
-To be recorded here: migration 33, one case across two products opened over the API, an owner
-per workstream, a refused close with its lists, and a close with its reason. The automatic
-opening with its recorded trigger is part 2's check.
+The owner ran one block on the VM after the merge. All over the API, with the admin key.
+
+| What was checked | What was seen |
+| --- | --- |
+| Governance migration | version 33, not dirty |
+| A case opened for the open CVE found in the most releases | state `intake`; one product, so one workstream; 62 exposures in force; 24 Findings linked |
+| The case owner and the workstream owner | both set, each one line of history |
+| A close with the reason `all_not_affected` | refused, with everything at once: 24 linked Findings have no decision, 1 workstream is not done and not accounted for; no owner missing, no product without a ticket |
+| A second case, for a CVE id tied to nothing, opened with a note | opened with no workstream |
+| That case closed with `no_exposure_confirmed` and its evidence | state `closed`, the reason kept; history `opened`, `owner_set`, `closed` |
+| The list of cases | two lines, the open case first, each with its counts of products, exposures and Findings |
+
+**Not shown: one case across two products.** The VM holds one product, so the case had one
+workstream. A workstream per product, each with its own owner, is proven by the tests of
+section 12.5 only, until an estate with two products runs this check.
+
+**Seen and kept for the case page (I6):** the history holds one line per exposure and one per
+linked Finding, so this case opened with more than 120 lines. Each line is right; a page that
+lists them one by one would hide the few lines a person looks for. The case page groups them.
+
+The first case stays open on the VM: its Findings are not decided. Part 2's check uses it.
+The automatic opening with its recorded trigger is part 2's check (section 13.6).
+
+## 13. Step I5 (part 2) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7; what it adds (the rule, and keeping the
+exposures up to date) was listed for the owner with part 1. The step adds two tables, three API
+routes, one worker and one setting, all in Governance. Knowledge and the GUI are not changed.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+### 13.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The model with no I/O: the rule and its versions, a case signal, what the rule reads about a Finding, "engine-confirmed", the rule's answer to one signal, a signal shown on a case, the new match a closed case is reopened on | `internal/governance/domain/psirt_case_rule.go` |
+| Migration 000034: `psirt_case_rules` (the settings, one row per version) and `psirt_case_signals` (the signals with what came of each) | `internal/governance/adapters/store/migrations/000034_psirt_case_rule.{up,down}.sql` |
+| The store: the setting in force and its history; a signal written in the inbox transaction, only when somebody will read it; the open signals; the read the rule judges on | `internal/governance/adapters/store/psirt_case_rule.go` |
+| The service of the setting, the four acts the system does on a case (open by rule, bring in line, reopen on a new exposure, show a change on a closed case), and the worker | `internal/governance/app/psirt_case_rule.go` (`CaseRuleService`, `CaseSignalWorker`) |
+| The two places a signal is written: a new match, and an enrichment that changes the known-exploited flag or the severity | `internal/governance/app/coordinator.go` (`OnComponentMatched`, `OnFaultlineEnriched`) |
+| The routes (table below) | `api/governance.openapi.yaml`, `internal/governance/adapters/http/psirt_case_rule.go` |
+| The setting `THEMIS_PSIRT_CASE_REFRESH_INTERVAL` | `cmd/governance/main.go`, `deploy/node.env.example` |
+| The dashboard lets only an admin session change the rule | `internal/dashboard/proxy/gate.go` |
+
+| Route | What it does |
+| --- | --- |
+| `GET /psirt/case-rule` | The setting in force (off when it was never set) and the last 20 settings |
+| `PUT /psirt/case-rule` | A new setting: on or off, and which of the two triggers. **Admin only**, the actor from the key, an optional note. 400 for "on" with no trigger |
+| `GET /psirt/case-signals` (`cve`, `limit`) | The signals, newest first, each with what came of it: `opened`, `refreshed`, `reopened`, `noted`, `none` and the reason, or still open |
+
+The setting:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `THEMIS_PSIRT_CASE_REFRESH_INTERVAL` | `1h` | How often every open case is read against its sources again. `0` or `off` switches the period off; the signals are still settled |
+
+### 13.2 The life of one signal
+
+1. **Something happens to a CVE.** Three things count: the engine records a new match
+   (`match`), an enrichment changes the known-exploited flag (`known_exploited`, with the value
+   before and after), or an enrichment moves the score into another severity bucket
+   (`severity`, with the bucket before and after). The value before is read **before** the
+   enrichment is applied, in the same inbox transaction.
+2. **It is recorded only when somebody will read it:** the CVE has a case, or the rule in force
+   is on. So with the rule off and no case, nothing is written, and **nothing that happened
+   before the switch-on is ever looked at**. The same signal still waiting is one row, so a
+   redelivered envelope or a Finding with many components leaves one. The row commits or rolls
+   back with the envelope.
+3. **A worker settles it**, off the inbox transaction, every 30 seconds, oldest first:
+
+   | The CVE has | The signal is | What happens | Recorded as |
+   | --- | --- | --- | --- |
+   | an open case | any | The case is read against its sources again (12.2 step 5); a change is also one line of its history. Stored only when something moved | `refreshed` |
+   | a closed case | a change | The change is one line of the case's history. **The case stays closed** | `noted` |
+   | a case closed as a duplicate | a new match | Nothing: the case that stays is the one to work | `none` |
+   | another closed case | a new match | When the sources show an engine match the case does not hold in force, the case is **reopened** with the release and component as the reason, and refreshed. Otherwise nothing | `reopened` or `none` |
+   | no case | any | The rule in force judges it (step 4) | `opened` or `none` with the reason |
+
+4. **The rule's answer.** It reads every Finding of the CVE. A Finding counts as
+   **engine-confirmed** when it is not resolved or archived and has a live component that is
+   open, carries the flaw (or nothing says it does not), and whose version the engine did not
+   answer "cannot tell" about. For a new match only the Finding of that match is read. Then:
+   - a `known_exploited` signal opens a case when that trigger is on, the flag **became** true
+     and the CVE is known exploited now;
+   - a `severity` signal opens one when that trigger is on, the bucket **rose into** High or
+     Critical from below, and a confirmed match reads High or Critical now;
+   - a `match` signal opens one when the CVE is known exploited (trigger on), or else when the
+     new match reads High or Critical (trigger on).
+5. **A case the rule opens** is stored like any other, in `intake` and with no owner. Its
+   opening says `rule`, the version of the setting (`case-rule v3`), the trigger, the value
+   (`high (score 82)` or `known exploited`), and where it was read from (the owner-set severity
+   of a named Finding, its original score, or the reconciled exploit signals). The actor is
+   `system:psirt-case`.
+6. **A signal that cannot be settled** (Knowledge is down, the store fails) stays open and is
+   tried again on every pass, logged once. After 24 hours it is closed `none` with "gave up"
+   and the error, logged again.
+7. **On a period** (default one hour) every open case is read against its sources again, with
+   no signal: this is what brings in a candidate tie that Knowledge stored, which raises no
+   Governance event.
+
+### 13.3 Readings made while building
+
+1. **The rule is a row, not an environment variable.** D13 calls it configuration the owner
+   sets and can switch off. It is stored in Governance and changed over the API, the way the
+   rebuild policy is (EDR-REBUILD-01): a change takes effect without a restart, names who made
+   it, and a case can name the exact setting that opened it. Settings are appended, never
+   edited.
+2. **Off means never set, too.** No row reads as off. The first setting is version 1.
+3. **"On" needs a trigger.** A rule that is on with both triggers off would read as working
+   and open nothing, so the request is refused (and the table refuses it as well).
+4. **The rule acts on what happens after the switch-on** (reading b shown to the owner).
+   Switching it on opens no case for what is already matched; a person opens those. The
+   alternative, a sweep at switch-on, would open a case for every High Finding of the estate at
+   once, which is not what "a rule may open one" asks for.
+5. **A change opens a case only when it is a rise.** Known exploited going from true to false,
+   a score falling, or High becoming Critical open nothing. High to Critical is not a rise into
+   the band: when the severity trigger was on, the case exists from the day the score entered
+   High.
+6. **A later change never closes or downgrades a case** (D13). On an open or a closed case a
+   change is one history line (`signal_changed`, with before and after) and nothing else.
+7. **Which severity is read.** The score the Finding's priority and deadline already read: the
+   owner-set one when a person set it, else the original (EDR-SCORING-01 section 7.1). The
+   bucket is the one the remediation deadline uses. Among several confirmed Findings the
+   highest score is the one named, then the lowest id, so the same facts always name the same
+   Finding. The opening says whether it was owner-set. **It does not name the feed that
+   supplied an original score**: Governance does not hold that name
+   (`PSIRT-CASE-RULE-SOURCE-1`).
+8. **A person setting a higher severity raises no signal.** The signals come from the event
+   path (a match, an enrichment). An owner-set severity is a write on another path and is not
+   hooked yet, so the rule reads an owner-set value when something else triggers and is not
+   triggered by the setting itself (`PSIRT-CASE-RULE-OWNER-SEV-1`).
+9. **Known exploited is read for the CVE.** One Finding saying so says it for all: a Finding
+   opened after the last enrichment has not been told yet.
+10. **"Cannot tell" is not engine-confirmed.** A match whose version the engine could not
+    judge opens a Finding (D5) and never a case by rule. A component with **no** recorded
+    answer counts as confirmed: a gap in the record must not hide a live vulnerability.
+11. **A new exposure reopens a closed case** (D14) is read as: a new engine match, on a
+    release and component the closed case does not hold in force. A candidate tie reopens
+    nothing, and neither does a change of a signal. The match that reopens is not required to
+    be engine-confirmed in the sense of reading 10: any new match is a new exposure to look at.
+12. **A case closed as a duplicate is never reopened by a match.** The match belongs to the
+    case that stays; reopening the duplicate would split the work again.
+13. **The rule opens a case with no owner.** Nobody was asked. The closing guard already
+    refuses a case with no owner (12.2 step 6), so it cannot be closed unseen.
+14. **The severity trigger has no setting for the band.** D13 says Critical or High.
+
+### 13.4 Not done, on purpose
+
+1. **No sweep at switch-on** (reading 4).
+2. **No signal from an owner-set severity** (reading 8).
+3. **No source name on an original score** (reading 7).
+4. **No pruning of settled signals.** Every signal with a case or with the rule on is kept
+   with its outcome (`PSIRT-CASE-SIGNAL-RETAIN-1`).
+5. **No events.** A case opened or reopened by rule publishes nothing yet; the Case-lifecycle
+   family of D9 joins the bus at I8 and I9.
+6. **No page.** The setting and the signals are API only until I6.
+7. **No report or non-CVE signal.** I9.
+
+### 13.5 What the tests prove
+
+Without a database, the model (`domain/psirt_case_rule_test.go`): when a rule acts; the
+refused settings; "engine-confirmed" for each stage, class and answer; the rule's answer for
+every kind of signal with each trigger on and off, a rise and a fall, and the Finding it names;
+a signal shown on a case; the new match of a closed case.
+
+The service and the worker (`app/psirt_case_rule_test.go`, fakes of the stores, Knowledge and
+Registry): setting and reading the rule; a signal opening a case with its recorded trigger,
+rule version and source; each "no" with its reason; an open case brought in line and stored
+only when it moved; a closed case shown a change, reopened on a new match, left closed when it
+holds the match, and left closed as a duplicate; a failure keeping the signal open, logged
+once, and given up after 24 hours; the periodic refresh; the two hooks, with the value read
+before the enrichment and no signal for a payload with no score.
+
+The API (`adapters/http/psirt_case_rule_test.go`): read, set, 403 for a key that is not admin,
+400 for "on" with no trigger, the actor from the key, the signals with their filter and limit,
+503 when not wired. The dashboard gate: a product operator reads the rule and cannot set it.
+
+On the embedded PostgreSQL (`psirt_case_rule_integration_test.go`): the versions and the
+table's own refusal; a signal recorded only with a case or with the rule on, and not after the
+rule is switched off again; one row while waiting and a new row after a settle; a second
+settle changing nothing; the lists; the signal kept or dropped with the inbox transaction and
+the state read inside it; the Findings the rule reads, with the owner-set score in force and
+retired components left out; migration 34 down and up with the cases left alone.
+
+Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.5%.
+
+### 13.6 VM check (task 5.8, the part-2 half) — not run yet
+
+To be recorded here: migration 34, the rule read as off, switched on for known exploited, a
+signal with its outcome, a case opened by rule with its recorded trigger, and an open case
+refreshed without a person.
 
 ## Appendix A — Review record
 

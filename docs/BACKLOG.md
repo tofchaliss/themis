@@ -740,15 +740,24 @@ three angles, and two of them proposed fixes that would not have worked.
   (task 4.15) was run 2026-12-04** (section 11.6): the mechanics pass; after two passes 71
   affected, 8 not affected, 103 cannot tell; 21 of 41 fetched cards state no range
   (`PSIRT-GATHER-RANGE-1` below); a new SBOM judged at once was not seen on the VM yet. The
-  owner paused the automatic fetch on the VM (`THEMIS_PSIRT_GATHER_LIMIT=0`).
+  owner let the automatic fetch run on the VM.
   **Step I5, part 1, built 2026-12-04** (section 12): the PSIRT Case in Governance. One case per
   CVE, a workstream per product, release exposures with their evidence (the engine's matches
   from Governance's own Findings, the candidates from Knowledge's new
   `GET /psirt/associations?cve=`), the closing guard, reopening, the account of a workstream
   that is not done, and a triage state per CVE. API only, every write admin only. Governance
   migration 33 (six `psirt_` tables, `finding_components.verdict_reason_code`). A person opens
-  a case; **part 2** is the rule that opens one by itself and the keeping of an open case's
-  exposures up to date. **Its VM check (task 5.8) is not run yet.** Next: I5 part 2, I6, I7.
+  a case. **Its VM check (task 5.8, the part-1 half) passed 2026-12-04** (section 12.6; one
+  product on the VM, so a case across two products rests on the tests).
+  **Step I5, part 2, built 2026-12-04** (section 13): the rule that opens a case by itself
+  (D13), a stored setting that is off until a person switches it on over
+  `PUT /psirt/case-rule`, with the triggers "severity High or Critical" and "known exploited".
+  A new match, a known-exploited change and a severity change are recorded as case signals
+  (only when the CVE has a case or the rule is on) and settled by a worker: a case opened with
+  its recorded trigger, an open case brought in line, a closed case reopened on a new exposure
+  or shown the change. Open cases are also refreshed every
+  `THEMIS_PSIRT_CASE_REFRESH_INTERVAL` (1h). Governance migration 34 (`psirt_case_rules`,
+  `psirt_case_signals`). **Its VM check is not run yet.** Next: I6, I7.
 
 - [ ] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
@@ -758,8 +767,9 @@ three angles, and two of them proposed fixes that would not have worked.
   71 affected and 8 not affected. Two sources that could state a range are not asked: the
   CVE.org record already stored for the CVE (its `affected` versions) and OSV by CVE id.
   Wanted: the owner's choice of which source joins the fetch and at which precedence. A range
-  source is a feed change, so it needs its own ask. The owner paused the automatic fetch on
-  the VM until then (`THEMIS_PSIRT_GATHER_LIMIT=0`). EDR-PSIRT-02 section 11.6.
+  source is a feed change, so it needs its own ask. First step when it is taken up: measure,
+  read-only, how many of the cards with no range CVE.org and OSV would fill. The owner let the
+  automatic fetch run on the VM meanwhile. EDR-PSIRT-02 section 11.6.
 
 - [ ] **Findings from before step I5 carry no reason code** (id `PSIRT-CODE-MIRROR-BACKFILL-1`,
   2026-12-04, left out of I5 part 1 on purpose, S4). Governance stores the engine's reason
@@ -776,6 +786,27 @@ three angles, and two of them proposed fixes that would not have worked.
   Governance record today. Wanted when product-scoped people use the case pages (I6): show a
   product-scoped reader its own product's workstream and only the count of the others.
   EDR-PSIRT-02 section 12.4.
+
+- [ ] **A case opened on an original score does not name the feed** (id
+  `PSIRT-CASE-RULE-SOURCE-1`, 2026-12-04, left out of I5 part 2 on purpose, S4). D13 asks for
+  the original score "with that source named". A case the rule opens records the trigger, the
+  value and the Finding it was read from, and says whether the severity was owner-set; for an
+  original score it does not say which feed supplied it, because Governance does not hold that
+  name. Wanted: the source of the selected score carried on the Finding (it is known in
+  Knowledge), then written into the opening. EDR-PSIRT-02 section 13.3, reading 7.
+
+- [ ] **A person setting a higher severity does not trigger the case rule** (id
+  `PSIRT-CASE-RULE-OWNER-SEV-1`, 2026-12-04, left out of I5 part 2 on purpose, S4). The case
+  signals come from a new match and from an enrichment. An owner-set severity is written on
+  another path and raises no signal, so a Finding a person raises to High opens no case by
+  rule until something else happens to the CVE. Wanted: a `severity` signal from the
+  owner-severity write. EDR-PSIRT-02 section 13.3, reading 8.
+
+- [ ] **Settled case signals are kept for ever** (id `PSIRT-CASE-SIGNAL-RETAIN-1`, 2026-12-04,
+  left out of I5 part 2 on purpose, S4). Every signal recorded while the rule is on, or for a
+  CVE with a case, stays in `psirt_case_signals` with its outcome. With the rule on, most are
+  `none`. Wanted: a retention rule for settled `none` rows; it fits with `PSIRT-RETAIN-1`.
+  EDR-PSIRT-02 section 13.4.
 
 - [ ] **A request to check a name-only match cannot be taken back** (id `PSIRT-CHECK-UNDO-1`,
   2026-12-04, left out of I4 part 2 on purpose, S4). After an admin's "Check" the match stays

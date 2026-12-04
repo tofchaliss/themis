@@ -310,6 +310,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/case-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rule that opens a PSIRT case without a person (EDR-PSIRT-02 D13), and its earlier settings. Read scope. The rule is off until a person switches it on (version 0 = never set). It opens a case only for a match the engine confirmed, on what happens after it was switched on: a new match, a CVE becoming known exploited, a severity rising to High or Critical. It never looks at what was already there, and it never closes or downgrades a case. */
+        get: operations["getPSIRTCaseRule"];
+        /** Set the rule. Admin scope. Every setting is kept and the newest is in force from that moment. A rule that is on names at least one trigger. */
+        put: operations["putPSIRTCaseRule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/case-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What happened to the CVEs a case or the rule looked at, newest first, and what came of each: the rule opened a case, an open case was brought in line, a closed case was reopened on a new exposure or shown the change, or nothing with the reason. Read scope. A signal is recorded only while the CVE has a case or the rule is on. */
+        get: operations["listPSIRTCaseSignals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/findings/{id}/scope-targets": {
         parameters: {
             query?: never;
@@ -2220,6 +2255,52 @@ export interface components {
             /** @description DEVELOPMENT identity; ignored when authenticated. */
             actor_id?: string;
         };
+        PSIRTCaseRuleVersion: {
+            /** @description 0 while nobody has ever set the rule. */
+            version: number;
+            enabled: boolean;
+            /** @description A match whose severity is Critical or High. The owner-set severity is read when a person set one, else the original score. */
+            on_severity: boolean;
+            /** @description A match of a known exploited CVE, whatever the score. */
+            on_known_exploited: boolean;
+            set_by?: string;
+            /** Format: date-time */
+            set_at?: string;
+            note?: string;
+        };
+        PSIRTCaseRule: {
+            in_force: components["schemas"]["PSIRTCaseRuleVersion"];
+            /** @description The settings, newest first. */
+            history: components["schemas"]["PSIRTCaseRuleVersion"][];
+        };
+        PSIRTCaseRuleSet: {
+            enabled: boolean;
+            on_severity?: boolean;
+            on_known_exploited?: boolean;
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTCaseSignal: {
+            /** Format: int64 */
+            id: number;
+            cve: string;
+            /** @description The Finding of a new match. */
+            finding_id?: string;
+            /** @enum {string} */
+            kind: "match" | "known_exploited" | "severity";
+            from?: string;
+            to?: string;
+            /** Format: date-time */
+            noted_at: string;
+            settled: boolean;
+            /** Format: date-time */
+            settled_at?: string;
+            /** @enum {string} */
+            outcome?: "opened" | "refreshed" | "reopened" | "noted" | "none";
+            reason?: string;
+            case_id?: string;
+        };
         PSIRTTriage: {
             cve: string;
             /** @enum {string} */
@@ -2971,6 +3052,82 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTCaseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseRule"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    putPSIRTCaseRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseRuleSet"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseRule"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listPSIRTCaseSignals: {
+        parameters: {
+            query?: {
+                cve?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseSignal"][];
+                };
+            };
+            400: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

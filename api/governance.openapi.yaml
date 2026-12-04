@@ -615,6 +615,90 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/case-rule:
+    get:
+      operationId: getPSIRTCaseRule
+      summary: >-
+        The rule that opens a PSIRT case without a person (EDR-PSIRT-02 D13), and its earlier
+        settings. Read scope. The rule is off until a person switches it on (version 0 = never
+        set). It opens a case only for a match the engine confirmed, on what happens after it
+        was switched on: a new match, a CVE becoming known exploited, a severity rising to High
+        or Critical. It never looks at what was already there, and it never closes or
+        downgrades a case.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseRule'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: putPSIRTCaseRule
+      summary: >-
+        Set the rule. Admin scope. Every setting is kept and the newest is in force from that
+        moment. A rule that is on names at least one trigger.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseRuleSet'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseRule'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/case-signals:
+    get:
+      operationId: listPSIRTCaseSignals
+      summary: >-
+        What happened to the CVEs a case or the rule looked at, newest first, and what came of
+        each: the rule opened a case, an open case was brought in line, a closed case was
+        reopened on a new exposure or shown the change, or nothing with the reason. Read scope.
+        A signal is recorded only while the CVE has a case or the rule is on.
+      parameters:
+        - name: cve
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTCaseSignal'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /findings/{id}/scope-targets:
     get:
       operationId: getScopeTargets
@@ -4046,6 +4130,88 @@ components:
         actor_id:
           type: string
           description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseRuleVersion:
+      type: object
+      required: [version, enabled, on_severity, on_known_exploited]
+      properties:
+        version:
+          type: integer
+          description: 0 while nobody has ever set the rule.
+        enabled:
+          type: boolean
+        on_severity:
+          type: boolean
+          description: A match whose severity is Critical or High. The owner-set severity is read when a person set one, else the original score.
+        on_known_exploited:
+          type: boolean
+          description: A match of a known exploited CVE, whatever the score.
+        set_by:
+          type: string
+        set_at:
+          type: string
+          format: date-time
+        note:
+          type: string
+    PSIRTCaseRule:
+      type: object
+      required: [in_force, history]
+      properties:
+        in_force:
+          $ref: '#/components/schemas/PSIRTCaseRuleVersion'
+        history:
+          type: array
+          description: The settings, newest first.
+          items:
+            $ref: '#/components/schemas/PSIRTCaseRuleVersion'
+    PSIRTCaseRuleSet:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+        on_severity:
+          type: boolean
+        on_known_exploited:
+          type: boolean
+        note:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTCaseSignal:
+      type: object
+      required: [id, cve, kind, noted_at, settled]
+      properties:
+        id:
+          type: integer
+          format: int64
+        cve:
+          type: string
+        finding_id:
+          type: string
+          description: The Finding of a new match.
+        kind:
+          type: string
+          enum: [match, known_exploited, severity]
+        from:
+          type: string
+        to:
+          type: string
+        noted_at:
+          type: string
+          format: date-time
+        settled:
+          type: boolean
+        settled_at:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          enum: [opened, refreshed, reopened, noted, none]
+        reason:
+          type: string
+        case_id:
+          type: string
     PSIRTTriage:
       type: object
       required: [cve, state]

@@ -71,6 +71,9 @@ type Governance struct {
 	// RebuildTriggers judges the recorded rebuild triggers (EDR-REBUILD-01 step R2 part 2). Nil
 	// when the Registry or the Knowledge read seam is missing.
 	RebuildTriggers *app.RebuildTriggerWorker
+	// CaseSignals settles the recorded PSIRT case signals and keeps the open cases in line with
+	// the sources (EDR-PSIRT-02 step I5 part 2). Always wired.
+	CaseSignals *app.CaseSignalWorker
 	// RebuildExpiry records recommendations that waited 7 days unanswered (EDR-REBUILD-01 D32,
 	// step R4). The composition root runs it on the cadence of the review-by timer.
 	RebuildExpiry *app.RebuildExpirySweep
@@ -217,6 +220,11 @@ func Wire(
 		cases = cases.WithEstate(reg)
 	}
 	handler = handler.WithCases(cases)
+	// The case rule and the case signals (step I5 part 2): the rule is a stored setting, off
+	// until a person switches it on. The worker settles what the event path recorded and keeps
+	// the open cases in line; the composition root runs it.
+	handler = handler.WithCaseRule(app.NewCaseRuleService(st, st, sysClock{}))
+	caseSignals := app.NewCaseSignalWorker(st, st, cases, sysClock{}, caseSignalLog{logger})
 	// The CVSS assessment (EDR-SCORING-01 S4, shadow): source ratings and the card from
 	// Knowledge, CR / IR / AR from Registry when wired (else X). It writes only its own
 	// revisions; priority, SLA and Positions never read them (EDR 8.6).
@@ -273,7 +281,7 @@ func Wire(
 	return Governance{
 		Handler:         handler.Router(),
 		Store:           st,
-		Consumer:        inbound.NewConsumer(app.NewCoordinator(write).WithEvaluations(st).WithFixNotices(st).WithRebuildTriggers(st)).WithLogger(logger),
+		Consumer:        inbound.NewConsumer(app.NewCoordinator(write).WithEvaluations(st).WithFixNotices(st).WithRebuildTriggers(st).WithCaseSignals(st)).WithLogger(logger),
 		Relay:           relay,
 		Reconcile:       app.NewReconcileService(relay),
 		Evaluations:     evaluations,
@@ -282,6 +290,7 @@ func Wire(
 		SLA:             sla,
 		FixAvailable:    app.NewFixAvailableSweep(st, sysClock{}),
 		RebuildTriggers: rebuildTriggers,
+		CaseSignals:     caseSignals,
 		RebuildExpiry:   app.NewRebuildExpirySweep(st, sysClock{}),
 		Scope:           scope,
 		Scores:          scores,
@@ -297,6 +306,16 @@ func (l evaluationLog) Error(msg, releaseID string, err error) {
 		return
 	}
 	l.logger.Error(msg, observability.String("release_id", releaseID), observability.Err(err))
+}
+
+// caseSignalLog adapts the shared logger to the case-signal worker's reporting port.
+type caseSignalLog struct{ logger *observability.Logger }
+
+func (l caseSignalLog) Error(msg, cve string, err error) {
+	if l.logger == nil {
+		return
+	}
+	l.logger.Error(msg, observability.String("cve", cve), observability.Err(err))
 }
 
 // readClient is the HTTP client for Governance's three read seams (Registry, Knowledge,
