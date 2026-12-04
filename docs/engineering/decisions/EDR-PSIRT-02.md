@@ -16,8 +16,14 @@ design above is unchanged.
 **Step I2 is built (2026-12-03), on the owner's go for that step alone** — the CVE.org enrichment
 queue: the lookup is a background job with state, attempts and last error per record, and the
 alert read makes no lookup. What was built and every reading made while building it are in
-**section 8**, with the VM check (**passed 2026-12-03**, section 8.6). **I3 to I9 are not authorised**, and O3 and O7 to O10
-stay open for their steps.
+**section 8**, with the VM check (**passed 2026-12-03**, section 8.6).
+
+**I3 to I9: the owner's go of 2026-12-04 covers them as one piece of work** ("take it up in one
+go"), so no step waits for a separate go any more. What that go does not replace: I3, I4, I5 and
+I9 each add tables or change a domain model and an API, and each is still shown to the owner
+before it is built (why, alternatives, impact, files); the gates F1 to F4 stand; and **O3 and O7
+to O10 stay open** until the owner answers them. Each step still lands as its own PR with its VM
+check. Until a step's section says it is built, it is not.
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
@@ -2624,8 +2630,35 @@ no table and changes no API answer.
 
 Where: `PSIRTService.RefreshEstate` (`internal/knowledge/app/psirt.go`), `Handler.WarmPSIRT`
 (`internal/knowledge/adapters/http/psirt.go`), the loop in `cmd/knowledge/main.go`. Tests:
-`TestPSIRT_RefreshEstate`, `TestPSIRT_OneWalkAtATimeAndReadsDoNotWait`, `TestWarmPSIRT`. VM
-check: not run yet (backlog `PSIRT-COLD-READ-1`).
+`TestPSIRT_RefreshEstate`, `TestPSIRT_OneWalkAtATimeAndReadsDoNotWait`, `TestWarmPSIRT`.
+
+**VM check — passed 2026-12-03** (the merged code, Knowledge restarted alone, nobody on the GUI
+during the waits):
+
+| What was checked | Before (8.6) | With the warm-up |
+| --- | --- | --- |
+| First warm-up after a start | — | starts by itself, done 46 seconds after the start, took 35.5 seconds |
+| 7 days, first read after a restart | 34.3 s | 0.31 s |
+| 7 days, read after 17 quiet minutes | not measured (the 30-day read was 42.5 s) | 0.26 s |
+| 30 days, first read after a restart | 8.2 s (inventory already in memory) | 10.9 s, repeat 0.35 s |
+| 30 days, read after 17 quiet minutes | 42.5 s | 10.0 s |
+| Warm-up failures in 25 minutes | — | none logged |
+| Knowledge's connections | 3 to 4 | 4 |
+
+What this says:
+
+1. **The opening view no longer waits**, after a restart and after a quiet time longer than the
+   15 minutes the inventory is kept. That was the complaint.
+2. **The inventory stays in memory without a reader.** The 30-day read after 17 quiet minutes
+   costs what the index read and the matching cost, and no walk: 10 seconds where it was 42.
+3. **The first read of a view that is not prepared is still slow**: about 10 seconds for 30 days.
+   It was 8.2 seconds in the afternoon; the stored index is larger now (every CVE.org answer is
+   its own record since the queue emptied), which is the likely reason, and it was not measured
+   apart. This is the part I3 removes. The warm-up was deliberately not widened to more views:
+   each one is another index read every 4 minutes for a view that may not be opened.
+4. **The log is quiet when it works**: one line at the first success and nothing after, so the
+   absence of a failure line is the evidence that the later rounds ran. A count of rounds is
+   not exposed (the same gap as `PSIRT-ENRICH-METRIC-1` for the queue).
 
 ## Appendix A — Review record
 

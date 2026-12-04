@@ -587,7 +587,10 @@ three angles, and two of them proposed fixes that would not have worked.
   78% unnamed rows, both fixed in #245); second round 2026-11-24 (newest CVEs cut off, CVEs
   already in Themis without products, libexpat vs expat) fixed in #247. The bulletin register
   (EDR-PSIRT-01 revision 3, design #248): B1 (Knowledge table, history, API) and B2 (Bulletins
-  tab, Bulletin column, admin form) built 2026-11-24. Next: B3 VM check.
+  tab, Bulletin column, admin form) built 2026-11-24. Next: B3 VM check. **Still not run
+  (2026-12-04): B3 steps 2 and 3**, adding, changing and removing a bulletin in the GUI and
+  reading the stored rows afterwards. Owner 2026-12-04: taken together with the small PSIRT
+  items, after steps I3 to I9 of EDR-PSIRT-02.
 
 - [x] **The PSIRT alert reads only the newest part of its window** (id `PSIRT-WINDOW-1`, found
   2026-11-30 on the test VM by the owner, S2: an alert that looks wider than it is). A CVE
@@ -638,8 +641,12 @@ three angles, and two of them proposed fixes that would not have worked.
   step is built 2026-12-03** (owner go; section 8.7): Knowledge walks the inventory in the
   background when its copy is older than 8 minutes and keeps the answer of the Overview's
   opening view ready (`THEMIS_PSIRT_WARM_INTERVAL`, default 4m); a read no longer waits for a
-  walk under way. Stays open until the VM check (the card opens fast after a quiet half hour),
-  and after that for I3, which removes the walk; the other views still cost their first read.
+  walk under way. **VM check passed 2026-12-03** (section 8.7): the opening view answers in
+  0.3 seconds right after a restart (34 before) and after 17 quiet minutes; the 30-day view's
+  first read is 10 seconds where it was 42, because the inventory is in memory and only the
+  index read and the matching are left. **Stays open for I3**, which removes the walk and that
+  remaining first read; until then the views the Overview does not open with (1 day, 30 days,
+  Critical only) cost about 10 seconds the first time and are kept 5 minutes.
 
 - [x] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
   2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
@@ -687,6 +694,12 @@ three angles, and two of them proposed fixes that would not have worked.
   enrichment queue (section 8). **I2 VM check passed 2026-12-03** (section 8.6);
   `PSIRT-LOOKUP-1` is closed, `PSIRT-COLD-READ-1` is what it left visible.
   Next: I3 (the alias list, stored candidates, the ladder), which needs its own ask.
+  **Owner 2026-12-04: I3 to I9 are taken up in one go**, with no separate go per step. The
+  ask before a step that adds a table, an API or a domain model stays (I3, I4, I5, I9), the
+  gates F1 to F4 stay, and O3 and O7 to O10 are put to the owner together. **The small items
+  wait until I9 is done** (owner, same day): `PSIRT-RETAIN-1`, `PSIRT-BACKFILL-1`,
+  `PSIRT-ENRICH-METRIC-1`, `KN-NVD-PACE-1`, `PSIRT-BULLETIN-ACTOR-1`, and the bulletin VM
+  check B3 (`GUI-PSIRT-1`).
 
 - [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
   2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13

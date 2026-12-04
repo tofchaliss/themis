@@ -11,6 +11,11 @@ before it is built (CLAUDE.md "must ask"), and **F1–F4 are gates on the steps 
 advice. The order of the sequence is not what makes an approval unnecessary: agreement at I0 is
 agreement about shape, never about a table.
 
+**Owner, 2026-12-04: I3 to I9 are taken up in one go.** No step waits for a separate go. The
+paragraph above is unchanged by it: the ask before I3, I4, I5 and I9 is still made, F1–F4 are
+still gates, the open choices are still the owner's, and each step is still its own PR with
+its VM check.
+
 ## Group 0 — I0 the record, and the condition on it
 
 - [x] 0.1 EDR-PSIRT-02 is the record this change is built from: section 4 (D1–D15) is the
