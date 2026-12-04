@@ -108,12 +108,14 @@ function Table({
   estateUnavailable,
   onAdd,
   onAlias,
+  canCheck,
 }: {
   rows: PSIRTAlert[];
   product: string;
   estateUnavailable: boolean;
   onAdd?: (cve: string) => void;
   onAlias?: (ask: AliasAsk) => void;
+  canCheck?: boolean;
 }) {
   return (
     <Paged rows={rows} size={25}>
@@ -156,7 +158,7 @@ function Table({
                   )}
                 </td>
                 <td className="py-2 pr-3">
-                  <MatchList a={a} product={product} estateUnavailable={estateUnavailable} onAlias={onAlias} />
+                  <MatchList a={a} product={product} estateUnavailable={estateUnavailable} onAlias={onAlias} canCheck={canCheck} />
                 </td>
                 <td className="py-2 pr-3">
                   {a.carded ? (
@@ -426,6 +428,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             estateUnavailable={estateUnavailable}
             onAdd={canEdit && bq.data ? (cve) => setDraft({ cve }) : undefined}
             onAlias={canEdit ? setAliasAsk : undefined}
+            canCheck={canEdit}
           />
         )}
         {draft && <BulletinForm key={draft.bulletin?.id ?? draft.cve ?? "new"} draft={draft} onClose={() => setDraft(null)} />}

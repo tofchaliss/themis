@@ -39,9 +39,12 @@ type AliasResult struct {
 	Applied bool
 }
 
-// retier ties the index to the estate again without walking it (CandidateService.Retie).
+// retier ties the index to the estate again without walking it (CandidateService.Retie), and
+// asks for a pass (CandidateService.Nudge): a confirmed name raises ties to a rung whose card
+// is fetched, and fetching is the background's work, not a request's.
 type retier interface {
 	Retie(ctx context.Context) (bool, error)
+	Nudge()
 }
 
 // AliasService records alias statements.
@@ -82,6 +85,7 @@ func (s *AliasService) Set(ctx context.Context, in AliasInput, actor string) (Al
 		if applied, err := s.ties.Retie(ctx); err == nil {
 			res.Applied = applied
 		}
+		s.ties.Nudge()
 	}
 	return res, nil
 }

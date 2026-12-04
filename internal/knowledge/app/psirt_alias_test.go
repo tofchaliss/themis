@@ -98,6 +98,18 @@ func TestAlias_SetAppliesToTheStoredTies(t *testing.T) {
 		"CVE-2026-1 r1 name:openssl-libs 3 retired:alias_rejected",
 		"CVE-2026-1 r2 name:openssl-libs 3 retired:alias_rejected",
 	})
+	// The statement wakes the loop once, however often it was made: the engine is asked about
+	// the ties it raised without waiting out the period.
+	select {
+	case <-matching.NudgeC():
+	default:
+		t.Error("an alias statement did not nudge the loop")
+	}
+	select {
+	case <-matching.NudgeC():
+		t.Error("a burst of nudges is one pass")
+	default:
+	}
 
 	// The re-tie fails: the statement is still recorded and returned.
 	store.failOn = "apply"

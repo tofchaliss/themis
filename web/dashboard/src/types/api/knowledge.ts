@@ -104,6 +104,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a name match now (admin only, EDR-PSIRT-02 D5): a match on rung 4 says only that two names are alike, so nothing is fetched for it until a person asks. This call records the request on every rung-4 match in force of the CVE and the component identity, fetches the CVE's card from the gather sources if there is none, and lets the engine give the version verdict against the inventory each release is judged from. Fetching is never judging, and the answer is never a Position: "affected" and "cannot tell" are recorded as an occurrence, which opens a Finding over the path every match takes; "not affected" opens nothing and is kept on the match. The actor is the authenticated key, never a field of the body. 400 when the CVE or the component is missing, 403 for a key without the admin scope (a product-scoped key included), 404 when no rung-4 match in force names the pair, 409 when this process does not assess (the verdict fence), 503 when no check is wired on this node. */
+        post: operations["checkPSIRTMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/bulletins": {
         parameters: {
             query?: never;
@@ -460,6 +477,23 @@ export interface components {
             /** @description Whether the stored matches already follow the statement. False when the background matching has not completed since the node started: its next pass applies it. */
             matches_updated: boolean;
         };
+        PSIRTCheckInput: {
+            cve: string;
+            /** @description The component's version-free identity, as the match states it. */
+            component_identity: string;
+        };
+        /** @description What one check did. The counts are per stored match (one per release that holds the component), and they cover every match of the CVE the engine is asked about, not only the ones just requested. */
+        PSIRTCheckResult: {
+            /** @description Stored matches of the CVE the engine looked at. */
+            matches: number;
+            /** @description 1 when the sources were asked for the CVE's card, 0 when it was there. */
+            fetched: number;
+            affected: number;
+            not_affected: number;
+            cannot_tell: number;
+            /** @description Matches with no answer yet; each says why in the alert (`pending`). */
+            waiting: number;
+        };
         /** @description The enrichment queue (EDR-PSIRT-02 D3.7). A stored record NVD left without a score or without affected names waits here until the source was asked about its CVE in the background. A waiting record is listed as NVD gave it, and one without a score is not an alert yet, so the list is not complete while `pending` is above zero. */
         PSIRTEnrichment: {
             /** @description The source the queue asks (cveorg). */
@@ -642,6 +676,28 @@ export interface components {
              * @description When Themis first stored the tie; never the CVE's publish date.
              */
             first_associated_at?: string;
+            /**
+             * @description The engine's word about the version these releases hold (EDR-PSIRT-02 D5): `affected`, `not_affected`, `cannot_tell` (the engine looked and could not decide; never counted as affected), or `unknown` while the engine has not answered. It is read from `reason_code` and is never a Position. On rung 1 it is the verdict of the engine's own match. Releases of one component with different answers are different matches.
+             * @enum {string}
+             */
+            version_status?: "affected" | "not_affected" | "cannot_tell" | "unknown";
+            /**
+             * @description The closed reason code of that verdict (O8); absent while there is none.
+             * @enum {string}
+             */
+            reason_code?: "vendor_fix_present" | "out_of_range" | "below_vendor_fix" | "in_range" | "source_matched" | "version_unreadable" | "no_range" | "no_range_for_world";
+            /**
+             * @description Why the engine has not answered yet: `card` the CVE's card is not fetched yet, `card_not_found` no source has a usable record yet (asked again later), `card_failed` a source could not be asked (asked again later), `inventory` Knowledge does not hold an inventory of the release with this component yet, `identity` the SBOM gives the component no purl to file it under, `person` a name-only match nobody asked to check. Absent when there is an answer, and on rung 1.
+             * @enum {string}
+             */
+            pending?: "card" | "card_not_found" | "card_failed" | "inventory" | "identity" | "person";
+            /**
+             * Format: date-time
+             * @description When the engine last answered for one of the releases (rungs 2 to 4).
+             */
+            checked_at?: string;
+            /** @description A person asked to check this name match. */
+            check_requested?: boolean;
         };
         RecentFaultline: {
             /**
@@ -1133,6 +1189,36 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    checkPSIRTMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCheckInput"];
+            };
+        };
+        responses: {
+            /** @description Checked. The counts say what the engine answered and what still waits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCheckResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

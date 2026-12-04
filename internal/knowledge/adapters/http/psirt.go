@@ -248,6 +248,22 @@ func toGenPSIRTMatch(m app.PSIRTMatch) gen.PSIRTMatch {
 		out.SourceName = strptr(m.SourceName)
 		out.SourceVendor = strptr(m.SourceVendor)
 	}
+	// The engine's word about the version (EDR-PSIRT-02 D5). The status is always stated, so a
+	// reader never has to tell "not asked" from "an older node": unknown says it.
+	status := gen.PSIRTMatchVersionStatus(m.VersionStatus)
+	out.VersionStatus = &status
+	if m.ReasonCode != "" {
+		code := gen.PSIRTMatchReasonCode(m.ReasonCode)
+		out.ReasonCode = &code
+	}
+	if m.Pending != "" {
+		pending := gen.PSIRTMatchPending(m.Pending)
+		out.Pending = &pending
+	}
+	out.CheckedAt = timeptr(m.CheckedAt)
+	if m.CheckRequested {
+		out.CheckRequested = &m.CheckRequested
+	}
 	return out
 }
 

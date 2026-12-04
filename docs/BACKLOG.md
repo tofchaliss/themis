@@ -729,8 +729,29 @@ three angles, and two of them proposed fixes that would not have worked.
   two admin routes to hold the estate at an older judging generation and to let it go, three
   settings, and the 24-case locking regression on a real database. **VM check passed 2026-12-04**
   (section 10.6: all 19,318 occurrence rows re-judged once, every one with a reason code, nothing
-  announced for it). Next: I4
-  part 2 (a candidate becomes a card and the engine judges it), then I5, I6, I7.
+  announced for it).
+  **Step I4, part 2, built 2026-12-04** (section 11): a match the engine is asked about gets its
+  CVE's card fetched through the existing gather and the engine's version verdict. "Same
+  package" and "Confirmed name" by themselves, "Name only" after an admin's "Check"
+  (`POST /psirt/checks`). Affected and cannot tell are recorded as an occurrence and open a
+  Finding over the existing path; not affected is kept on the match and opens nothing. A new
+  SBOM and an alias statement wake the loop. Knowledge migration 19 (table `psirt_card_gathers`,
+  ten columns on `psirt_associations`), setting `THEMIS_PSIRT_GATHER_LIMIT` (20). **Its VM check
+  (task 4.15) is not run yet.** Next: I5, I6, I7.
+
+- [ ] **A request to check a name-only match cannot be taken back** (id `PSIRT-CHECK-UNDO-1`,
+  2026-12-04, left out of I4 part 2 on purpose, S4). After an admin's "Check" the match stays
+  one the engine is asked about until the match is retired ("Not ours", or the component leaves
+  the release). The request is a recorded fact with who and when. Wanted only if a wrong click
+  turns out to cost something: an occurrence it opened is judged like any other and a Finding
+  is decided in Governance. EDR-PSIRT-02 section 11.4.
+
+- [ ] **What was asked of the sources for a match has no page** (id `PSIRT-GATHER-VIEW-1`,
+  2026-12-04, left out of I4 part 2 on purpose, S4). `psirt_card_gathers` holds, per CVE, the
+  state (`found`, `not_found`, `failed`), the attempts, the last error and the next attempt.
+  The alert states only why a match waits. Wanted: the attempts and the next attempt in the
+  match's tooltip or on the CVE page, so "asked three times, nothing there, again on Friday"
+  is readable without SQL. EDR-PSIRT-02 section 11.4.
 
 - [ ] **"Cannot tell" is a reason code on an open row, not a state** (id
   `PSIRT-VERDICT-STATE-1`, 2026-12-04, left out of I4 on purpose, S3). The engine's third

@@ -35,8 +35,15 @@ on the verdict side: the assessment contract of D9 (the three held stamps, the c
 the fence with its lowering and its audit, the bounds) and its acceptance evidence, the 13
 scenarios / 24 cases on a real database. The owner answered **O12 and O13** with it, both as
 proposed. What was built and every reading made while building it are in **section 10**, with
-the VM check (**passed 2026-12-04**, section 10.6). Part 2 (a candidate becomes a card and the
-engine judges it) follows as its own PR.
+the VM check (**passed 2026-12-04**, section 10.6).
+
+**Step I4, part 2, is built (2026-12-04), on the same go** — D5: a match the engine is asked
+about has its CVE's card fetched and the engine gives the version verdict; affected and cannot
+tell are recorded as an occurrence and open a Finding over the existing path, not affected is
+kept on the match; a name-only match waits for a person's "Check"; a new SBOM is matched and
+judged without waiting out the period. What it adds was shown to the owner the same day. What
+was built and every reading made while building it are in **section 11**. **Its VM check (task
+4.15) is not run yet.**
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -3395,6 +3402,180 @@ What this says:
    the block did not split the count by writer. Governance takes a re-announcement as a no-op.
 7. **Not seen in this block:** the start-up log line of the fence. The API answer above states
    the same decision.
+
+## 11. Step I4 (part 2) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7. The step adds one table, ten columns, one
+API route and one setting, so what it adds was shown to the owner the same day (CLAUDE.md "must
+ask"). Knowledge and the GUI only; Governance is not changed.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+What it fixes: since step I3 a match is stored with its strength, and nothing followed. A match
+on the same package said "may be present" for ever, because no card existed for the engine to
+judge. From this step the card is fetched and the engine answers.
+
+### 11.1 What exists
+
+| Part | Where |
+| --- | --- |
+| Migration 000019: the table `psirt_card_gathers` (one row per CVE: what the sources were asked, how often, what came of it, when they are asked again) and ten columns on `psirt_associations` (a person's request to check, the engine's answer with its reason code and the three stamps it was computed from, the reason to wait, when a pass last looked) | `internal/knowledge/adapters/store/migrations/000019_psirt_judgement.{up,down}.sql` |
+| The rules with no I/O: which rung fetches by itself (`RungGathers`), when the engine is asked (`Association.Judgeable`), what a page states (`Association.Answer`), which answer is recorded as an occurrence (`AssociationJudgement.OpensOccurrence`), the record of a fetch and its waits (`CardGather`) | `internal/knowledge/domain/psirt_judgement.go`, `psirt_association.go` |
+| The pass: find the card or fetch it through the existing on-demand gather, read the release's inventory, let the engine judge, record | `internal/knowledge/app/psirt_judge.go` (`CandidateJudgeService`) |
+| The store side: the matches a pass is given, the fetch record, the answer, a person's request | `internal/knowledge/adapters/store/psirt_judgement.go` |
+| `POST /psirt/checks` (**admin only**): a person asks the engine to look at a name-only match. The actor is taken from the key | `api/knowledge.openapi.yaml`, `internal/knowledge/adapters/http/psirt_check.go` |
+| A match on `GET /psirt/alerts` states `version_status` (`affected`, `not_affected`, `cannot_tell`, `unknown`), and where there is one `reason_code`, `pending`, `checked_at`, `check_requested` | `internal/knowledge/app/psirt.go`, `adapters/http/psirt.go` |
+| The loop: the judging runs after every matching pass, and the loop is woken by a new SBOM and by an alias statement | `cmd/knowledge/main.go` (`psirtMatchLoop`, `psirtJudgePass`), `adapters/store/inbox.go` (`WithAfterCommit`), `app/psirt_candidates.go` (`Nudge`) |
+| The setting `THEMIS_PSIRT_GATHER_LIMIT` (default 20; `0` or `off` = no automatic fetch) | `cmd/knowledge/main.go`, `deploy/node.env.example` |
+| The dashboard lets only an admin session send the check | `internal/dashboard/proxy/gate.go` |
+| GUI: the answer beside the strength label ("Affected", "Not affected", "Cannot tell"), what a match waits for, and a "Check" button on a name-only match for an admin | `web/dashboard/src/components/psirt-matches.tsx` |
+
+### 11.2 The life of one match after it is stored
+
+1. **Is the engine asked?** A match in force on strength 2 (same package) or 3 (a name a person
+   confirmed): yes, by itself. Strength 4 (name only): only after an admin's "Check". Strength 1
+   is the engine's own match and is judged where every match is; the page reads its reason code
+   from the occurrence row. A retired match is never asked about.
+2. **Is there a card?** If yes, go on. If not, the pass may fetch it: the automatic fetch is on
+   (`THEMIS_PSIRT_INGEST_ENABLED=1` and a limit above 0), the pass has not used up its limit, and
+   the wait on record for this CVE has run out. A person's "Check" fetches at once, whatever the
+   limit and the wait say. The fetch is the existing gather: every gather source is asked for
+   this one CVE and what it returns is folded like any source Proposal.
+3. **What came of the fetch is on record**, one row per CVE: `found`, `not_found` (every source
+   answered and none has a usable record) or `failed` (a source could not be asked), with the
+   count, the first and last attempt, who asked and when it is asked again. Not found: after 12
+   hours, then doubling up to 7 days. Failed: after 15 minutes, doubling up to 12 hours. Found:
+   never again.
+4. **Is there an inventory?** The engine judges from the SBOM of the release's inventory stamp
+   (D9), the one Knowledge correlated. No stamp, an unreadable inventory, or a component the
+   stamp's SBOM does not hold: the match waits (`inventory`). A component with no package
+   identity in the SBOM waits too (`identity`).
+5. **The engine answers** through `assessOccurrence`, the function every verdict goes through,
+   with the origin `psirt`.
+6. **Affected or cannot tell:** recorded as an occurrence through the assessment contract of
+   D9, with the card version and the inventory stamp it was computed from. The existing
+   `knowledge.component_matched` goes out and Governance opens the Finding as for any match.
+   The answer is also kept on the match.
+7. **Not affected:** kept on the match, with its code, its reason and its stamps. No occurrence
+   row, no event, no Finding.
+8. **Asked again** when the card's version, the release's inventory ordinal or the judging
+   generation is not the one the answer was computed from. A match that waits is looked at by
+   every pass, after the matches no pass has looked at yet.
+
+### 11.3 Readings made while building
+
+1. **Where "not affected" is recorded when no Finding exists.** D5 says the result "does not
+   create" a Finding and that "the occurrence is still recorded with its verdict". An occurrence
+   row in `faultline_matches` cannot do both today: recording one announces
+   `knowledge.component_matched`, which is what opens a Finding, and the row's state would be
+   open, because "not affected by the range" is a reason code on an open row and not a state
+   (`PSIRT-VERDICT-STATE-1`). So the record is the match itself: the answer, its code, its
+   reason, when it was given and the three stamps are stored on the `psirt_associations` row.
+   "Checked and fine" stays distinguishable from "never looked", which is what the sentence
+   protects. Task 4.3 words it the same way ("the evidence and the association kept in the
+   history").
+2. **A Finding that already exists is not touched by this pass.** When a match that was
+   answered "affected" is later answered "not affected", the pass writes the new answer on the
+   match and nothing else. The occurrence row it recorded earlier is re-judged by the paths
+   that re-judge every occurrence (the card fold, the re-verdict sweep), which announce a real
+   change over `knowledge.component_verdict_changed`. This is the second row of D5's table.
+3. **Fetching is bounded and opt-in.** A fetch is an outbound call per gather source, so the
+   automatic fetch needs `THEMIS_PSIRT_INGEST_ENABLED=1`, the existing opt-in for outbound
+   calls on the PSIRT path, and is bounded per pass (20). A node with no gather source wired
+   fetches nothing and its matches wait (`card`).
+4. **A person's "Check" is the opt-in for a name-only match (O3 as answered).** It records who
+   asked and when on every name-only match in force of that CVE and that component, in every
+   release and product, and judges that CVE at once. The first request is kept; asking again
+   changes no record and judges again. A request is not withdrawn: the match stays one the
+   engine is asked about until it is retired.
+5. **A check is admin only.** Fetching a card changes what every product's page shows, so a
+   product-scoped key may not start it. The same reason as for the alias list (section 9.3).
+6. **A process the verdict fence holds out judges nothing.** Its loop still ties and does not
+   judge, and `POST /psirt/checks` answers 409 and records no request it cannot serve.
+7. **A source that has nothing is not a failure, and neither is "wait".** A CVE no source has
+   yet is usually a new one. "Asked, nothing there" is stored apart from "never asked", and a
+   waiting match is never shown as not affected.
+8. **The judge reads the inventory Knowledge judges from, not the newest bytes.** The matching
+   (I3) reads the newest SBOM from Evidence; the judge reads the SBOM of the inventory stamp.
+   A match made from an SBOM whose correlation has not completed waits (`inventory`) and is
+   judged by the pass after the correlation.
+9. **A component with no package identity is not filed.** The engine files an occurrence under
+   the component's purl and never under one it made up. Such a match stays a match and says
+   why (`identity`).
+10. **"Cannot tell" opens the Finding; the label on the Finding comes with I5.** The occurrence
+    is recorded with its reason code (`no_range`, `no_range_for_world`, `version_unreadable`)
+    and the events carry it. Governance does not store the code yet, so its pages show an
+    open Finding without the words "cannot tell". The PSIRT alert shows them.
+11. **A new SBOM re-opens the question (D5 item 4) by waking the loop.** The inbox calls a
+    function after an envelope was applied and its transaction committed, never for a
+    redelivery and never inside the transaction. The loop then runs one matching pass and one
+    judging pass. A burst of uploads is a few passes: a nudge while one is pending is one pass,
+    and the loop pauses 10 seconds after each.
+12. **An alias statement wakes the loop too.** The statement re-ties the stored matches at once
+    (I3); the matches it raised to "Confirmed name" are then judged without waiting out the
+    period.
+13. **`first_associated_at` is the "newly associated" date** and is not moved by an answer, a
+    check or a fetch (I3, section 9.2).
+14. **A pass is bounded twice:** 500 matches looked at and 20 cards fetched. What it could not
+    reach is first in the next pass, because the matches are ordered by when a pass last looked.
+15. **A discarded assessment** (D9: a stamp moved, or the row could not be held) is tried again
+    in the same pass with the card read again, up to `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS`,
+    and then left for the next pass with no answer stored.
+16. **The kept alert answer is dropped only on a change.** A judging pass drops it when a match
+    states another answer or another reason to wait than before; a check always drops it.
+17. **The gather shares the NVD pace with the ingest** (`KN-NVD-PACE-1`, open). 20 fetches per
+    pass is small beside the ingest's own calls; the item stays as it is.
+
+### 11.4 Not done, on purpose
+
+1. **No label "cannot tell" in Governance** (reading 10). It comes with I5, which mirrors the
+   reason code.
+2. **No state-entry row and no `knowledge.psirt_associated` note** (task 4.5). They join the
+   write set at I8 (task 8.5), as section 10.4 says.
+3. **No way to take a check request back.** Retiring the match ends it (`PSIRT-CHECK-UNDO-1`).
+4. **No page for the fetch record.** `psirt_card_gathers` is read with SQL; the alert states the
+   reason a match waits (`PSIRT-GATHER-VIEW-1`).
+5. **No "Check" for a whole CVE or a whole product.** One click is one CVE and one component.
+
+### 11.5 What the tests prove
+
+Without a database (`internal/knowledge/app/psirt_judge_test.go`, the real gather and the real
+engine over fakes of the store, the sources and the inventory):
+
+| Test | What it proves |
+| --- | --- |
+| `TestJudge_TheThreeAnswers` | affected and cannot tell record an occurrence with the origin `psirt`, the card version and the inventory stamp; not affected records none and is kept on the match; a second pass with nothing moved changes nothing |
+| `TestJudge_NoRangeIsCannotTell` | a card with no range is "cannot tell", never "not affected" |
+| `TestJudge_WaitsForTheCard` | with the automatic fetch off, or no source wired, or the wait not run out, the match waits, says for what, and no source is asked |
+| `TestJudge_FetchesTheCard` | a pass fetches up to its limit; found, not found and failed are each on record with the count and the next attempt; a found card is judged in the same pass |
+| `TestJudge_UnusableCVEIsAFailedFetch` | an identifier the gather refuses is a failed fetch, not a crash |
+| `TestJudge_WaitsForTheInventory` | no stamp, an unreadable inventory, a component the SBOM does not hold, and a component with no purl each wait with their own reason |
+| `TestJudge_DiscardedAssessments` | a discard is tried again with the card read again, the fresh answer may be one that opens nothing, and after the bound the match is left with no answer |
+| `TestJudge_Failures` | a store fault, a fenced-out binary and a fold that could not be stored end the pass with the error; what was judged before it is stored and counted |
+| `TestJudge_Check` | a check records the request, fetches whatever the limit and the wait say, and refuses an empty input and a match that does not exist |
+
+`TestPSIRT_MatchesCarryTheEngineAnswer` proves what the alert states per match: one match per
+answer, the engine's own code on strength 1, "waits for a person" on an unasked name match.
+
+On the embedded PostgreSQL (`psirt_judgement_integration_test.go`): which matches a pass is
+given and in which order; that an answer is asked again exactly when the generation, the card
+or the inventory moved; the request kept from the first asker; the fetch record with its first
+attempt kept; the strength-1 reason code read from the live occurrence and not from a retired
+one; the inbox's after-commit call (once per applied envelope, not for a redelivery, not after
+a rollback); migration 19 down and up with the match kept.
+
+The API (`psirt_check_test.go`): 200 with the counts, the actor from the key and never the
+body, 400, 403 for a read key, 404, 409 for a held-out process and for a fence that moved, 500,
+503 when not wired, and the kept alert answer dropped. The GUI: the answer badges, the waiting
+notes, the tooltip that stops saying "the version was not compared" once the engine answered,
+and the "Check" button with its refusal shown on the row.
+
+Coverage: domain and app 100%, the store 86.9%, the HTTP adapter 97.9%.
+
+### 11.6 VM check (task 4.15) — not run yet
+
+To be recorded here: migration 19, the judging log line, a "Check" on a name-only match with
+the card fetched and the engine's answer on the row, a confirmed name judged by itself, and a
+new SBOM matched and judged without waiting out the period.
 
 ## Appendix A — Review record
 

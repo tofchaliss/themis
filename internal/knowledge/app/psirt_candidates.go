@@ -108,6 +108,8 @@ type CandidateService struct {
 	mu     sync.Mutex
 	kept   *estateSnapshot
 	status MatchingStatus
+	// nudge asks the loop that runs the passes for one now (Nudge).
+	nudge chan struct{}
 }
 
 // estateSnapshot is the estate as one walk read it.
@@ -121,8 +123,23 @@ type estateSnapshot struct {
 // NewCandidateService wires the passes. A nil estate, SBOM source or inventory reader makes
 // every pass fail with ErrCandidatesUnwired, which the status then states.
 func NewCandidateService(estate EstateProducts, sboms ReleaseSBOMSource, inventory InventoryReader, store CandidateStore, clock Clock) *CandidateService {
-	return &CandidateService{estate: estate, sboms: sboms, inventory: inventory, store: store, clock: clock}
+	return &CandidateService{estate: estate, sboms: sboms, inventory: inventory, store: store, clock: clock, nudge: make(chan struct{}, 1)}
 }
+
+// Nudge asks the loop that runs the passes to run one now instead of waiting out its period
+// (EDR-PSIRT-02 D5 item 4): a release's correlation completed, so its new inventory is to be
+// tied to the index today, or an alias statement raised ties the engine is now asked about. It
+// never blocks, and a burst of nudges while a pass is pending is one pass: what a pass does is
+// decided by what is stored, not by how often it was asked.
+func (s *CandidateService) Nudge() {
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
+}
+
+// NudgeC is the wake-up channel the composition root's loop selects on beside its period.
+func (s *CandidateService) NudgeC() <-chan struct{} { return s.nudge }
 
 // Status is how the matching is doing since this node started.
 func (s *CandidateService) Status() MatchingStatus {
