@@ -43,8 +43,9 @@ tell are recorded as an occurrence and open a Finding over the existing path, no
 kept on the match; a name-only match waits for a person's "Check"; a new SBOM is matched and
 judged without waiting out the period. What it adds was shown to the owner the same day. What
 was built and every reading made while building it are in **section 11**. **Its VM check (task
-4.15) was run 2026-12-04** (section 11.6): the mechanics pass; every answer on the VM was
-"cannot tell" because the fetched cards state no version range (`PSIRT-GATHER-RANGE-1`).
+4.15) was run 2026-12-04** (section 11.6): the mechanics pass and the engine gives the three
+answers; about half of the fetched cards state no version range, so their matches read "cannot
+tell" (`PSIRT-GATHER-RANGE-1`).
 
 **Step I5, part 1, is built (2026-12-04), on the same go** — D7 and D14 in Governance: the PSIRT
 Case of one CVE, a workstream per product, the release exposures with their evidence, the
@@ -3613,20 +3614,27 @@ Run by the owner on the test VM with the merged build.
 | The events | 5 `knowledge.component_matched`, 1 `knowledge.faultline_created`, 1 `knowledge.faultline_enriched` |
 | A second "Check" of the same | 0 matches judged, and the same event counts: nothing is announced twice |
 
-**Not seen on the VM:** an "affected" and a "not affected" answer (the tests of section 11.5
-prove them), and a new SBOM matched and judged without waiting out the period (to be looked at
-with the next real upload). Task 4.15 stays open for these two.
+**After the second pass (same day):** 41 cards fetched, all `found`; NVD answered for 41 and
+Red Hat for 40. 20 of the 41 cards state a version range, 14 a fixed version, 20 a carrier
+product. The answers: **71 affected** (`in_range`), **8 not affected** (`out_of_range`), and
+103 cannot tell (84 `no_range`, 19 `no_range_for_world`); 823 confirmed-name matches still
+wait for their card. So the engine gives the three answers on the VM. A match the engine
+answered "cannot tell" or "affected" about is the engine's own match from the next matching
+pass on (strength 1), which is where the first 84 are counted.
 
-**The finding: every one of the 84 answers is "cannot tell", with the code `no_range`.** The
-engine said what the card allows: the card states no version range. The likely cause, read
-from the code and not yet confirmed on the VM: the fetch asks the two gather sources, NVD and
-Red Hat. For a CVE of the last weeks NVD often has no analysed version range yet, and Red Hat
-states a fixed build only once there is one. Two sources that could state a range are not
-asked: the CVE.org record Themis already stores for that CVE (its `affected` versions), and
-OSV by CVE id. What follows from it: every "cannot tell" opens a Finding (D5), so the
-confirmed-name matches become open Findings a person must judge by hand, up to 20 CVEs per
-pass. `THEMIS_PSIRT_GATHER_LIMIT=0` stops the automatic fetch and leaves the matches waiting.
-Tracked as `PSIRT-GATHER-RANGE-1`.
+**Not seen on the VM yet:** a new SBOM matched and judged without waiting out the period (to
+be looked at with the next real upload). Task 4.15 stays open for it.
+
+**The finding: about half of the fetched cards state no version range.** The first pass
+fetched 20 cards and every one of its 79 answers, and the 5 of the "Check", was "cannot tell"
+with the code `no_range`. The engine said what the card allows. The fetch asks the two gather
+sources, NVD and Red Hat: for a CVE of the last weeks NVD often has no analysed version range
+yet, and Red Hat states a fixed build only once there is one. Two sources that could state a
+range are not asked: the CVE.org record Themis already stores for that CVE (its `affected`
+versions), and OSV by CVE id. What follows from it: every "cannot tell" opens a Finding (D5),
+which a person must judge by hand. Tracked as `PSIRT-GATHER-RANGE-1`. **The owner paused the
+automatic fetch on the VM the same day** (`THEMIS_PSIRT_GATHER_LIMIT=0`): the matches wait, a
+person's "Check" still fetches.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 

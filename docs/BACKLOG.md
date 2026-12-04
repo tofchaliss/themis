@@ -737,9 +737,10 @@ three angles, and two of them proposed fixes that would not have worked.
   Finding over the existing path; not affected is kept on the match and opens nothing. A new
   SBOM and an alias statement wake the loop. Knowledge migration 19 (table `psirt_card_gathers`,
   ten columns on `psirt_associations`), setting `THEMIS_PSIRT_GATHER_LIMIT` (20). **Its VM check
-  (task 4.15) was run 2026-12-04** (section 11.6): the mechanics pass; all 84 answers were
-  "cannot tell" (`PSIRT-GATHER-RANGE-1` below); "affected", "not affected" and a new SBOM judged
-  at once were not seen on the VM yet.
+  (task 4.15) was run 2026-12-04** (section 11.6): the mechanics pass; after two passes 71
+  affected, 8 not affected, 103 cannot tell; 21 of 41 fetched cards state no range
+  (`PSIRT-GATHER-RANGE-1` below); a new SBOM judged at once was not seen on the VM yet. The
+  owner paused the automatic fetch on the VM (`THEMIS_PSIRT_GATHER_LIMIT=0`).
   **Step I5, part 1, built 2026-12-04** (section 12): the PSIRT Case in Governance. One case per
   CVE, a workstream per product, release exposures with their evidence (the engine's matches
   from Governance's own Findings, the candidates from Knowledge's new
@@ -751,14 +752,14 @@ three angles, and two of them proposed fixes that would not have worked.
 
 - [ ] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
-  CVE neither states a range yet, so the engine answers "cannot tell" (`no_range`) and, by D5,
-  a Finding opens for a person to judge by hand: 84 of 84 answers on the VM. Two sources that
-  could state a range are not asked: the CVE.org record already stored for the CVE (its
-  `affected` versions) and OSV by CVE id. Wanted: first the numbers from the VM (which source
-  answered, how many cards have a range), then the owner's choice of which source joins the
-  fetch and at which precedence. A range source is a feed change, so it needs its own ask.
-  Until then `THEMIS_PSIRT_GATHER_LIMIT=0` stops the automatic fetch. EDR-PSIRT-02 section
-  11.6.
+  CVE neither may state a range yet, so the engine answers "cannot tell" (`no_range`) and, by
+  D5, a Finding opens for a person to judge by hand. Measured on the VM: 21 of 41 fetched cards
+  state no range (NVD answered for all 41, Red Hat for 40), giving 84 `no_range` answers beside
+  71 affected and 8 not affected. Two sources that could state a range are not asked: the
+  CVE.org record already stored for the CVE (its `affected` versions) and OSV by CVE id.
+  Wanted: the owner's choice of which source joins the fetch and at which precedence. A range
+  source is a feed change, so it needs its own ask. The owner paused the automatic fetch on
+  the VM until then (`THEMIS_PSIRT_GATHER_LIMIT=0`). EDR-PSIRT-02 section 11.6.
 
 - [ ] **Findings from before step I5 carry no reason code** (id `PSIRT-CODE-MIRROR-BACKFILL-1`,
   2026-12-04, left out of I5 part 1 on purpose, S4). Governance stores the engine's reason
