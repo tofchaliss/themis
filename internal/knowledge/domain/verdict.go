@@ -22,8 +22,24 @@ import "github.com/themis-project/themis/internal/kernel/value"
 // 5 = an open verdict records the vendor bounds it is BEHIND (2026-11-02, EDR-INCIDENT-01 D1) —
 // no state moves; the first judgement under this generation writes the bounds onto every open
 // row silently, so that a bound arriving AFTER it can be told apart from one that was already
-// there and announced as news.
-const VerdictGeneration = 5
+// there and announced as news ·
+// 6 = an occurrence states its closed reason code, and is assessed under the commit protocol of
+// EDR-PSIRT-02 D9 (2026-12-04, step I4) — no state moves; the first judgement under this
+// generation writes the reason code, the inventory stamp and the first assessment generation
+// onto every row, which only the sweep can do for history.
+//
+// Since step I4 this constant is the generation this binary IMPLEMENTS — a claim. The generation
+// that is authoritative for the estate is the fence row (Fence, below in fence.go), and an
+// assessment commits only while the two are equal.
+const VerdictGeneration = 6
+
+// BehindRecordedFrom is the first generation whose judgements record the bounds an open
+// occurrence is behind (generation 5, above). A fix bound is NEWS only against a judgement
+// that could have known it; one recorded on a row last judged before this generation is that
+// row's history being written down for the first time. It is a fixed point in the past, not
+// "the current generation": a later generation that changes nothing about bounds must not turn
+// every bound that arrives during its catch-up into silence.
+const BehindRecordedFrom = 5
 
 // Occurrence verdict state (EDR-VERDICT-01 D2). An occurrence is one component row matched to a
 // card on one release. Its verdict records what the vendor-fix machinery concluded about THIS
@@ -59,12 +75,116 @@ const (
 	VerdictGradeInferred VerdictGrade = "inferred"
 )
 
+// VersionStatus is the engine's word about one component and one CVE (EDR-PSIRT-02 D5): does
+// the version we hold fall under the flaw. It is derived from the reason code, never stored
+// apart from it, and it is not a Position: nothing here decides what the enterprise does.
+type VersionStatus string
+
+const (
+	// VersionAffected — the evidence says this version is affected.
+	VersionAffected VersionStatus = "affected"
+	// VersionNotAffected — the evidence says it is not: the vendor's fix is present, or the
+	// stated range excludes the version.
+	VersionNotAffected VersionStatus = "not_affected"
+	// VersionCannotTell — the engine looked and could not decide. It is never shown or counted
+	// as affected, and it never clears anything.
+	VersionCannotTell VersionStatus = "cannot_tell"
+	// VersionUnknown — nothing was judged yet (a candidate with no card, or a row judged before
+	// reason codes existed).
+	VersionUnknown VersionStatus = "unknown"
+)
+
+// VerdictReasonCode is the closed reason code stored beside an occurrence verdict (EDR-PSIRT-02
+// O8). VerdictReason is prose for a person; this is the token a filter and a label key on. One
+// code per verdict, and every code belongs to exactly one VersionStatus.
+type VerdictReasonCode string
+
+const (
+	// ReasonVendorFixPresent — cleared: the installed build carries the vendor's fix.
+	ReasonVendorFixPresent VerdictReasonCode = "vendor_fix_present"
+	// ReasonOutOfRange — the stated range for this component's world excludes the version.
+	ReasonOutOfRange VerdictReasonCode = "out_of_range"
+	// ReasonBelowVendorFix — the install was compared with a vendor fix bound and is below it.
+	ReasonBelowVendorFix VerdictReasonCode = "below_vendor_fix"
+	// ReasonInRange — the stated range for this component's world includes the version.
+	ReasonInRange VerdictReasonCode = "in_range"
+	// ReasonSourceMatched — no range of ours decides, but the feed or scanner that named the
+	// component matched this version itself.
+	ReasonSourceMatched VerdictReasonCode = "source_matched"
+	// ReasonVersionUnreadable — the component's version is empty or not one the comparator reads.
+	ReasonVersionUnreadable VerdictReasonCode = "version_unreadable"
+	// ReasonNoRange — the card states no version range at all.
+	ReasonNoRange VerdictReasonCode = "no_range"
+	// ReasonNoRangeForWorld — the card states ranges, and none decides this component: they
+	// speak about other products or ecosystems, or cannot be read.
+	ReasonNoRangeForWorld VerdictReasonCode = "no_range_for_world"
+)
+
+// Status is the version status a reason code stands for. An empty or unknown code is
+// VersionUnknown: a status is never guessed from a missing reason.
+func (c VerdictReasonCode) Status() VersionStatus {
+	switch c {
+	case ReasonVendorFixPresent, ReasonOutOfRange:
+		return VersionNotAffected
+	case ReasonBelowVendorFix, ReasonInRange, ReasonSourceMatched:
+		return VersionAffected
+	case ReasonVersionUnreadable, ReasonNoRange, ReasonNoRangeForWorld:
+		return VersionCannotTell
+	default:
+		return VersionUnknown
+	}
+}
+
+// VersionEvidence is what the engine holds about one component's version beside the vendor-fix
+// verdict: what the card's ranges for this component's world say, and whether anything else
+// vouches for the version.
+type VersionEvidence struct {
+	// Range is the verdict of the ranges that speak about this component's world.
+	Range value.RangeVerdict
+	// AnyRange reports whether the card states a range for any world at all.
+	AnyRange bool
+	// VersionReadable reports whether the comparator can read the component's version.
+	VersionReadable bool
+	// SourceMatched is true when a feed or a scanner that names the component matched this
+	// version itself. A candidate tied by name or identity alone has no such source.
+	SourceMatched bool
+}
+
+// ReasonCodeFor names why a verdict stands, from the strongest evidence down. The order is the
+// rule: a clearance outranks everything; then the vendor's own bound; then our range; then the
+// source that matched; and only when none of those speaks does the code say WHY nothing could
+// be decided. A range that excludes the version does not close the occurrence here — the state
+// stays what the vendor-fix verdict made it — it only names what the range says.
+func ReasonCodeFor(v OccurrenceVerdict, e VersionEvidence) VerdictReasonCode {
+	switch {
+	case !v.State.IsOpen():
+		return ReasonVendorFixPresent
+	case len(v.Behind) > 0:
+		return ReasonBelowVendorFix
+	case e.Range == value.RangeInRange:
+		return ReasonInRange
+	case e.Range == value.RangeOutOfRange:
+		return ReasonOutOfRange
+	case e.SourceMatched:
+		return ReasonSourceMatched
+	case !e.VersionReadable:
+		return ReasonVersionUnreadable
+	case !e.AnyRange:
+		return ReasonNoRange
+	default:
+		return ReasonNoRangeForWorld
+	}
+}
+
 // OccurrenceVerdict is the judged outcome for one occurrence: the state, the evidence grade
 // behind it, and the plain-language premise a drawer renders verbatim.
 type OccurrenceVerdict struct {
 	State  VerdictState
 	Grade  VerdictGrade
 	Reason string
+	// Code is the closed reason code (EDR-PSIRT-02 O8). Empty on a verdict nobody coded — a row
+	// judged before step I4, or a caller that records without judging.
+	Code VerdictReasonCode
 	// Behind are the vendor fix bounds this OPEN occurrence is below — the same-stream rpm
 	// bounds, or the strict apk bounds, the install was compared against and fell short of
 	// (EDR-INCIDENT-01 D1). Nil for a clearance, and nil when nothing comparable is on record

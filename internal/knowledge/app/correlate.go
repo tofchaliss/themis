@@ -75,7 +75,11 @@ type Match struct {
 	// CardVersion is the card version this occurrence was judged against (the D6 re-verdict
 	// stamp); the catch-up sweep re-judges rows whose stamp is behind their card.
 	CardVersion int
-	OccurredAt  time.Time
+	// Inventory is the inventory stamp the verdict was computed against (EDR-PSIRT-02 D9): the
+	// SBOM the component was read from and its ordinal for the release. The zero stamp is a
+	// release with no SBOM inventory. The store commits only if it is still the current one.
+	Inventory  domain.InventoryStamp
+	OccurredAt time.Time
 }
 
 // OriginDiscovery is the DetectionOrigin of every feed-correlation match, including the
@@ -108,11 +112,11 @@ type MatchRecorder interface {
 // enterprise cards, and records a match per (release, faultline, component) — emitting
 // ComponentMatched for Governance to open a Finding (EDR-GOVERNANCE-01 D5).
 type CorrelationService struct {
-	inventory InventoryReader
-	discover  PackageVulnSource
-	fold      *FaultlineService
-	matches   MatchRecorder
-	ledger    ReleaseLedger // optional: nil = no re-discovery ledger (KN-RECOR-1)
+	inventoryReader InventoryReader
+	discover        PackageVulnSource
+	fold            *FaultlineService
+	matches         MatchRecorder
+	ledger          ReleaseLedger // optional: nil = no re-discovery ledger (KN-RECOR-1)
 	// completed is optional (nil = the completion fact is not published). Production wiring
 	// always sets it; without it a context that only correlates still works exactly as before,
 	// which is the correct degradation for single-context dev and for the unit tests that
@@ -128,6 +132,39 @@ type CorrelationService struct {
 	// progress is optional (nil = silent): the per-component progress report of a correlation
 	// (OBS-CORR-1). The app ring never logs; the composition root hands in a reporter that does.
 	progress ProgressReporter
+	// The assessment contract (EDR-PSIRT-02 D9). inventory and scope are optional — nil keeps a
+	// service built without a store judging against the zero stamp, as the unit tests do;
+	// production wiring always sets both. maxDiscards bounds the recomputations of one item.
+	inventory   InventoryLedger
+	scope       AssessmentScope
+	maxDiscards int
+}
+
+// WithAssessment attaches the assessment contract's ports (EDR-PSIRT-02 D9): the inventory
+// ledger whose stamp every verdict is judged against, the scope that takes a release's
+// occurrences before its cards, and the bound on consecutive discards (below 1 = the default).
+func (s *CorrelationService) WithAssessment(inv InventoryLedger, scope AssessmentScope, maxDiscards int) *CorrelationService {
+	s.inventory, s.scope, s.maxDiscards = inv, scope, clampDiscards(maxDiscards)
+	return s
+}
+
+// beginAssessments opens the assessments of one release inside the caller's unit of work: the
+// release's occurrences first (the lock order of an assessment), then the stamp to judge
+// against. With evidenceID the SBOM is first made the release's assessment inventory — in a
+// transaction of its own, because that write is an input writer's and takes only its own row.
+func (s *CorrelationService) beginAssessments(ctx context.Context, releaseID, evidenceID string) (domain.InventoryStamp, error) {
+	if s.scope != nil {
+		if err := s.scope.LockReleaseOccurrences(ctx, releaseID); err != nil {
+			return domain.InventoryStamp{}, err
+		}
+	}
+	if s.inventory == nil {
+		return domain.InventoryStamp{}, nil
+	}
+	if evidenceID != "" {
+		return s.inventory.AdvanceInventory(ctx, releaseID, evidenceID, s.clock.Now())
+	}
+	return s.inventory.InventoryOf(ctx, releaseID)
 }
 
 // CorrelationProgress is one step of a correlation: how many of the inventory's components have
@@ -163,7 +200,8 @@ func (s *CorrelationService) report(releaseID, evidenceID string, done, total, m
 
 // NewCorrelationService wires the correlation ports.
 func NewCorrelationService(inv InventoryReader, disc PackageVulnSource, fold *FaultlineService, matches MatchRecorder, clock Clock) *CorrelationService {
-	return &CorrelationService{inventory: inv, discover: disc, fold: fold, matches: matches, clock: clock, inferredBridge: true}
+	return &CorrelationService{inventoryReader: inv, discover: disc, fold: fold, matches: matches, clock: clock,
+		inferredBridge: true, maxDiscards: DefaultMaxDiscards}
 }
 
 // WithInferredBridge sets the D4 switch (EDR-VERDICT-01) and returns the service for
@@ -255,7 +293,7 @@ type CorrelationPlan struct {
 // network round-trip (the slow, rate-limited part) happens here, outside any unit of work.
 // The returned plan is handed to ApplyCorrelation for the short write phase.
 func (s *CorrelationService) PlanCorrelation(ctx context.Context, releaseID, evidenceID string) (CorrelationPlan, error) {
-	inv, err := s.inventory.GetInventory(ctx, evidenceID)
+	inv, err := s.inventoryReader.GetInventory(ctx, evidenceID)
 	if err != nil {
 		return CorrelationPlan{}, err
 	}
@@ -344,6 +382,13 @@ func (s *CorrelationService) flagFanout(ctx context.Context, releaseID string, c
 // FoldProposal converges and RecordMatch dedups, so a re-apply records no duplicate. Returns
 // the number of new matches.
 func (s *CorrelationService) ApplyCorrelation(ctx context.Context, plan CorrelationPlan) (int, error) {
+	// The assessments of this release open first (EDR-PSIRT-02 D9): its occurrences are taken
+	// before any card is folded, and the SBOM of the plan becomes the inventory the release is
+	// judged from — so every verdict below is stamped with the inventory it was read from.
+	stamp, err := s.beginAssessments(ctx, plan.ReleaseID, plan.EvidenceID)
+	if err != nil {
+		return 0, err
+	}
 	// The re-discovery ledger (KN-RECOR-1), stamped unconditionally — a release whose plan
 	// held zero items still HAD its discovery run, and must not look eternally stale to the
 	// sweep. In the same unit of work as the matches, so ledger and matches commit together.
@@ -352,7 +397,7 @@ func (s *CorrelationService) ApplyCorrelation(ctx context.Context, plan Correlat
 			return 0, err
 		}
 	}
-	newMatches, err := s.applyDiscovered(ctx, plan.ReleaseID, plan.Items, plan.Bridge)
+	newMatches, err := s.applyDiscovered(ctx, plan.ReleaseID, plan.Items, plan.Bridge, stamp)
 	if err != nil {
 		return newMatches, err
 	}
@@ -400,7 +445,7 @@ func (s *CorrelationService) ApplyCorrelation(ctx context.Context, plan Correlat
 // work presents each observation once, which is what it is. The card read for the later copies
 // is the one the first fold (or the latest fold of another record for the same CVE) returned,
 // so every component is still judged against the reconciled card of THIS run.
-func (s *CorrelationService) applyDiscovered(ctx context.Context, releaseID string, items []PlannedMatch, bridge BridgeContext) (int, error) {
+func (s *CorrelationService) applyDiscovered(ctx context.Context, releaseID string, items []PlannedMatch, bridge BridgeContext, stamp domain.InventoryStamp) (int, error) {
 	newMatches := 0
 	folded := newRunFolds()
 	for _, item := range items {
@@ -435,31 +480,42 @@ func (s *CorrelationService) applyDiscovered(ctx context.Context, releaseID stri
 		// cleared, not dropped: "checked and fine" must be distinguishable from "never looked"
 		// (the two were indistinguishable in the live KN-VERDICT-1 investigation), and a
 		// recorded row is what a later re-judgement can revisit.
-		verdict := judgeOccurrence(f.View(), item.Component, bridge)
-		if item.Suspect != "" && verdict.State.IsOpen() {
-			// The guard's reason rides the open verdict (KN-SANITY-1), so the drawer says why
-			// this occurrence deserves a second look; a clearance stands on its own evidence.
-			// It leads the verdict's own premise (D10) rather than replacing it.
-			verdict.Reason = joinReasons(item.Suspect, verdict.Reason)
+		//
+		// Judged in a closure because the store may discard the assessment (EDR-PSIRT-02 D9):
+		// the card moved under it. Then the verdict is recomputed against the card as it stands,
+		// never committed against the one that was read.
+		build := func(card domain.Faultline) Match {
+			verdict := assessOccurrence(card.View(), item.Component, bridge, OriginDiscovery)
+			if item.Suspect != "" && verdict.State.IsOpen() {
+				// The guard's reason rides the open verdict (KN-SANITY-1), so the drawer says why
+				// this occurrence deserves a second look; a clearance stands on its own evidence.
+				// It leads the verdict's own premise (D10) rather than replacing it.
+				verdict.Reason = joinReasons(item.Suspect, verdict.Reason)
+			}
+			return Match{
+				ReleaseID: releaseID, FaultlineID: card.ID(), CVE: item.CVE.String(),
+				Component: item.Component, Score: card.View().Score(),
+				Priority: card.View().Priority(), Fixes: append([]domain.FixedVersion(nil), card.View().Fixes...),
+				Verdict:     verdict,
+				CardVersion: card.Version(),
+				Inventory:   stamp,
+				// What this match MEANS, decided against the reconciled card (D3/D5). The match is
+				// recorded either way — D2 keeps everything, because an old build inside a superseded
+				// stream genuinely does need replacing. What changes is what a consumer may SAY about
+				// it: a plan and the AI's grounding use carriers, the posture keeps the obligation.
+				ClaimClass: domain.ClassifyClaim(
+					card.View().CarrierProducts, componentPackage(item.Component), item.Component.Name),
+				DetectionOrigin: OriginDiscovery,
+				OccurredAt:      s.clock.Now(),
+			}
 		}
-		created, err := s.matches.RecordMatch(ctx, Match{
-			ReleaseID: releaseID, FaultlineID: f.ID(), CVE: item.CVE.String(),
-			Component: item.Component, Score: f.View().Score(),
-			Priority: f.View().Priority(), Fixes: append([]domain.FixedVersion(nil), f.View().Fixes...),
-			Verdict:     verdict,
-			CardVersion: f.Version(),
-			// What this match MEANS, decided against the reconciled card (D3/D5). The match is
-			// recorded either way — D2 keeps everything, because an old build inside a superseded
-			// stream genuinely does need replacing. What changes is what a consumer may SAY about
-			// it: a plan and the AI's grounding use carriers, the posture keeps the obligation.
-			ClaimClass: domain.ClassifyClaim(
-				f.View().CarrierProducts, componentPackage(item.Component), item.Component.Name),
-			DetectionOrigin: OriginDiscovery,
-			OccurredAt:      s.clock.Now(),
-		})
+		created, judged, err := recordAssessed(ctx, s.matches, s.fold, s.maxDiscards, f, build)
 		if err != nil {
 			return newMatches, err
 		}
+		// The card the verdict was judged against is the run's card from here on: recording
+		// the first match of a card advances it, and a later copy must not be judged stale.
+		folded.keep(item.CVE, judged)
 		if created {
 			newMatches++
 		}
@@ -492,7 +548,11 @@ func (s *CorrelationService) DiscoverComponents(ctx context.Context, releaseID s
 	if len(items) == 0 {
 		return 0, nil
 	}
-	return s.applyDiscovered(ctx, releaseID, items, BridgeContext{Siblings: siblings, InferredBridge: s.inferredBridge})
+	stamp, err := s.beginAssessments(ctx, releaseID, "")
+	if err != nil {
+		return 0, err
+	}
+	return s.applyDiscovered(ctx, releaseID, items, BridgeContext{Siblings: siblings, InferredBridge: s.inferredBridge}, stamp)
 }
 
 // runFolds remembers, for one applyDiscovered call, which proposals were already folded into
@@ -517,6 +577,12 @@ func (r runFolds) card(cve value.CVEID, p domain.Proposal) (domain.Faultline, bo
 		}
 	}
 	return domain.Faultline{}, false
+}
+
+// keep replaces the run's card for cve with the one a verdict was just judged against. It moves
+// no proposal: what the run has folded is unchanged, only the card it reads next is newer.
+func (r runFolds) keep(cve value.CVEID, f domain.Faultline) {
+	r.cards[cve.String()] = f
 }
 
 func (r runFolds) record(cve value.CVEID, p domain.Proposal, f domain.Faultline) {

@@ -19,20 +19,25 @@ import (
 // TWO stamps since KN-VERDICT-2: the card version catches new DATA, the generation catches new
 // LOGIC. A code change advances no card version, so without the second one a shipped rule
 // change re-judged nothing and the sweep honestly reported `rejudged:0`.
+//
+// THREE since EDR-PSIRT-02 D9: the inventory stamp catches a new SBOM. A verdict depends on the
+// inventory as much as on the card, and neither of the other two stamps says anything about it.
 
 // StaleVerdictOccurrences returns up to limit match rows needing re-judgement — those judged
-// against an older card version OR by an older generation of the judgement logic — ordered by
-// release so one sweep batch clusters its bridge-context reads. Implements
-// app.StaleOccurrenceSource.
+// against an older card version, by an older generation of the judgement logic, OR against an
+// older inventory of their release — ordered by release so one sweep batch clusters its
+// bridge-context reads. Implements app.StaleOccurrenceSource.
 func (s *Store) StaleVerdictOccurrences(ctx context.Context, generation, limit int) ([]app.StaleOccurrence, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT m.release_id, m.faultline_id, f.cve, m.component_purl,
 		       m.component_name, m.component_version, m.component_ecosystem, m.component_source,
-		       m.verdict_state
+		       m.verdict_state, m.detection_origin
 		FROM faultline_matches m
 		JOIN faultlines f ON f.id = m.faultline_id
+		LEFT JOIN release_inventory_versions r ON r.release_id = m.release_id
 		WHERE m.retired_at IS NULL
-		  AND (m.verdict_card_version < f.version OR m.verdict_generation < $1)
+		  AND (m.verdict_card_version < f.version OR m.verdict_generation < $1
+		       OR m.verdict_inventory_version < COALESCE(r.inventory_version, 0))
 		ORDER BY m.release_id, m.faultline_id, m.component_purl
 		LIMIT $2`, generation, limit)
 	if err != nil {
@@ -46,7 +51,7 @@ func (s *Store) StaleVerdictOccurrences(ctx context.Context, generation, limit i
 		var fid, state string
 		if err := rows.Scan(&o.ReleaseID, &fid, &o.CVE, &o.Component.PURL,
 			&o.Component.Name, &o.Component.Version, &o.Component.Ecosystem, &o.Component.Source,
-			&state); err != nil {
+			&state, &o.Origin); err != nil {
 			return nil, err
 		}
 		o.FaultlineID = domain.FaultlineID(fid)

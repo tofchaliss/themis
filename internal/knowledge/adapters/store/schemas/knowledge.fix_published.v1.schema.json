@@ -24,7 +24,8 @@
         "DetectionOrigin": { "type": "string" },
         "VerdictState": { "type": "string", "enum": ["open", "cleared_vendor_fix"], "description": "Always open on this event." },
         "VerdictGrade": { "type": "string", "enum": ["observed", "inferred"] },
-        "VerdictReason": { "type": "string" }
+        "VerdictReason": { "type": "string" },
+        "VerdictReasonCode": { "type": "string", "description": "The closed reason code beside the verdict (EDR-PSIRT-02 O8): vendor_fix_present | out_of_range | below_vendor_fix | in_range | source_matched | version_unreadable | no_range | no_range_for_world. Additive/omitempty: absent means not coded." }
       }
     },
     "Package": { "type": "string", "description": "The fix-attribution key the bounds were selected by: the source package for a distro component, else the name." },

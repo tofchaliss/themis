@@ -1102,6 +1102,31 @@ PGBASE=... ./scripts/range-accept-provable.sh
 PGBASE=... THEMIS_ACTOR_ID=<you> THEMIS_API_KEY=$(cat ~/.themis-keys/operator) ./scripts/range-accept-provable.sh --apply
 ```
 
+#### Going back to an older Knowledge build (the verdict fence)
+
+Since EDR-PSIRT-02 step I4 the judging generation of the estate is a row in the Knowledge
+database, and a Knowledge build writes verdicts only when that row names its own generation. A
+newer build advances the row when it starts. So after an upgrade the older build, started again,
+serves reads and judges nothing: its log says `verdict fence: this process does NOT assess`, and
+uploads wait on the bus. Going back is a deliberate act with an admin key:
+
+```sh
+# 1. read the fence: the generation of the estate, and whether a person holds it
+curl -s -H "X-API-Key: $THEMIS_API_KEY" http://127.0.0.1:8085/api/v1/verdict-fence
+# 2. hold the estate at the older generation. expected_generation is what step 1 showed.
+curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":6,"to_generation":5,"reason":"why you go back"}' http://127.0.0.1:8085/api/v1/verdict-fence/lower
+# 3. start the older build. Its log must say: verdict fence: this process assesses
+# 4. later, when the fixed newer build is ready: let go, then start the newer build
+curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":5,"reason":"fixed in the new build"}' http://127.0.0.1:8085/api/v1/verdict-fence/unpin
+```
+
+While the fence is held, a newer build that starts does not advance it and does not judge. Every
+hold and release is kept with who, when and why (the `audit` list of step 1). A verdict a newer
+build wrote before step 2 committed stays; the older build's re-verdict sweep judges those rows
+again. **The fence holds out only builds that know it**: a build from before step I4 does not
+read the row, and with `THEMIS_KNOWLEDGE_MIGRATE=1` it also refuses to start on a database whose
+migration version it does not know, so going back that far is a restore, not a rollback.
+
 Things the 2026-10-12 upgrade ran into:
 
 - **A halted stream survives an upgrade and a reboot.** The reader resumes at its cursor, re-reads

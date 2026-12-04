@@ -83,7 +83,7 @@ func TestPSIRTCandidates_IndexEngineTies(t *testing.T) {
 			{ReleaseID: "rel-c", Component: app.InventoryComponent{PURL: "pkg:rpm/distro/expat-devel@2.5", Name: "expat-devel"}},
 		} {
 			m.FaultlineID, m.CVE, m.OccurredAt = f.ID(), cve, time.Now().UTC()
-			if _, err := st.RecordMatch(ctx, m); err != nil {
+			if _, err := recordCurrent(ctx, st, m); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -349,7 +349,7 @@ func TestPSIRTCandidates_OverPostgres(t *testing.T) {
 	if _, err := aliases.Set(ctx, app.AliasInput{SourceVendor: "apache", SourceName: "http_server", ComponentIdentity: "pkg:rpm/distro/httpd@2.4.57", State: domain.AliasConfirmed, Reason: "the same server"}, "key:k1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{ReleaseID: "rel-a", FaultlineID: f.ID(), CVE: "CVE-2026-0002", OccurredAt: now,
+	if _, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-a", FaultlineID: f.ID(), CVE: "CVE-2026-0002", OccurredAt: now,
 		Component: app.InventoryComponent{PURL: "pkg:npm/dashboard@2.0.0", Name: "dashboard"}}); err != nil {
 		t.Fatal(err)
 	}

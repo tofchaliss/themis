@@ -100,8 +100,39 @@ func truncate(t *testing.T, pool *pgxpool.Pool) {
 	// correlated_releases is truncated with the rest so the KN-RECOR-1 ledger does not leak
 	// between tests: left standing, it lets a re-discovery sweep in one test drain releases
 	// another test had stamped — the sweep then counts work nobody in that test asked for.
-	if _, err := pool.Exec(context.Background(), "TRUNCATE processed_events, knowledge_watch_state, faultline_matches, knowledge_outbox, faultline_proposals, faultlines, feed_health, correlated_releases, assessment_links, rating_validations, source_rating_events, source_ratings, rating_observation_seen, rating_observations, psirt_bulletin_history, psirt_bulletins, psirt_ingest_health, psirt_ingest_checkpoints, psirt_associations, psirt_aliases, psirt_index_lines, psirt_statement_cves, psirt_source_statements RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := pool.Exec(context.Background(), "TRUNCATE processed_events, knowledge_watch_state, faultline_matches, knowledge_outbox, faultline_proposals, faultlines, feed_health, correlated_releases, release_inventory_versions, active_verdict_generation, verdict_fence_audit, assessment_links, rating_validations, source_rating_events, source_ratings, rating_observation_seen, rating_observations, psirt_bulletin_history, psirt_bulletins, psirt_ingest_health, psirt_ingest_checkpoints, psirt_associations, psirt_aliases, psirt_index_lines, psirt_statement_cves, psirt_source_statements RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatalf("truncate: %v", err)
+	}
+}
+
+// recordCurrent records a match the way every caller of RecordMatch must since EDR-PSIRT-02 D9:
+// with the card version and the inventory stamp the verdict was computed against. A test that
+// is not about staleness has not captured them, so they are read here, as they stand. A test
+// that names a card version keeps it, and is then responsible for the card being there.
+func recordCurrent(ctx context.Context, st *store.Store, m app.Match) (bool, error) {
+	if m.CardVersion == 0 {
+		card, err := st.GetByID(ctx, m.FaultlineID)
+		if err != nil {
+			return false, err
+		}
+		m.CardVersion = card.Version()
+	}
+	if m.Inventory == (domain.InventoryStamp{}) {
+		stamp, err := st.InventoryOf(ctx, m.ReleaseID)
+		if err != nil {
+			return false, err
+		}
+		m.Inventory = stamp
+	}
+	return st.RecordMatch(ctx, m)
+}
+
+// setCardVersion moves a card's version by hand: the cheapest way for a test to say "the card
+// has learned something since" without inventing what it learned.
+func setCardVersion(t *testing.T, pool *pgxpool.Pool, id domain.FaultlineID, version int) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), "UPDATE faultlines SET version=$1 WHERE id=$2", version, string(id)); err != nil {
+		t.Fatalf("set card version: %v", err)
 	}
 }
 
@@ -561,7 +592,7 @@ func TestRecordMatch(t *testing.T) {
 		ReleaseID: "rel-1", FaultlineID: id, CVE: "CVE-2024-11",
 		Component: app.InventoryComponent{PURL: "pkg:deb/debian/openssl@3.0"}, OccurredAt: time.Now().UTC(),
 	}
-	created, err := st.RecordMatch(ctx, m)
+	created, err := recordCurrent(ctx, st, m)
 	if err != nil || !created {
 		t.Fatalf("first match: created=%v err=%v", created, err)
 	}
@@ -578,7 +609,7 @@ func TestRecordMatch(t *testing.T) {
 	}
 
 	// Idempotent: the same occurrence records no new match and emits no new event.
-	created2, err := st.RecordMatch(ctx, m)
+	created2, err := recordCurrent(ctx, st, m)
 	if err != nil || created2 {
 		t.Errorf("duplicate match: created=%v err=%v, want false/nil", created2, err)
 	}
@@ -606,7 +637,7 @@ func TestRecordMatch_VerdictLifecycle(t *testing.T) {
 		Verdict:     domain.OpenVerdict(),
 		CardVersion: 1, OccurredAt: time.Now().UTC(),
 	}
-	if created, err := st.RecordMatch(ctx, m); err != nil || !created {
+	if created, err := recordCurrent(ctx, st, m); err != nil || !created {
 		t.Fatalf("first match: created=%v err=%v", created, err)
 	}
 	var state string
@@ -620,13 +651,16 @@ func TestRecordMatch_VerdictLifecycle(t *testing.T) {
 		}
 	}
 	row()
-	if state != "open" || stamp != 1 {
-		t.Fatalf("recorded verdict = %s@%d, want open@1", state, stamp)
+	// Stamped with the version the card is LEFT at: the first match advanced it to Correlated,
+	// and that advance is the recording transaction's own (EDR-PSIRT-02 D9).
+	if state != "open" || stamp != 2 {
+		t.Fatalf("recorded verdict = %s@%d, want open@2", state, stamp)
 	}
 
 	// Re-judged against a newer card with the SAME conclusion: stamp advances, no event.
+	setCardVersion(t, pool, f.ID(), 3)
 	m.CardVersion = 3
-	if created, err := st.RecordMatch(ctx, m); err != nil || created {
+	if created, err := recordCurrent(ctx, st, m); err != nil || created {
 		t.Fatalf("stamp refresh: created=%v err=%v, want false/nil", created, err)
 	}
 	row()
@@ -638,9 +672,10 @@ func TestRecordMatch_VerdictLifecycle(t *testing.T) {
 	}
 
 	// A re-judgement that CHANGES the state: row updated in place, ONE change event queued.
+	setCardVersion(t, pool, f.ID(), 4)
 	m.CardVersion = 4
 	m.Verdict = domain.ClearedVendorFix(domain.VerdictGradeObserved, "vendor fix 1.0.2k-16.el8 present")
-	if created, err := st.RecordMatch(ctx, m); err != nil || created {
+	if created, err := recordCurrent(ctx, st, m); err != nil || created {
 		t.Fatalf("re-judgement: created=%v err=%v, want false/nil (no new row)", created, err)
 	}
 	row()
@@ -682,7 +717,7 @@ func TestReverdictSweep_FullLoop(t *testing.T) {
 		PURL: "pkg:rpm/rhel/platform-python-setuptools@39.2.0-9.el8_10", Name: "platform-python-setuptools",
 		Version: "39.2.0-9.el8_10", Ecosystem: "rpm", Source: "python-setuptools",
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2025-47273",
 		Component: shadow, Verdict: domain.OpenVerdict(), CardVersion: f.Version(),
 		OccurredAt: time.Now().UTC(),
@@ -818,7 +853,7 @@ func TestAffectedReleasesAndReconcile(t *testing.T) {
 	}
 	id := f.ID()
 	for _, rel := range []string{"rel-b", "rel-a"} { // inserted out of order
-		if _, err := st.RecordMatch(ctx, app.Match{
+		if _, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: rel, FaultlineID: id, CVE: "CVE-2024-12",
 			Component: app.InventoryComponent{PURL: "pkg:deb/debian/openssl@3.0"}, OccurredAt: time.Now().UTC(),
 		}); err != nil {
@@ -894,7 +929,7 @@ func TestCardsNeedingAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: a.ID(), CVE: "CVE-2024-21", OccurredAt: time.Now().UTC(),
 		Component: app.InventoryComponent{
 			PURL: "pkg:rpm/rocky/python3-ply@3.9", Name: "python3-ply",
@@ -909,7 +944,7 @@ func TestCardsNeedingAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: b.ID(), CVE: "CVE-2024-22", OccurredAt: time.Now().UTC(),
 		Component: app.InventoryComponent{PURL: "pkg:rpm/rocky/openssl@3.0", Name: "openssl", Ecosystem: "rpm"},
 	}); err != nil {
@@ -922,7 +957,7 @@ func TestCardsNeedingAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: c.ID(), CVE: "CVE-2024-23", OccurredAt: time.Now().UTC(),
 		Component: app.InventoryComponent{PURL: "pkg:rpm/rocky/legacy@1.0"}, // no ecosystem
 	}); err != nil {
@@ -972,7 +1007,7 @@ func TestMatchesForFaultline(t *testing.T) {
 				Version: "1.9.3", Ecosystem: "rpm", Source: "apache-commons-beanutils",
 			}},
 	} {
-		if _, err := st.RecordMatch(ctx, m); err != nil {
+		if _, err := recordCurrent(ctx, st, m); err != nil {
 			t.Fatalf("record: %v", err)
 		}
 	}
@@ -1023,7 +1058,7 @@ func TestRecordMatch_OverlaysCorrectedDetail(t *testing.T) {
 		Verdict:     domain.OpenVerdict(),
 		CardVersion: 1, OccurredAt: time.Now().UTC(),
 	}
-	if created, err := st.RecordMatch(ctx, m); err != nil || !created {
+	if created, err := recordCurrent(ctx, st, m); err != nil || !created {
 		t.Fatalf("first match: created=%v err=%v", created, err)
 	}
 
@@ -1043,7 +1078,7 @@ func TestRecordMatch_OverlaysCorrectedDetail(t *testing.T) {
 	corrected := m
 	corrected.Component.Source = "binutils"
 	corrected.CardVersion = 2
-	if created, err := st.RecordMatch(ctx, corrected); err != nil || created {
+	if created, err := recordCurrent(ctx, st, corrected); err != nil || created {
 		t.Fatalf("corrected re-scan: created=%v err=%v, want false/nil (overlay, not a twin)", created, err)
 	}
 	if n := count(t, pool, "SELECT count(*) FROM faultline_matches"); n != 1 {
@@ -1061,8 +1096,9 @@ func TestRecordMatch_OverlaysCorrectedDetail(t *testing.T) {
 	// unchanged detail rides the ordinary stamp-refresh path.
 	poorer := corrected
 	poorer.Component.Source = ""
+	setCardVersion(t, pool, f.ID(), 5)
 	poorer.CardVersion = 5
-	if _, err := st.RecordMatch(ctx, poorer); err != nil {
+	if _, err := recordCurrent(ctx, st, poorer); err != nil {
 		t.Fatal(err)
 	}
 	row()
@@ -1110,9 +1146,9 @@ func TestReclassifySweep_FullLoop(t *testing.T) {
 		PURL: "pkg:maven/com.other/unrelated@1.0", Name: "unrelated", Version: "1.0", Ecosystem: "maven",
 	}
 	for _, c := range []app.InventoryComponent{carrier, bystander} {
-		if _, err := st.RecordMatch(ctx, app.Match{
+		if _, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2023-31122",
-			Component: c, Verdict: domain.OpenVerdict(), CardVersion: f.Version(),
+			Component: c, Verdict: domain.OpenVerdict(),
 			OccurredAt: time.Now().UTC(),
 		}); err != nil {
 			t.Fatal(err)
@@ -1198,7 +1234,7 @@ func TestStaleVerdictOccurrences_LogicGenerationCountsAsStaleness(t *testing.T) 
 	comp := app.InventoryComponent{
 		PURL: "pkg:pypi/setuptools@39.2.0", Name: "setuptools", Version: "39.2.0", Ecosystem: "pypi",
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2025-47273",
 		Component: comp, Verdict: domain.OpenVerdict(),
 		OccurredAt: time.Now().UTC(),
@@ -1259,7 +1295,7 @@ func TestRecordMatch_ConfirmingRejudgementAdvancesTheLogicGeneration(t *testing.
 	comp := app.InventoryComponent{
 		PURL: "pkg:pypi/setuptools@39.2.0", Name: "setuptools", Version: "39.2.0", Ecosystem: "pypi",
 	}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2025-47273",
 		Component: comp, Verdict: domain.OpenVerdict(), OccurredAt: time.Now().UTC(),
 	}); err != nil {
@@ -1284,7 +1320,7 @@ func TestRecordMatch_ConfirmingRejudgementAdvancesTheLogicGeneration(t *testing.
 	}
 
 	// Re-judge it to the SAME conclusion, exactly as the sweep does.
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2025-47273",
 		Component: comp, Verdict: domain.OpenVerdict(), CardVersion: cardVersion,
 		OccurredAt: time.Now().UTC(),
@@ -1337,7 +1373,7 @@ func TestRetireDuplicateIdentity_FullLoop(t *testing.T) {
 	// only record of something real and retiring it would delete evidence, not a duplicate.
 	lonely := app.InventoryComponent{PURL: "app:inhouse-agent@3.1.0", Name: "inhouse-agent", Version: "3.1.0"}
 	for _, c := range []app.InventoryComponent{canonical, raw, lonely} {
-		if _, err := st.RecordMatch(ctx, app.Match{
+		if _, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2023-31122",
 			Component: c, Verdict: domain.OpenVerdict(), OccurredAt: time.Now().UTC(),
 		}); err != nil {
@@ -1537,7 +1573,7 @@ func TestRecordMatch_ReasonOnlyChangeIsWrittenAndMirrored(t *testing.T) {
 		t.Helper()
 		v := domain.OpenVerdict()
 		v.Reason = reason
-		if _, err := st.RecordMatch(ctx, app.Match{
+		if _, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: "CVE-2025-47273",
 			Component: comp, Verdict: v, OccurredAt: time.Now().UTC(),
 		}); err != nil {
@@ -1594,7 +1630,7 @@ func TestRecordMatch_FixPublishedOnNewBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	kernel := app.InventoryComponent{PURL: "pkg:rpm/redhat/kernel@4.18.0-553.el8_10", Name: "kernel", Version: "4.18.0-553.el8_10", Ecosystem: "rpm"}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: f.ID(), CVE: cve, Component: kernel,
 		Verdict: domain.OpenVerdict(), CardVersion: f.Version(), OccurredAt: time.Now().UTC(),
 	}); err != nil {
@@ -1673,10 +1709,13 @@ func TestRecordMatch_FixPublishedOnNewBound(t *testing.T) {
 		t.Errorf("FixPublished after a confirming sweep = %d, want still 2", n)
 	}
 
-	// The upgrade shape: a row judged under the previous logic generation never recorded its
-	// bounds. Its first judgement under this one writes them and announces NOTHING.
+	// The upgrade shape: a row last judged BEFORE bounds were recorded never recorded its
+	// bounds. Its first judgement after that writes them and announces NOTHING. The line is
+	// the generation that introduced bounds, not "the previous generation": a later generation
+	// that changes nothing about bounds must not silence the fixes that arrive during its own
+	// catch-up (the next block).
 	if _, err := pool.Exec(ctx, "UPDATE faultline_matches SET verdict_generation=$1, verdict_behind='{}' WHERE component_purl=$2",
-		domain.VerdictGeneration-1, kernel.PURL); err != nil {
+		domain.BehindRecordedFrom-1, kernel.PURL); err != nil {
 		t.Fatal(err)
 	}
 	if rejudged, _, _, err := rs.Sweep(ctx); err != nil || rejudged != 1 {
@@ -1688,11 +1727,26 @@ func TestRecordMatch_FixPublishedOnNewBound(t *testing.T) {
 	if n := published(); n != 2 {
 		t.Errorf("FixPublished after the upgrade sweep = %d, want still 2 — history is not news", n)
 	}
+	// A row judged under an OLDER generation that already recorded bounds (every row, the day a
+	// new generation ships): a bound that arrives before the catch-up reaches the row is news.
+	if _, err := pool.Exec(ctx, "UPDATE faultline_matches SET verdict_generation=$1 WHERE component_purl=$2",
+		domain.BehindRecordedFrom, kernel.PURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.FoldProposal(ctx, cveID(t, cve), vulnFactsFixedFor(t, "redhat", "kernel", "0:4.18.0-553.90.1.el8_10")); err != nil {
+		t.Fatal(err)
+	}
+	if rejudged, _, _, err := rs.Sweep(ctx); err != nil || rejudged != 1 {
+		t.Fatalf("catch-up sweep = %d/%v, want the one row", rejudged, err)
+	}
+	if n := published(); n != 3 {
+		t.Errorf("FixPublished for a bound that arrived during a generation catch-up = %d, want 3", n)
+	}
 	// And a cleared row records the empty set.
 	patched := app.InventoryComponent{PURL: "pkg:rpm/redhat/kernel@4.18.0-553.80.1.el8_10", Name: "kernel", Version: "4.18.0-553.80.1.el8_10", Ecosystem: "rpm"}
-	if _, err := st.RecordMatch(ctx, app.Match{
+	if _, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-2", FaultlineID: f.ID(), CVE: cve, Component: patched,
-		Verdict: domain.ClearedVendorFix(domain.VerdictGradeObserved, "vendor fix present"), CardVersion: 9, OccurredAt: time.Now().UTC(),
+		Verdict: domain.ClearedVendorFix(domain.VerdictGradeObserved, "vendor fix present"), OccurredAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1707,7 +1761,7 @@ func TestRecordMatch_FixPublishedOnNewBound(t *testing.T) {
 		t.Fatalf("rel-1 verdicts = %+v err %v", open1, err)
 	}
 	if v := open1[0]; v.CVE != cve || v.PURL != kernel.PURL || v.Version != kernel.Version || v.Ecosystem != "rpm" ||
-		!v.State.IsOpen() || len(v.Behind) != 2 || v.FaultlineID != string(f.ID()) {
+		!v.State.IsOpen() || len(v.Behind) != 3 || v.FaultlineID != string(f.ID()) {
 		t.Errorf("rel-1 verdict = %+v", v)
 	}
 	if cleared, err := st.ReleaseMatchVerdicts(ctx, "rel-2"); err != nil || len(cleared) != 1 ||

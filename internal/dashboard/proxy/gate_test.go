@@ -99,6 +99,11 @@ func TestGate_ScopeMatrix(t *testing.T) {
 		{"product op CANNOT state an alias", productOp, http.MethodPost, "/api/knowledge/psirt/aliases", http.StatusForbidden},
 		{"product op reads the alias list", productOp, http.MethodGet, "/api/knowledge/psirt/aliases", http.StatusOK},
 		{"admin states an alias", adminOp, http.MethodPost, "/api/knowledge/psirt/aliases", http.StatusOK},
+		// EDR-PSIRT-02 D9: the verdict fence is read by anyone and changed by an admin only.
+		{"product op CANNOT lower the verdict fence", productOp, http.MethodPost, "/api/knowledge/verdict-fence/lower", http.StatusForbidden},
+		{"product op CANNOT unpin the verdict fence", productOp, http.MethodPost, "/api/knowledge/verdict-fence/unpin", http.StatusForbidden},
+		{"product op reads the verdict fence", productOp, http.MethodGet, "/api/knowledge/verdict-fence", http.StatusOK},
+		{"admin lowers the verdict fence", adminOp, http.MethodPost, "/api/knowledge/verdict-fence/lower", http.StatusOK},
 		{"admin edits a bulletin", adminOp, http.MethodPut, "/api/knowledge/psirt/bulletins/b-1", http.StatusOK},
 		// EDR-SCORING-01 OS4: setting or removing an owner-set severity is admin only, enforced
 		// here for the same reason. Reading it and the preview (records nothing) stay reads.

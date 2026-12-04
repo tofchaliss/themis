@@ -26,7 +26,8 @@
           "DetectionOrigin": { "type": "string", "description": "Which engine produced the match: `discovery` or `scanner/<name>` (bare `scanner` when the report names no engine). Display provenance, never authority; absent on older payloads (KN-SCAN-2). Additive/omitempty." },
           "VerdictState": { "type": "string", "enum": ["open", "cleared_vendor_fix"], "description": "The occurrence verdict (EDR-VERDICT-01 D2): what the fixed-verdict machinery concluded about THIS occurrence. Absent = open, the fail-safe direction. Additive/omitempty." },
           "VerdictGrade": { "type": "string", "enum": ["observed", "inferred"], "description": "Evidence strength behind a clearance (EDR-VERDICT-01 D3, EDR-TRUST-01 vocabulary): `observed` = direct evidence, `inferred` = a labeled same-inventory match. Set only when cleared. Additive/omitempty." },
-          "VerdictReason": { "type": "string", "description": "Plain-language premise of the verdict, rendered verbatim by a drawer. Additive/omitempty." }
+          "VerdictReason": { "type": "string", "description": "Plain-language premise of the verdict, rendered verbatim by a drawer. Additive/omitempty." },
+          "VerdictReasonCode": { "type": "string", "description": "The closed reason code beside the verdict (EDR-PSIRT-02 O8): vendor_fix_present | out_of_range | below_vendor_fix | in_range | source_matched | version_unreadable | no_range | no_range_for_world. Additive/omitempty: absent means not coded." }
         }
       }
     },

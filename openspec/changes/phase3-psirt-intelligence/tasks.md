@@ -206,8 +206,9 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   - the **order in which startup evaluates a pinned fence**, pin first (PSIRT-R10) — 4.9;
   - that the regression **asserts the isolation level at runtime** rather than asserting that it
     is documented (PSIRT-R12) — scenario S9 of 4.11.
-- [ ] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
-  is a domain-model change**.
+- [x] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
+  is a domain-model change**. *(Shown 2026-12-04, on the owner's go of that day for I4 to I7.
+  I4 lands as two PRs: part 1 is 4.5 to 4.13a — EDR section 10 — and part 2 is 4.2 to 4.4.)*
 - [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
   the component, the rung, what matched on what, the evidence and `first_associated_at` — which is
   **not** `published`, because a CVE from last month can become ours today. For a candidate,
@@ -224,19 +225,21 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 - [ ] 4.4 **A new SBOM re-opens the question** (D5.4): when a release's correlation completes its
   inventory is checked against the index, so an old CVE that only now meets a component becomes a
   candidate with today's association date — the "newly associated" the Overview filters on.
-- [ ] 4.5 **F4, the write set.** All six commit in one Knowledge transaction or none does: the
+- [x] 4.5 **F4, the write set.** All six commit in one Knowledge transaction or none does: the
   occurrence verdict (`verdict_state`, `verdict_grade`, `verdict_reason`); the staleness stamps it
   was judged against (`verdict_card_version`, `verdict_generation`); the newly minted
   `assessment_generation`; the `assessment_input_digest` it was minted for; the state-entry row
   `(association_id, verdict:<status>@<generation>)`; and the outbox notes
   `knowledge.component_verdict_changed` and `knowledge.psirt_associated`. The generation is
   **minted, never derived from content** — a digest is an identity, never a currency — and an
-  unchanged recalculation mints nothing, writes nothing and announces nothing.
-- [ ] 4.6 **F4, the stamps.** The card's optimistic `version` (`000001_knowledge`), the occurrence's
+  unchanged recalculation mints nothing, writes nothing and announces nothing. *(Part 1: four
+  of the six. The state-entry row and the `knowledge.psirt_associated` note join this same
+  transaction at I8, task 8.5 — EDR section 10.4.)*
+- [x] 4.6 **F4, the stamps.** The card's optimistic `version` (`000001_knowledge`), the occurrence's
   `verdict_generation` (`000009_match_verdict_generation`) and the one new stamp, a per-release
   **`inventory_version`** — the ordinal of the SBOM Knowledge judges from, not the newest bytes
   Evidence holds. Evidence being ahead is **lag, not inconsistency**.
-- [ ] 4.7 **F4, the commit protocol** (D9, in order): capture the three stamps and the component
+- [x] 4.7 **F4, the commit protocol** (D9, in order): capture the three stamps and the component
   identity and the SBOM id they were read from; **compute the verdict outside any transaction**
   (the EDR-EVENTBUS-01 D5 phase separation — a write transaction held across the reads pins the
   cluster's `pg_snapshot_xmin` and stalls every bus reader); open the transaction and take the
@@ -248,7 +251,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   that committed *before* this transaction took its shared locks** (4.0a): once the locks are held
   the snapshot cannot move, so a writer that is merely waiting does not make a held snapshot
   stale, and the assessment commits.
-- [ ] 4.7a **F4, the isolation level and the failure paths — stated, not inherited** (PSIRT-R7).
+- [x] 4.7a **F4, the isolation level and the failure paths — stated, not inherited** (PSIRT-R7).
   The assessment transaction and every input-writer transaction run at **`READ COMMITTED`**, and
   the contract says so instead of leaving it to the driver: no `pgx.TxOptions` or `IsoLevel`
   appears anywhere under `internal/`, so every store in this repository already runs at the
@@ -274,7 +277,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   - every failure path ends identically: **nothing committed, no generation minted, no state entry
     and no outbox note** — the write set is all-or-nothing (4.5), so there is no partial outcome
     to reason about.
-- [ ] 4.7b **F4, the two bounds, as named parameters with defaults** (PSIRT-R11) — "bounded" is
+- [x] 4.7b **F4, the two bounds, as named parameters with defaults** (PSIRT-R11) — "bounded" is
   not a value, and an undefined bound is an implementer's choice made silently. Named in the
   convention the other knobs use, documented inline in `deploy/node.env.example` (CONVENTIONS.md
   R2), and **agreed with the owner at I4 before implementation**, like O3 and O8:
@@ -287,7 +290,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
   Neither side waits indefinitely, so neither can be blocked forever by the other, and both
   outcomes are failures with a defined shape rather than a hang.
-- [ ] 4.8 **F4, the input writer's own contract**: content and stamp advance in **one**
+- [x] 4.8 **F4, the input writer's own contract**: content and stamp advance in **one**
   transaction, with the exclusive lock held for the whole of it, so no assessment can read new
   content under an old stamp. For the inventory that transaction is Knowledge's own record that
   this SBOM is the release's current assessment inventory **plus** the `inventory_version`
@@ -297,7 +300,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   the **next** assessment necessary (4.0a). The writer is never expected to cancel an assessment
   that was current when it committed. Its own wait is bounded too, with its own timeout and a
   retry rather than a discard — 4.7b.
-- [ ] 4.9 **F4, the fence.** `active_verdict_generation` as a single-row table (migration up and
+- [x] 4.9 **F4, the fence.** `active_verdict_generation` as a single-row table (migration up and
   down) plus `verdict_fence_audit`; the binary's implemented generation becomes a *claim*, not the
   authority. Seeding by the first process to reach it (`ON CONFLICT (id) DO NOTHING`, then the row
   under `FOR UPDATE` and the **same** three-way comparison, so the seed path has no separate
@@ -314,7 +317,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
   The three pinned rows are the record's own table, not new policy. The startup path contains no
   branch that can lower the fence, and none that can advance a **pinned** one.
-- [ ] 4.10 **F4, the administrative lowering.** The fence records whether its value was chosen
+- [x] 4.10 **F4, the administrative lowering.** The fence records whether its value was chosen
   deliberately — `pinned`, `pinned_by`, `pinned_at`, `pinned_reason`, a reason required
   (`actorProvenance`, D6). While pinned, only an exact match assesses and **nothing advances** (the
   evaluation order is in 4.9), so a deploy of a higher generation refuses rather than undoing the
@@ -331,7 +334,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   nothing an assessment can observe, and a lowering that has *committed* is seen by every
   assessment that takes the lock after it. The rollback therefore binds from its commit onward,
   which is what 4.13a asks the owner about.
-- [ ] 4.11 **F4's acceptance evidence — the PostgreSQL concurrency regression.** One
+- [x] 4.11 **F4's acceptance evidence — the PostgreSQL concurrency regression.** One
   **integration-level** test. Two words are used strictly, because an ambiguous count cannot be an
   acceptance gate: a **scenario** is one logical concurrency property, and a **test case** is one
   concrete transaction ordering with its asserted result. D9's table has thirteen rows — twelve
@@ -373,11 +376,11 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   outbox, where **stale means an assessment whose input snapshot had already moved at its own
   commit**. A commit that held its locks through revalidation is by definition not stale, which is
   why 2a, 4b, 5a and 6e-i assert a commit rather than a discard.
-- [ ] 4.12 The regression drives **real database locking, not stubbed lock calls**: two concurrent
+- [x] 4.12 The regression drives **real database locking, not stubbed lock calls**: two concurrent
   transactions on one database, against the embedded PostgreSQL the repository already uses
   (`-tags=integration`, `make test-integration`), because the property under test is a property of
   the database. **The gate is this test, not a reading of the paragraph.**
-- [ ] 4.12a **The ordering in each case is established deterministically, never by a sleep**
+- [x] 4.12a **The ordering in each case is established deterministically, never by a sleep**
   (PSIRT-R9) — otherwise a case passes while exercising the opposite order, or neither. Two
   dedicated connections and a goroutine, as
   `internal/registry/adapters/store/uniqueness_migration_integration_test.go` already does, whose
@@ -402,10 +405,11 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
   A case that cannot establish 1–3 within its deadline **fails** rather than passing. No case
   concludes anything from elapsed time; the catalog poll loop is the only place a sleep appears.
-- [ ] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
+- [x] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
   and whether a closed reason code is stored beside the occurrence verdict so "cannot tell" can be
-  labelled and filtered.
-- [ ] 4.13a **An open point for the owner, raised by 4.0a and not answered here** (revision 19
+  labelled and filtered. *(Both answered 2026-12-04 as proposed. The reason code of O8 is built
+  in part 1; O3 is used by part 2.)*
+- [x] 4.13a **An open point for the owner, raised by 4.0a and not answered here** (revision 19
   of the record raises it as **O12**, and the defaults of 4.7b as **O13**): because the lock order decides, a change binds **from its own commit
   onward** — so the verdict and notification that cases 2a, 4b, 5a and 6e-i commit stand after the
   input advance, the fence advance or the rollback that was waiting behind them. The question is
@@ -415,9 +419,10 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   defined scope (which occurrences, how far back) and would have to un-send notifications that are
   already out, which nothing in this design can do; the re-judge sweep already revisits those
   occurrences and judges them at the pinned generation, which is the repair the design has. The
-  decision is the owner's, asked with I4 like O3 and O8.
+  decision is the owner's, asked with I4 like O3 and O8. *(Answered 2026-12-04: **O12 accepted as
+  non-retroactive, O13 the three defaults as proposed** — "Yes, both as proposed".)*
 - [ ] 4.14 Coverage registration; `make check` and `make vet-tags` green (the latter type-checks
-  the integration-tagged regression).
+  the integration-tagged regression). *(Green for part 1; ticked with part 2.)*
 - [ ] 4.15 VM check: a candidate becomes a card, the engine gives the three verdicts, a new SBOM
   produces a "newly associated" row, and a verdict transition is announced **once** — never on a
   recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as

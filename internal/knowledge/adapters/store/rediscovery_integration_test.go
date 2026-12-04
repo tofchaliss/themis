@@ -80,7 +80,7 @@ func TestCorrelatedReleaseLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed card: %v", err)
 	}
-	if _, err := s.RecordMatch(ctx, app.Match{ReleaseID: "rel-scan", FaultlineID: card.ID(), CVE: "CVE-2024-1", Component: app.InventoryComponent{PURL: "pkg:rpm/redhat/binutils@1"}, OccurredAt: t0}); err != nil {
+	if _, err := recordCurrent(ctx, s, app.Match{ReleaseID: "rel-scan", FaultlineID: card.ID(), CVE: "CVE-2024-1", Component: app.InventoryComponent{PURL: "pkg:rpm/redhat/binutils@1"}, OccurredAt: t0}); err != nil {
 		t.Fatalf("seed match: %v", err)
 	}
 	n, err := s.BackfillScannerReleases(ctx, t0.Add(30*time.Minute))

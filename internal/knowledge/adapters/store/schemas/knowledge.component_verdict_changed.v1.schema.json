@@ -24,7 +24,8 @@
         "DetectionOrigin": { "type": "string" },
         "VerdictState": { "type": "string", "enum": ["open", "cleared_vendor_fix"], "description": "The NEW state. Absent = open (fail-safe)." },
         "VerdictGrade": { "type": "string", "enum": ["observed", "inferred"] },
-        "VerdictReason": { "type": "string" }
+        "VerdictReason": { "type": "string" },
+        "VerdictReasonCode": { "type": "string", "description": "The closed reason code beside the verdict (EDR-PSIRT-02 O8): vendor_fix_present | out_of_range | below_vendor_fix | in_range | source_matched | version_unreadable | no_range | no_range_for_world. Additive/omitempty: absent means not coded." }
       }
     },
     "OccurredAt": { "type": "string", "format": "date-time" }

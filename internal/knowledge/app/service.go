@@ -38,6 +38,12 @@ type RatingRecorder interface {
 	Record(ctx context.Context, cve value.CVEID, in domain.ObservationInput) error
 }
 
+// GetByID loads a card as it stands now. It is what an assessment the store discarded is
+// recomputed from (EDR-PSIRT-02 D9): the card moved, so the verdict is judged again.
+func (s *FaultlineService) GetByID(ctx context.Context, id domain.FaultlineID) (domain.Faultline, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
 // WithRatings wires the optional rating recorder. Every feed path folds through FoldProposal,
 // so this is the one place a feed's ratings reach the rating store.
 func (s *FaultlineService) WithRatings(r RatingRecorder) *FaultlineService {

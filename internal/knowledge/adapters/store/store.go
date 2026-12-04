@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -62,10 +63,28 @@ func schemaRefFor(eventType string) string {
 // Store is the Knowledge Faultline aggregate repository.
 type Store struct {
 	pool *pgxpool.Pool
+	// generation is the judging-logic generation this binary IMPLEMENTS (EDR-PSIRT-02 D9). It
+	// stamps every verdict, and an assessment commits only while the fence row equals it. It is
+	// a field so that the concurrency regression can be two binaries at once; production never
+	// sets it to anything but domain.VerdictGeneration.
+	generation int
+	// The bounded waits of the assessment protocol (see assessment.go).
+	assessTimeout time.Duration
+	inputTimeout  time.Duration
+	inputBackoff  time.Duration
+	// observe is the regression's window on a live transaction (see assessment.go); nil in
+	// production.
+	observe func(ctx context.Context, point string, tx pgx.Tx)
 }
 
 // New builds a Store over the given pool.
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{
+		pool: pool, generation: domain.VerdictGeneration,
+		assessTimeout: DefaultAssessmentLockTimeout, inputTimeout: DefaultInputLockTimeout,
+		inputBackoff: defaultInputBackoff,
+	}
+}
 
 // rowQuerier is the read subset shared by *pgxpool.Pool and pgx.Tx.
 type rowQuerier interface {
@@ -177,22 +196,29 @@ func (s *Store) load(ctx context.Context, column, arg string) (domain.Faultline,
 // existing card is updated under optimistic concurrency (WHERE version=prevVersion),
 // returning app.ErrConcurrent on a mismatch. Newly-appended proposals are inserted by
 // sequence with ON CONFLICT DO NOTHING, so a retry re-persists only the new tail.
+//
+// Save is the card's INPUT WRITER (EDR-PSIRT-02 D9). Its first statement on an existing card is
+// the UPDATE that takes the row exclusively and advances content and version together, so an
+// assessment holding the card shared makes it wait, and one that asks afterwards reads the
+// whole new card or the whole old one. The wait is bounded: in a transaction of its own it is
+// asked again, and after the last attempt reports app.ErrInputBusy with nothing written.
 func (s *Store) Save(ctx context.Context, f domain.Faultline, created bool, prevVersion int, notes []app.OutboxNote) error {
 	viewRaw, err := marshalView(f.View())
 	if err != nil {
 		return err
 	}
-
 	// Join the inbox unit of work when one rides the context (EB-06), so the aggregate
 	// write commits atomically with the envelope claim; otherwise own a fresh transaction.
-	tx, own, err := s.beginOrJoin(ctx)
-	if err != nil {
-		return err
+	if tx, joined := txFromCtx(ctx); joined {
+		return assessmentFailure(s.save(ctx, tx, f, created, prevVersion, viewRaw, notes), false)
 	}
-	if own {
-		defer func() { _ = tx.Rollback(ctx) }()
-	}
+	return s.writeInput(ctx,
+		func() string { return fmt.Sprintf("card %s at version %d", f.ID(), prevVersion) },
+		func(tx pgx.Tx) error { return s.save(ctx, tx, f, created, prevVersion, viewRaw, notes) })
+}
 
+func (s *Store) save(ctx context.Context, tx pgx.Tx, f domain.Faultline, created bool, prevVersion int, viewRaw []byte, notes []app.OutboxNote) error {
+	s.at(ctx, pointCardBegin, tx)
 	now := time.Now().UTC()
 	if created {
 		// Guard the INSERT with a savepoint: a duplicate-CVE unique violation (a concurrent
@@ -231,6 +257,7 @@ func (s *Store) Save(ctx context.Context, f domain.Faultline, created bool, prev
 			return app.ErrConcurrent
 		}
 	}
+	s.at(ctx, pointCardWritten, tx)
 
 	// Only the new tail is written. Proposals are append-only and `seq` is their index, so
 	// everything below the stored maximum is already there. Re-sending the whole history made
@@ -270,11 +297,7 @@ func (s *Store) Save(ctx context.Context, f domain.Faultline, created bool, prev
 			return err
 		}
 	}
-
-	if own {
-		return tx.Commit(ctx)
-	}
-	return nil // the inbox unit of work owns the commit
+	return nil // the caller commits: writeInput for an own transaction, the inbox for a joined one
 }
 
 // matchedComponentOf renders one Match as its wire component, verdict included
@@ -294,15 +317,17 @@ func matchedComponentOf(m app.Match) domain.MatchedComponent {
 		Ecosystem: m.Component.Ecosystem, Source: m.Component.Source,
 		ClaimClass: m.ClaimClass, DetectionOrigin: m.DetectionOrigin,
 		VerdictState: m.Verdict.State, VerdictGrade: m.Verdict.Grade, VerdictReason: m.Verdict.Reason,
+		VerdictReasonCode: m.Verdict.Code,
 	}
 }
 
 // The verdict-logic generation is stamped HERE rather than carried on app.Match, deliberately
 // (KN-VERDICT-2). Every judgement in a running binary comes from one judgeOccurrence, so the
-// constant is always the truth about what produced this verdict; putting it on Match would make
-// three callers repeat the same value and let a forgotten field mark a fresh row permanently
-// stale. The stamp is written on every path that writes verdict_card_version, and resets with
-// it — the two stamps answer the same question about different inputs.
+// generation the Store was built for is always the truth about what produced this verdict;
+// putting it on Match would make three callers repeat the same value and let a forgotten field
+// mark a fresh row permanently stale. The stamp is written on every path that writes
+// verdict_card_version, and resets with it — the two stamps answer the same question about
+// different inputs.
 
 // RecordMatch records a release-component match idempotently (D3). On a new match it stores
 // the occurrence WITH its verdict (EDR-VERDICT-01 D2), advances the card to Correlated
@@ -313,6 +338,14 @@ func matchedComponentOf(m app.Match) domain.MatchedComponent {
 // actually changed, the row is updated and a ComponentVerdictChanged event is queued (D6);
 // when only the judged-against card version advanced, the stamp alone is refreshed silently.
 // Rows are never deleted — a clearance is recorded state, not a removal.
+//
+// It is the ASSESSMENT of EDR-PSIRT-02 D9 (gate F4), steps 3 to 7 of the commit protocol; the
+// caller did steps 1 and 2 — it captured the card version and the inventory stamp on the Match
+// and computed the verdict outside any transaction. The verdict is committed only if those
+// inputs, and this binary's judging generation, are still the authoritative ones while the
+// transaction HOLDS them. Otherwise nothing is written — no verdict, no generation, no event —
+// and the error says which: app.ErrAssessmentStale (recompute), app.ErrAssessmentBusy (a lock
+// was not granted in time; recompute) or app.ErrAssessmentFenced (do not recompute).
 func (s *Store) RecordMatch(ctx context.Context, m app.Match) (bool, error) {
 	// Join the inbox unit of work when one rides the context (EB-06); correlation fans out
 	// over an SBOM's components, so every match for one EvidenceRegistered shares one tx.
@@ -322,172 +355,135 @@ func (s *Store) RecordMatch(ctx context.Context, m app.Match) (bool, error) {
 	}
 	if own {
 		defer func() { _ = tx.Rollback(ctx) }()
+		// The bounded wait. A joined unit of work was bounded when it was opened (inbox.go).
+		if err := setLockTimeout(ctx, tx, s.assessTimeout); err != nil {
+			return false, err
+		}
 	}
-
-	newState := m.Verdict.State
-	if newState == "" {
-		newState = domain.VerdictOpen // an unjudged caller records a live match, exactly as before
+	s.at(ctx, pointAssessmentBegin, tx)
+	created, err := s.assess(ctx, tx, m)
+	if err != nil {
+		return false, assessmentFailure(err, own)
 	}
+	if own {
+		if err := tx.Commit(ctx); err != nil {
+			return false, assessmentFailure(err, own)
+		}
+	}
+	return created, nil // a joined unit of work owns the commit
+}
 
-	var oldState, oldReason string
-	var oldStamp int64
-	var oldGeneration int
-	var oldName, oldVersion, oldEco, oldSource string
-	var oldBehind []string
-	err = tx.QueryRow(ctx, `
+// recordedOccurrence is an occurrence row as it stood when the assessment took it.
+type recordedOccurrence struct {
+	state, reason, code, origin string
+	cardStamp                   int64
+	generation                  int
+	name, version, eco, source  string
+	behind                      []string
+	assessment                  int64
+	digest                      string
+	inventoryVersion            int64
+}
+
+// assess is steps 3 to 7 inside the transaction.
+func (s *Store) assess(ctx context.Context, tx pgx.Tx, m app.Match) (bool, error) {
+	// Step 3: the occurrence row, so no second assessment of it can interleave from here on.
+	var old recordedOccurrence
+	exists := true
+	err := tx.QueryRow(ctx, `
 		SELECT verdict_state, verdict_reason, verdict_card_version, verdict_generation,
 		       component_name, component_version, component_ecosystem, component_source,
-		       verdict_behind
+		       verdict_behind, assessment_generation, assessment_input_digest,
+		       verdict_inventory_version, verdict_reason_code, detection_origin
 		FROM faultline_matches
 		WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3 FOR UPDATE`,
 		m.ReleaseID, string(m.FaultlineID), m.Component.PURL).
-		Scan(&oldState, &oldReason, &oldStamp, &oldGeneration, &oldName, &oldVersion, &oldEco, &oldSource, &oldBehind)
-	behind := behindOf(m.Verdict)
+		Scan(&old.state, &old.reason, &old.cardStamp, &old.generation,
+			&old.name, &old.version, &old.eco, &old.source,
+			&old.behind, &old.assessment, &old.digest,
+			&old.inventoryVersion, &old.code, &old.origin)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		// New occurrence: insert with its verdict and stamp, advance the card, emit the event.
+		exists = false // a new occurrence: there is no row to take, and the card is taken exclusively instead
 	case err != nil:
 		return false, err
-	default:
-		// Existing occurrence — and a dedup hit is a NEW OBSERVATION of the same occurrence,
-		// not merely a duplicate to swallow (KN-SCAN-4a). The recorded component detail is
-		// overlaid with the incoming observation where it differs: last observation wins,
-		// except that a non-empty recorded field is never blanked by an empty incoming one
-		// (a poorer observation must not erase attribution a better one supplied).
-		//
-		// Why this exists, measured 2026-09-10: a broken converter recorded 492 occurrences
-		// with component_source = "Managed by the Package Manager" (the CSV's file_path).
-		// componentPackage() prefers source, the recorded identity was immutable, so every
-		// re-judgement asked the feeds about a package of that literal name — permanently
-		// unclearable — and re-uploading the CORRECTED report deduped here and healed nothing.
-		name := overlayField(oldName, m.Component.Name)
-		version := overlayField(oldVersion, m.Component.Version)
-		eco := overlayField(oldEco, m.Component.Ecosystem)
-		source := overlayField(oldSource, m.Component.Source)
-		detailChanged := name != oldName || version != oldVersion || eco != oldEco || source != oldSource
-
-		// A CHANGE is a semantic one — open became cleared or cleared re-opened; the empty
-		// string a pre-feature row may hold reads as open (D2).
-		if domain.VerdictState(oldState).IsOpen() != newState.IsOpen() {
-			if _, uerr := tx.Exec(ctx, `
-				UPDATE faultline_matches
-				SET verdict_state=$4, verdict_grade=$5, verdict_reason=$6, verdict_card_version=$7,
-				    verdict_generation=$8,
-				    component_name=$9, component_version=$10, component_ecosystem=$11, component_source=$12,
-				    verdict_behind=$13
-				WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3`,
-				m.ReleaseID, string(m.FaultlineID), m.Component.PURL,
-				string(newState), string(m.Verdict.Grade), m.Verdict.Reason, m.CardVersion,
-				domain.VerdictGeneration,
-				name, version, eco, source, behind); uerr != nil {
-				return false, uerr
-			}
-			changed := domain.ComponentVerdictChanged{
-				FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
-				Component: matchedComponentOf(m), OccurredAt: m.OccurredAt.UTC(),
-			}
-			if qerr := s.queueOutbox(ctx, tx, app.EventComponentVerdictChanged, string(m.FaultlineID), changed, m.OccurredAt); qerr != nil {
-				return false, qerr
-			}
-			// A re-opened row (cleared → open again) is behind whatever it is behind NOW, and the
-			// bounds it was behind before it was cleared were announced then (or were never
-			// news); so the fix alert fires only on the same-state path below.
-		} else if reasonChanged := m.Verdict.Reason != oldReason; reasonChanged ||
-			int64(m.CardVersion) > oldStamp || oldGeneration < domain.VerdictGeneration || detailChanged ||
-			!equalStrings(behind, oldBehind) {
-			// Same conclusion: refresh the stamps so the catch-up sweep does not re-judge a
-			// current row, and persist any corrected detail. A detail-only correction resets
-			// them to 0 instead — the corrected identity may judge differently against
-			// knowledge the card already holds, and a stale stamp is precisely what invites
-			// the sweep to find out. No event — the verdict has not changed yet.
-			//
-			// The GENERATION term is load-bearing, and its absence was measured live
-			// (2026-09-17, first VM run of KN-VERDICT-2): a row that is version-current but
-			// generation-stale satisfies neither of the other two conditions, so no UPDATE ran,
-			// verdict_generation stayed behind, and the row stayed stale. The sweep re-judged
-			// the same 200 rows every 2 minutes forever — `rejudged:200 changed:0` on every
-			// sweep while `stale` sat at 1558 of 1569. Correct verdicts, zero progress, and it
-			// would never have converged.
-			//
-			// A confirming re-judgement under NEW logic is exactly the case this branch exists
-			// for: the conclusion did not change, and that fact is itself the thing worth
-			// recording.
-			stamp := m.CardVersion
-			generation := domain.VerdictGeneration
-			if detailChanged {
-				// Both stamps reset together: the corrected identity may judge differently
-				// against knowledge the card already holds, and a current GENERATION stamp
-				// would keep the sweep away just as effectively as a current version stamp.
-				stamp, generation = 0, 0
-			}
-			// The premise is refreshed with the stamps (D10): a same-state re-judgement under
-			// new logic, or against a card that learned a bound, can change WHY a row is open
-			// or cleared without changing WHETHER. Governance mirrors the three verdict
-			// columns verbatim, so a new premise travels as the same event a state change
-			// does — otherwise the drawer, which reads Governance, keeps showing the old text
-			// (or none: every pre-D10 open row carries an empty reason).
-			if _, uerr := tx.Exec(ctx, `
-				UPDATE faultline_matches
-				SET verdict_card_version=$4, verdict_generation=$5,
-				    component_name=$6, component_version=$7, component_ecosystem=$8, component_source=$9,
-				    verdict_reason=$10, verdict_behind=$11
-				WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3`,
-				m.ReleaseID, string(m.FaultlineID), m.Component.PURL, stamp, generation,
-				name, version, eco, source, m.Verdict.Reason, behind); uerr != nil {
-				return false, uerr
-			}
-			// A published fix (EDR-INCIDENT-01 D1): the row stays open, but it is now behind a
-			// bound the previous judgement did not know. Announced only when the previous
-			// judgement COULD have known it — a row judged under an older logic generation
-			// never recorded its bounds, so its first recording is history, not news (the
-			// 2026-11-02 upgrade would otherwise announce every open row on the estate).
-			if newState.IsOpen() && oldGeneration >= domain.VerdictGeneration {
-				if added := m.Verdict.NewlyBehind(oldBehind); len(added) > 0 {
-					published := domain.FixPublished{
-						FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
-						Component: matchedComponentOf(m),
-						Package:   componentPackageOf(m.Component), Ecosystem: m.Component.Ecosystem,
-						Fixes: added, Advisories: m.Verdict.Advisories, OccurredAt: m.OccurredAt.UTC(),
-					}
-					if qerr := s.queueOutbox(ctx, tx, app.EventFixPublished, string(m.FaultlineID), published, m.OccurredAt); qerr != nil {
-						return false, qerr
-					}
-				}
-			}
-			if reasonChanged {
-				changed := domain.ComponentVerdictChanged{
-					FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
-					Component: matchedComponentOf(m), OccurredAt: m.OccurredAt.UTC(),
-				}
-				if qerr := s.queueOutbox(ctx, tx, app.EventComponentVerdictChanged, string(m.FaultlineID), changed, m.OccurredAt); qerr != nil {
-					return false, qerr
-				}
-			}
-		}
-		if own {
-			return false, tx.Commit(ctx) // already matched — idempotent
-		}
-		return false, nil
 	}
 
-	if _, err := tx.Exec(ctx, `
+	// Step 4: the three inputs, held from here to the end of the transaction.
+	held, err := s.holdInputs(ctx, tx, m, !exists)
+	if err != nil {
+		return false, err
+	}
+	s.at(ctx, pointAssessmentHeld, tx)
+
+	// Step 5: currency, against stamps that can no longer move.
+	if err := s.revalidate(m, held); err != nil {
+		return false, err
+	}
+
+	// Steps 6 and 7: materiality, then the write set.
+	if !exists {
+		return s.insertOccurrence(ctx, tx, m, held)
+	}
+	return false, s.updateOccurrence(ctx, tx, m, old, held)
+}
+
+// judgedState is the state a Match records: an unjudged caller records a live match.
+func judgedState(m app.Match) domain.VerdictState {
+	if m.Verdict.State == "" {
+		return domain.VerdictOpen
+	}
+	return m.Verdict.State
+}
+
+// insertOccurrence records a new occurrence: its verdict, its stamps and its FIRST assessment
+// generation, the card's advance to Correlated, and the ComponentMatched note.
+func (s *Store) insertOccurrence(ctx context.Context, tx pgx.Tx, m app.Match, held heldInputs) (bool, error) {
+	// The row is stamped with the card version it leaves behind: the advance to Correlated
+	// below is this transaction's own, and changes nothing a verdict reads. Stamping the
+	// version it found would make every new row stale by one the moment it committed.
+	cardVersion := held.cardVersion
+	if held.advances {
+		cardVersion++
+	}
+	digest := domain.AssessmentInput{
+		CardVersion: cardVersion, LogicGeneration: s.generation, EvidenceID: held.inventory.EvidenceID,
+		PURL: m.Component.PURL, Name: m.Component.Name, Version: m.Component.Version,
+		Ecosystem: m.Component.Ecosystem, Source: m.Component.Source,
+	}.Digest()
+
+	ct, err := tx.Exec(ctx, `
 		INSERT INTO faultline_matches
 			(release_id, faultline_id, component_purl, matched_at,
 			 component_name, component_version, component_ecosystem, component_source,
 			 verdict_state, verdict_grade, verdict_reason, verdict_card_version, verdict_generation,
-			 verdict_behind)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			 verdict_behind,
+			 assessment_generation, assessment_input_digest, verdict_inventory_version,
+			 verdict_evidence_id, verdict_reason_code, detection_origin)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14, 1,$15,$16,$17,$18,$19)
+		ON CONFLICT (release_id, faultline_id, component_purl) DO NOTHING`,
 		m.ReleaseID, string(m.FaultlineID), m.Component.PURL, m.OccurredAt,
 		m.Component.Name, m.Component.Version, m.Component.Ecosystem, m.Component.Source,
-		string(newState), string(m.Verdict.Grade), m.Verdict.Reason, m.CardVersion,
-		domain.VerdictGeneration, behindOf(m.Verdict)); err != nil {
+		string(judgedState(m)), string(m.Verdict.Grade), m.Verdict.Reason, cardVersion,
+		s.generation, behindOf(m.Verdict),
+		digest, held.inventory.Version, held.inventory.EvidenceID,
+		string(m.Verdict.Code), strings.TrimSpace(m.DetectionOrigin))
+	if err != nil {
 		return false, err
 	}
+	if ct.RowsAffected() == 0 {
+		// Another assessment recorded this occurrence after this one looked for it and before
+		// it held the card. That one decided; this one read a world without the row.
+		return false, fmt.Errorf("%w: occurrence %s / %s / %s was recorded by another assessment",
+			app.ErrAssessmentStale, m.ReleaseID, m.FaultlineID, m.Component.PURL)
+	}
 
-	if _, err := tx.Exec(ctx, `
-		UPDATE faultlines SET stage='correlated', version=version+1, updated_at=now()
-		WHERE id=$1 AND stage IN ('created','enriched')`, string(m.FaultlineID)); err != nil {
-		return false, err
+	if held.advances {
+		if _, err := tx.Exec(ctx, `
+			UPDATE faultlines SET stage='correlated', version=version+1, updated_at=now()
+			WHERE id=$1 AND stage IN ('created','enriched')`, string(m.FaultlineID)); err != nil {
+			return false, err
+		}
 	}
 
 	event := domain.ComponentMatched{
@@ -504,11 +500,161 @@ func (s *Store) RecordMatch(ctx context.Context, m app.Match) (bool, error) {
 	if err := s.queueOutbox(ctx, tx, app.EventComponentMatched, string(m.FaultlineID), event, m.OccurredAt); err != nil {
 		return false, err
 	}
+	return true, nil
+}
 
-	if own {
-		return true, tx.Commit(ctx)
+// updateOccurrence re-judges an occurrence that is already recorded.
+func (s *Store) updateOccurrence(ctx context.Context, tx pgx.Tx, m app.Match, old recordedOccurrence, held heldInputs) error {
+	newState := judgedState(m)
+	behind := behindOf(m.Verdict)
+	code := string(m.Verdict.Code)
+
+	// A dedup hit is a NEW OBSERVATION of the same occurrence, not merely a duplicate to
+	// swallow (KN-SCAN-4a). The recorded component detail is overlaid with the incoming
+	// observation where it differs: last observation wins, except that a non-empty recorded
+	// field is never blanked by an empty incoming one (a poorer observation must not erase
+	// attribution a better one supplied).
+	//
+	// Why this exists, measured 2026-09-10: a broken converter recorded 492 occurrences
+	// with component_source = "Managed by the Package Manager" (the CSV's file_path).
+	// componentPackage() prefers source, the recorded identity was immutable, so every
+	// re-judgement asked the feeds about a package of that literal name — permanently
+	// unclearable — and re-uploading the CORRECTED report deduped here and healed nothing.
+	name := overlayField(old.name, m.Component.Name)
+	version := overlayField(old.version, m.Component.Version)
+	eco := overlayField(old.eco, m.Component.Ecosystem)
+	source := overlayField(old.source, m.Component.Source)
+	detailChanged := name != old.name || version != old.version || eco != old.eco || source != old.source
+	// The origin is which engine FIRST named the occurrence: a recorded one is never replaced,
+	// an empty one (a row from before the column) is filled by whoever observes it next.
+	origin := old.origin
+	if origin == "" {
+		origin = strings.TrimSpace(m.DetectionOrigin)
 	}
-	return true, nil // the inbox unit of work owns the commit
+
+	// Step 6: is this a NEW assessment? The digest is over the inputs as they are HELD and the
+	// component as it will be STORED, so a retried or repeated assessment computes the same
+	// value, finds it recorded, and mints nothing.
+	digest := domain.AssessmentInput{
+		CardVersion: held.cardVersion, LogicGeneration: s.generation, EvidenceID: held.inventory.EvidenceID,
+		PURL: m.Component.PURL, Name: name, Version: version, Ecosystem: eco, Source: source,
+	}.Digest()
+	recorded := domain.VerdictState(old.state)
+	assessment := old.assessment
+	mints := domain.MintsGeneration(old.digest, digest, recorded, newState)
+	if mints {
+		assessment++
+	}
+
+	// A CHANGE is a semantic one — open became cleared or cleared re-opened; the empty
+	// string a pre-feature row may hold reads as open (D2).
+	if recorded.IsOpen() != newState.IsOpen() {
+		if _, err := tx.Exec(ctx, `
+			UPDATE faultline_matches
+			SET verdict_state=$4, verdict_grade=$5, verdict_reason=$6, verdict_card_version=$7,
+			    verdict_generation=$8,
+			    component_name=$9, component_version=$10, component_ecosystem=$11, component_source=$12,
+			    verdict_behind=$13,
+			    assessment_generation=$14, assessment_input_digest=$15, verdict_inventory_version=$16,
+			    verdict_evidence_id=$17, verdict_reason_code=$18, detection_origin=$19
+			WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3`,
+			m.ReleaseID, string(m.FaultlineID), m.Component.PURL,
+			string(newState), string(m.Verdict.Grade), m.Verdict.Reason, held.cardVersion,
+			s.generation,
+			name, version, eco, source, behind,
+			assessment, digest, held.inventory.Version,
+			held.inventory.EvidenceID, code, origin); err != nil {
+			return err
+		}
+		changed := domain.ComponentVerdictChanged{
+			FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
+			Component: matchedComponentOf(m), OccurredAt: m.OccurredAt.UTC(),
+		}
+		// A re-opened row (cleared → open again) is behind whatever it is behind NOW, and the
+		// bounds it was behind before it was cleared were announced then (or were never
+		// news); so the fix alert fires only on the same-state path below.
+		return s.queueOutbox(ctx, tx, app.EventComponentVerdictChanged, string(m.FaultlineID), changed, m.OccurredAt)
+	}
+
+	// Same conclusion. The unchanged recalculation writes NOTHING: same inputs, same stamps,
+	// same premise. Every term is load-bearing, and the absence of one was measured live
+	// (2026-09-17, first VM run of KN-VERDICT-2): a row that was version-current but
+	// generation-stale satisfied no condition, so no UPDATE ran, verdict_generation stayed
+	// behind, and the sweep re-judged the same 200 rows every 2 minutes forever —
+	// `rejudged:200 changed:0` on every sweep, correct verdicts, zero progress. So a row is
+	// left alone only when ALL THREE stamps are current, and the stamps are the queue.
+	current := old.cardStamp == int64(held.cardVersion) && old.generation == s.generation &&
+		old.inventoryVersion == held.inventory.Version
+	reasonChanged := m.Verdict.Reason != old.reason
+	if !mints && current && !reasonChanged && code == old.code && equalStrings(behind, old.behind) &&
+		!detailChanged && origin == old.origin {
+		return nil
+	}
+
+	// A confirming re-judgement — under new logic, against a newer card or a newer inventory —
+	// is exactly the case this branch exists for: the conclusion did not change, and that fact
+	// is itself the thing worth recording. The stamps are refreshed so the catch-up sweep does
+	// not re-judge a current row.
+	stamp, generation := held.cardVersion, s.generation
+	if detailChanged {
+		// A detail-only correction resets the stamps instead, and the digest with them: the
+		// verdict in hand was computed for the component as OBSERVED, and the row now holds
+		// the component as OVERLAID, which may judge differently against knowledge the card
+		// already holds. A stale stamp is precisely what invites the sweep to find out — a
+		// current GENERATION stamp would keep it away as effectively as a current version
+		// stamp. No assessment generation is minted for a verdict nobody trusts yet; the
+		// sweep's re-judgement finds an empty digest and mints then.
+		stamp, generation, digest, assessment = 0, 0, "", old.assessment
+	}
+	// The premise is refreshed with the stamps (D10): a same-state re-judgement under
+	// new logic, or against a card that learned a bound, can change WHY a row is open
+	// or cleared without changing WHETHER. Governance mirrors the three verdict
+	// columns verbatim, so a new premise travels as the same event a state change
+	// does — otherwise the drawer, which reads Governance, keeps showing the old text
+	// (or none: every pre-D10 open row carries an empty reason).
+	if _, err := tx.Exec(ctx, `
+		UPDATE faultline_matches
+		SET verdict_card_version=$4, verdict_generation=$5,
+		    component_name=$6, component_version=$7, component_ecosystem=$8, component_source=$9,
+		    verdict_reason=$10, verdict_behind=$11,
+		    assessment_generation=$12, assessment_input_digest=$13, verdict_inventory_version=$14,
+		    verdict_evidence_id=$15, verdict_reason_code=$16, detection_origin=$17
+		WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3`,
+		m.ReleaseID, string(m.FaultlineID), m.Component.PURL, stamp, generation,
+		name, version, eco, source, m.Verdict.Reason, behind,
+		assessment, digest, held.inventory.Version,
+		held.inventory.EvidenceID, code, origin); err != nil {
+		return err
+	}
+	// A published fix (EDR-INCIDENT-01 D1): the row stays open, but it is now behind a
+	// bound the previous judgement did not know. Announced only when the previous
+	// judgement COULD have known it — a row last judged before bounds were recorded
+	// (domain.BehindRecordedFrom) never recorded its bounds, so its first recording is
+	// history, not news (the 2026-11-02 upgrade would otherwise have announced every open
+	// row on the estate).
+	if newState.IsOpen() && old.generation >= domain.BehindRecordedFrom {
+		if added := m.Verdict.NewlyBehind(old.behind); len(added) > 0 {
+			published := domain.FixPublished{
+				FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
+				Component: matchedComponentOf(m),
+				Package:   componentPackageOf(m.Component), Ecosystem: m.Component.Ecosystem,
+				Fixes: added, Advisories: m.Verdict.Advisories, OccurredAt: m.OccurredAt.UTC(),
+			}
+			if err := s.queueOutbox(ctx, tx, app.EventFixPublished, string(m.FaultlineID), published, m.OccurredAt); err != nil {
+				return err
+			}
+		}
+	}
+	// A reason CODE that changes alone announces nothing: the first judgement under the
+	// generation that introduced codes writes one onto every row, and that is history.
+	if reasonChanged {
+		changed := domain.ComponentVerdictChanged{
+			FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
+			Component: matchedComponentOf(m), OccurredAt: m.OccurredAt.UTC(),
+		}
+		return s.queueOutbox(ctx, tx, app.EventComponentVerdictChanged, string(m.FaultlineID), changed, m.OccurredAt)
+	}
+	return nil
 }
 
 // behindOf is the stored form of a verdict's Behind set: never NULL (the column is NOT NULL and
@@ -589,15 +735,25 @@ func (s *Store) AffectedReleases(ctx context.Context, faultlineID string) ([]str
 // ReconcileStuckStages advances any card that has matches but never reached the
 // Correlated stage — state-based recovery from persisted authoritative state (D11), no
 // workflow replay. It returns how many cards it fixed.
+//
+// It advances card versions, so it is an input writer like Save (EDR-PSIRT-02 D9): its own
+// transaction, a bounded wait for the rows, and nothing written when the wait runs out.
 func (s *Store) ReconcileStuckStages(ctx context.Context) (int, error) {
-	ct, err := s.pool.Exec(ctx, `
-		UPDATE faultlines SET stage='correlated', version=version+1, updated_at=now()
-		WHERE stage IN ('created','enriched')
-		  AND EXISTS (SELECT 1 FROM faultline_matches m WHERE m.faultline_id = faultlines.id)`)
+	var fixed int
+	err := s.writeInput(ctx,
+		func() string { return "the cards stuck before Correlated" },
+		func(tx pgx.Tx) error {
+			ct, err := tx.Exec(ctx, `
+				UPDATE faultlines SET stage='correlated', version=version+1, updated_at=now()
+				WHERE stage IN ('created','enriched')
+				  AND EXISTS (SELECT 1 FROM faultline_matches m WHERE m.faultline_id = faultlines.id)`)
+			fixed = int(ct.RowsAffected())
+			return err
+		})
 	if err != nil {
 		return 0, err
 	}
-	return int(ct.RowsAffected()), nil
+	return fixed, nil
 }
 
 // CVEsNeedingRefresh returns the carded CVEs a source is due to visit: never-enriched cards

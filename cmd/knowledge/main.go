@@ -7,6 +7,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -78,6 +80,11 @@ type config struct {
 	reverdictBatch     int           // THEMIS_REVERDICT_BATCH — stale rows re-judged per sweep (default 200); a large estate drains across nudges/ticks.
 	reclassifyInterval time.Duration // THEMIS_RECLASSIFY_INTERVAL — claim-class catch-up cadence (default 6h); the inline carrier-change trigger carries new evidence, so this drains history and rule changes.
 	reclassifyBatch    int           // THEMIS_RECLASSIFY_BATCH — stale CARDS re-announced per sweep (default 100); the loop keeps sweeping while a batch comes back full.
+	// The three bounds of the assessment commit protocol (EDR-PSIRT-02 D9). A value that is set
+	// and is not usable STOPS the node: a bound nobody can state is not a bound.
+	assessmentLockTimeout string // THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT — how long one assessment waits for a lock before it discards and recomputes (default 2s). 0 (wait forever) is refused.
+	assessmentDiscards    string // THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS — consecutive discards of one occurrence before it is left to the re-verdict sweep (default 3; minimum 1).
+	inputLockTimeout      string // THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT — how long a writer of a card, an inventory stamp or the fence waits for its row before it tries again (default 5s; three tries). Also bounds the inbox unit of work. 0 is refused.
 
 	sigEnabled      bool          // THEMIS_EPSSKEV_ENABLED=1 — enable the scheduled exploit-signal enrichment sweep (EPSS/KEV/ExploitDB → already-carded CVEs; default off).
 	epssURL         string        // THEMIS_EPSS_URL — FIRST.org EPSS gzip-CSV URL (default the current-scores feed; empty skips EPSS).
@@ -160,6 +167,9 @@ func loadConfig() config {
 		reverdictBatch:           envIntDefault("THEMIS_REVERDICT_BATCH", app.DefaultReverdictBatch),
 		reclassifyInterval:       parseDurationDefault(os.Getenv("THEMIS_RECLASSIFY_INTERVAL"), app.DefaultReclassifyInterval),
 		reclassifyBatch:          envIntDefault("THEMIS_RECLASSIFY_BATCH", app.DefaultReclassifyBatch),
+		assessmentLockTimeout:    os.Getenv("THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT"),
+		assessmentDiscards:       os.Getenv("THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS"),
+		inputLockTimeout:         os.Getenv("THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT"),
 
 		sigEnabled:      os.Getenv("THEMIS_EPSSKEV_ENABLED") == "1",
 		epssURL:         envDefault("THEMIS_EPSS_URL", "https://epss.cyentia.com/epss_scores-current.csv.gz"),
@@ -245,6 +255,12 @@ func main() {
 		publisher = eventbus.NewPublisher(busPool)
 	}
 
+	bounds, err := assessmentBounds(cfg)
+	if err != nil {
+		logger.Error("startup aborted: an assessment bound is not usable", observability.Err(err))
+		os.Exit(1)
+	}
+
 	kn := wiring.Wire(pool, cfg.evidenceURL, cfg.osvURL, cfg.readAPIKey, publisher, wiring.NVDConfig{
 		Enabled:       cfg.nvdEnabled,
 		BackfillLimit: cfg.nvdBackfillLimit,
@@ -296,6 +312,9 @@ func main() {
 		FanoutSuspectAt:       cfg.fanoutSuspectAt,
 		ReverdictBatch:        cfg.reverdictBatch,
 		ReclassifyBatch:       cfg.reclassifyBatch,
+		AssessmentLockTimeout: bounds.assessment,
+		InputLockTimeout:      bounds.input,
+		MaxDiscards:           bounds.discards,
 	}, wiring.CVEOrgConfig{
 		Enabled: cfg.cveorgEnabled,
 		BaseURL: cfg.cveorgURL,
@@ -319,6 +338,15 @@ func main() {
 		observability.String("evidence_url", cfg.evidenceURL),
 		observability.Bool("api_key_set", cfg.readAPIKey != ""))
 
+	// The judging-generation fence (EDR-PSIRT-02 D9), BEFORE any worker. The binary's generation
+	// is a claim; the fence row is the authority. A process the fence refuses still starts and
+	// serves reads — it judges nothing, because the estate is on other judging logic.
+	assesses := startFence(ctx, kn.Fence, logger.Component("verdict-fence"))
+	logger.Info("assessment bounds (EDR-PSIRT-02 D9)",
+		observability.String("assessment_lock_timeout", bounds.assessment.String()),
+		observability.String("input_lock_timeout", bounds.input.String()),
+		observability.Int("max_discards", kn.Reverdict.MaxDiscards()))
+
 	go relayLoop(kn.Relay, logger.Component("relay"))
 
 	// The re-verdict loop (EDR-VERDICT-01 D6): the interval is the catch-up backstop; the
@@ -330,12 +358,14 @@ func main() {
 	// OBS-CORR-1: a long correlation says where it is. The app reports every component; this
 	// reporter turns that into one line per 50 components or 30 s, plus the last.
 	kn.Correlation.WithProgressReporter(newProgressLogger(logger.Component("correlation"), 50, 30*time.Second))
-	go reverdictLoop(kn.Reverdict, cfg.reverdictInterval, logger.Component("reverdict"))
+	if assesses {
+		go reverdictLoop(kn.Reverdict, cfg.reverdictInterval, logger.Component("reverdict"))
+		logger.Info("re-verdict sweep enabled (EDR-VERDICT-01 D6)",
+			observability.String("interval", cfg.reverdictInterval.String()),
+			observability.Int("rows_per_sweep", cfg.reverdictBatch))
+	}
 	go reclassifyLoop(kn.Reclassify, cfg.reclassifyInterval, logger.Component("reclassify"))
 	go retireLoop(kn.Retire, logger.Component("retire"))
-	logger.Info("re-verdict sweep enabled (EDR-VERDICT-01 D6)",
-		observability.String("interval", cfg.reverdictInterval.String()),
-		observability.Int("rows_per_sweep", cfg.reverdictBatch))
 
 	// Re-attribution (KN-FIX-2). Always on: it needs no feed the node is not already using.
 	if kn.Reattribute != nil {
@@ -359,7 +389,10 @@ func main() {
 		}()
 	}
 
-	if cfg.rediscoveryEnabled {
+	if !assesses {
+		// Re-discovery records verdicts for the CVEs it finds, so it is an assessment worker.
+		logger.Warn("re-discovery sweep NOT started: this process does not assess (verdict fence)")
+	} else if cfg.rediscoveryEnabled {
 		go rediscoveryLoop(kn.Rediscovery, cfg.rediscoveryInterval, logger.Component("rediscovery"))
 		logger.Info("re-discovery sweep enabled (KN-RECOR-1)",
 			observability.String("interval", cfg.rediscoveryInterval.String()),
@@ -476,9 +509,13 @@ func main() {
 
 	// The bus reader drives correlation off the Evidence stream (EB-07/08). Without a bus it
 	// is disabled — correlation then only runs via direct calls (dev).
-	if busPool != nil {
+	if busPool != nil && !assesses {
+		// Correlation and scanner intake record verdicts. The cursor does not move while the
+		// reader is off, so every envelope waits on the bus for a process that may judge it.
+		logger.Warn("evidence-stream reader NOT started: this process does not assess (verdict fence); uploads wait on the bus")
+	} else if busPool != nil {
 		reader := inbound.Subscription.NewReader(busPool, logger.Component("reader"),
-			store.NewInboxConsumer(pool, kn.Consumer))
+			store.NewInboxConsumer(pool, kn.Consumer).WithLockTimeout(bounds.input))
 		go readerLoop(reader, logger.Component("reader"))
 		logger.Info("evidence-stream reader enabled")
 	} else {
@@ -699,10 +736,27 @@ func reverdictLoop(rs *app.ReverdictService, interval time.Duration, logger *obs
 	// guarantees the stale set strictly shrinks, so the drain terminates.
 	sweep := func() {
 		for {
-			rejudged, changed, full, err := rs.Sweep(context.Background())
+			report, err := rs.SweepBatch(context.Background())
+			rejudged, changed, full := report.Rejudged, report.Changed, report.Full
+			if errors.Is(err, app.ErrAssessmentFenced) {
+				// The fence moved while this process was running: a newer binary advanced it, or
+				// a person lowered it. Nothing was committed. This process keeps serving reads
+				// and its sweeps keep saying so until it is replaced or restarted.
+				logger.Error("re-verdict sweep REFUSED by the verdict fence: this binary's judging generation is not the estate's; nothing was written",
+					observability.Err(err), observability.Int("generation", rs.Generation()))
+				return
+			}
 			if err != nil {
 				logger.Error("re-verdict sweep failed", observability.Err(err))
 				return
+			}
+			if report.Discarded > 0 {
+				// Rows whose inputs kept moving, or whose locks were not granted, MaxDiscards
+				// times in a row (EDR-PSIRT-02 D9). They stay stale; the next sweep judges them
+				// against whatever is current then. Persistent discards mean something holds
+				// locks for seconds, which is the thing to look at.
+				logger.Warn("re-verdict sweep left rows to the next sweep (assessment discarded)",
+					observability.Int("discarded", report.Discarded), observability.Int("max_discards", rs.MaxDiscards()))
 			}
 			// Logged on every sweep including zero: "everything is current" and "the sweep
 			// stopped working" must not look alike (NVD-WATCH-1). A non-zero `changed` is the
@@ -1255,6 +1309,75 @@ func envDefault(key, def string) string {
 }
 
 // parseDurationDefault parses a Go duration string, falling back to def when empty or invalid.
+// assessmentBoundsConfig is the three bounds of the assessment commit protocol, parsed.
+type assessmentBoundsConfig struct {
+	assessment, input time.Duration
+	discards          int
+}
+
+// assessmentBounds reads the three bounds (EDR-PSIRT-02 D9). Unset means the default. A value
+// that is set must be usable — a positive duration, a count of 1 or more — or the node does not
+// start: silently falling back would run the estate on a bound nobody chose, and 0 would mean
+// "wait forever", which the contract refuses.
+func assessmentBounds(cfg config) (assessmentBoundsConfig, error) {
+	b := assessmentBoundsConfig{
+		assessment: store.DefaultAssessmentLockTimeout, input: store.DefaultInputLockTimeout,
+		discards: app.DefaultMaxDiscards,
+	}
+	for _, d := range []struct {
+		name, raw string
+		into      *time.Duration
+	}{
+		{"THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT", cfg.assessmentLockTimeout, &b.assessment},
+		{"THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT", cfg.inputLockTimeout, &b.input},
+	} {
+		raw := strings.TrimSpace(d.raw)
+		if raw == "" {
+			continue
+		}
+		v, err := time.ParseDuration(raw)
+		if err != nil || v < time.Millisecond {
+			return b, fmt.Errorf("%s=%q: want a duration of 1ms or more, such as 2s (0 would wait forever and is refused)", d.name, raw)
+		}
+		*d.into = v
+	}
+	if raw := strings.TrimSpace(cfg.assessmentDiscards); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			return b, fmt.Errorf("THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS=%q: want a whole number of 1 or more", raw)
+		}
+		b.discards = n
+	}
+	return b, nil
+}
+
+// startFence runs the fence's startup act and says, once and loudly, what this process may do.
+// It returns whether the process runs its assessment workers. A fence that cannot be read stops
+// the node: a process that does not know the estate's generation must not guess it.
+func startFence(ctx context.Context, fence *app.FenceService, logger *observability.Logger) bool {
+	status, err := fence.Startup(ctx)
+	if err != nil {
+		logger.Error("startup aborted: the verdict fence could not be read or advanced", observability.Err(err))
+		os.Exit(1)
+	}
+	fields := []observability.Field{
+		observability.Int("fence_generation", status.Fence.Generation),
+		observability.Bool("pinned", status.Fence.Pinned),
+		observability.Int("implemented_generation", status.Implemented),
+		observability.String("startup", string(status.Startup)),
+	}
+	if status.Assesses {
+		logger.Info("verdict fence: this process assesses", fields...)
+		return true
+	}
+	if status.Fence.Pinned {
+		fields = append(fields, observability.String("pinned_by", status.Fence.PinnedBy),
+			observability.String("pinned_reason", status.Fence.PinnedReason))
+	}
+	logger.Error("verdict fence: this process does NOT assess. It serves reads and judges nothing: no correlation, no scanner intake, no re-verdict, no re-discovery. The estate is on another judging generation (GET /api/v1/verdict-fence)", fields...)
+	return false
+}
+
 func parseDurationDefault(s string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(s); err == nil && d > 0 {
 		return d
