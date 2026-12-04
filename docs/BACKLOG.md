@@ -708,6 +708,11 @@ three angles, and two of them proposed fixes that would not have worked.
   9.6): 6,400 ties stored by the first pass, the 30-day read at 1.2 seconds, and an alias
   statement retiring, raising and restoring the same rows; `PSIRT-COLD-READ-1` is closed. Next: I4,
   which needs its own ask (a domain-model change, gate F4, and the record correction first).
+  **The record correction is made (2026-12-04, EDR revision 19):** D9 now says that the
+  transaction which takes a contested row first decides, states the isolation level, the failure
+  paths, the bounds and the pinned startup order, and counts the I4 regression as 13 scenarios /
+  24 test cases. It raises two owner choices asked with I4: **O12** (a change binds from its own
+  commit onward) and **O13** (the defaults of the three bounds).
   **Owner 2026-12-04: I3 to I9 are taken up in one go**, with no separate go per step. The
   ask before a step that adds a table, an API or a domain model stays (I3, I4, I5, I9), the
   gates F1 to F4 stay, and O3 and O7 to O10 were put to the owner together and answered as

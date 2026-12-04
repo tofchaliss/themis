@@ -108,6 +108,10 @@ case proving which transaction holds the row, which one is blocked on it and tha
 intended one, rather than inferring any of that from timing (task 4.12a). One question the rule
 raises is the owner's and is listed for them, not answered here (task 4.13a).
 
+**The correction was made on 2026-12-04, as revision 19 of EDR-PSIRT-02** (tasks 4.0–4.0b ticked).
+It raised the owner's question as **O12** and the defaults of the three bounds as **O13**; both
+are asked with I4.
+
 ## Out of scope here
 
 Everything EDR-PSIRT-02 D10 refuses: raising the page limit and calling it fixed, a bigger lookup

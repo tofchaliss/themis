@@ -168,7 +168,10 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
 ## Group 4 — I4 candidate → card → engine (**owner approval required** — a domain-model change; **gate F4**; the record correction of 4.0–4.0b is a prerequisite)
 
-- [ ] 4.0 **Prerequisite, and nothing in this group starts before it: correct the record.** From
+- [x] 4.0 **Prerequisite, and nothing in this group starts before it: correct the record.**
+  *(Done 2026-12-04 as **revision 19** of EDR-PSIRT-02: D9's lock-order rule, commit-time fencing,
+  the lowering, and the regression table. The text below is kept as the statement of what had to
+  be corrected.)* From
   the owner's reviews of this change (2026-12-03, P1, and the round before it), D9's concurrency
   text asserts outcomes its own locking protocol forbids: an in-flight assessment is said to
   discard when an administrative lowering, an input-stamp advance or a fence advance *wants* the
@@ -180,7 +183,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   implementation contract, so the record and the test have to agree before the step is approved.
   Like revisions 17 and 18, the correction is to a *contract inside F4*: it approves nothing,
   authorises nothing and answers no open choice.
-- [ ] 4.0a **What the corrected record must state, once, for all three races.** The rule is one
+- [x] 4.0a **What the corrected record must state, once, for all three races.** *(Done in
+  revision 19: D9, "Which transaction decides a contested row".)* The rule is one
   rule and it is about lock order, not about which actor is more important:
   **whichever transaction takes the contested row first decides the outcome, and a waiting
   transaction is invisible to the one holding the lock.** It applies identically to (i) an
@@ -191,7 +195,9 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   and triggers the next assessment; an assessment that takes the lock **after** the change reads
   it, fails revalidation and **discards**. The previous round corrected only (iii); correcting one
   race does not complete the clarification.
-- [ ] 4.0b **The corrected record also states what the outcomes above silently depend on** —
+- [x] 4.0b *(Done in revision 19: D9's isolation and failure paths, the bounds table, the pinned
+  startup order, and scenario S9.)* **The corrected record also states what the outcomes above
+  silently depend on** —
   each of these belongs in D9's implementation contract rather than in a driver default, a word
   like "bounded", or an implementer's reading:
   - the **isolation level** and what every failure path does (PSIRT-R7) — 4.7a;
@@ -399,8 +405,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 - [ ] 4.13 **O3 and O8 asked and recorded** — which candidate rungs gather a card by themselves,
   and whether a closed reason code is stored beside the occurrence verdict so "cannot tell" can be
   labelled and filtered.
-- [ ] 4.13a **An open point for the owner, raised by 4.0a and not answered here** (it is not an O
-  until the record raises it): because the lock order decides, a change binds **from its own commit
+- [ ] 4.13a **An open point for the owner, raised by 4.0a and not answered here** (revision 19
+  of the record raises it as **O12**, and the defaults of 4.7b as **O13**): because the lock order decides, a change binds **from its own commit
   onward** — so the verdict and notification that cases 2a, 4b, 5a and 6e-i commit stand after the
   input advance, the fence advance or the rollback that was waiting behind them. The question is
   whether that is accepted, or whether an administrative **lowering** in particular must reach
