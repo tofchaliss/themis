@@ -747,7 +747,8 @@ three angles, and two of them proposed fixes that would not have worked.
   `GET /psirt/associations?cve=`), the closing guard, reopening, the account of a workstream
   that is not done, and a triage state per CVE. API only, every write admin only. Governance
   migration 33 (six `psirt_` tables, `finding_components.verdict_reason_code`). A person opens
-  a case. **Its VM check (task 5.8) is not run yet.**
+  a case. **Its VM check (task 5.8, the part-1 half) passed 2026-12-04** (section 12.6; one
+  product on the VM, so a case across two products rests on the tests).
   **Step I5, part 2, built 2026-12-04** (section 13): the rule that opens a case by itself
   (D13), a stored setting that is off until a person switches it on over
   `PUT /psirt/case-rule`, with the triggers "severity High or Critical" and "known exploited".

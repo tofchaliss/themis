@@ -52,7 +52,8 @@ Case of one CVE, a workstream per product, the release exposures with their evid
 closing guard, reopening, and the triage state, all over the API and admin only. A person opens
 a case; the rule that opens one by itself (D13) is part 2. What it adds was shown to the owner
 the same day. What was built and every reading made while building it are in **section 12**.
-**Its VM check (task 5.8) is not run yet.**
+**Its VM check (task 5.8, the part-1 half) passed 2026-12-04** (section 12.6); the VM has one
+product, so one case across two products is proven by the tests only.
 
 **Step I5, part 2, is built (2026-12-04), on the same go** — D13's rule and the keeping of a
 case up to date without a person. The rule is a stored setting, **off until a person switches it
@@ -3837,11 +3838,30 @@ rules; migration 33 down and up.
 
 Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.2%.
 
-### 12.6 VM check (task 5.8, the part-1 half) — not run yet
+### 12.6 VM check (task 5.8, the part-1 half) — passed 2026-12-04, one part not shown
 
-To be recorded here: migration 33, one case across two products opened over the API, an owner
-per workstream, a refused close with its lists, and a close with its reason. The automatic
-opening with its recorded trigger is part 2's check.
+The owner ran one block on the VM after the merge. All over the API, with the admin key.
+
+| What was checked | What was seen |
+| --- | --- |
+| Governance migration | version 33, not dirty |
+| A case opened for the open CVE found in the most releases | state `intake`; one product, so one workstream; 62 exposures in force; 24 Findings linked |
+| The case owner and the workstream owner | both set, each one line of history |
+| A close with the reason `all_not_affected` | refused, with everything at once: 24 linked Findings have no decision, 1 workstream is not done and not accounted for; no owner missing, no product without a ticket |
+| A second case, for a CVE id tied to nothing, opened with a note | opened with no workstream |
+| That case closed with `no_exposure_confirmed` and its evidence | state `closed`, the reason kept; history `opened`, `owner_set`, `closed` |
+| The list of cases | two lines, the open case first, each with its counts of products, exposures and Findings |
+
+**Not shown: one case across two products.** The VM holds one product, so the case had one
+workstream. A workstream per product, each with its own owner, is proven by the tests of
+section 12.5 only, until an estate with two products runs this check.
+
+**Seen and kept for the case page (I6):** the history holds one line per exposure and one per
+linked Finding, so this case opened with more than 120 lines. Each line is right; a page that
+lists them one by one would hide the few lines a person looks for. The case page groups them.
+
+The first case stays open on the VM: its Findings are not decided. Part 2's check uses it.
+The automatic opening with its recorded trigger is part 2's check (section 13.6).
 
 ## 13. Step I5 (part 2) as built (2026-12-04)
 
