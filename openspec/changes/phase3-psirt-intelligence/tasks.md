@@ -162,9 +162,9 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   not be read, reads "not checked" and never "not affected".
 - [x] 3.7 Store migrations (up and down) + integration test; coverage registration; `make check`
   and `make vet-tags` green.
-- [ ] 3.8 VM check: every row says which rung it is and what it matched on, a confirmed alias
+- [x] 3.8 VM check: every row says which rung it is and what it matched on, a confirmed alias
   raises the existing matches of that pair, and a rejected one stops coming back. Result recorded
-  in the EDR as "Step I3 as built".
+  in the EDR as "Step I3 as built". (Passed 2026-12-04, EDR section 9.6.)
 
 ## Group 4 — I4 candidate → card → engine (**owner approval required** — a domain-model change; **gate F4**; the record correction of 4.0–4.0b is a prerequisite)
 

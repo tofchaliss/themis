@@ -21,7 +21,7 @@ alert read makes no lookup. What was built and every reading made while building
 **Step I3 is built (2026-12-04), on the owner's go of that day and the owner's "ok" on the step's
 own ask** — the stored associations with their rung, the alias list, the ladder, and a background
 matching so that the alert read walks no inventory. What was built and every reading made while
-building it are in **section 9**; its VM check is still to run (section 9.6).
+building it are in **section 9**, with the VM check (**passed 2026-12-04**, section 9.6).
 
 **I3 to I9: the owner's go of 2026-12-04 covers them as one piece of work** ("take it up in one
 go"), so no step waits for a separate go any more. What that go does not replace: I3, I4, I5 and
@@ -2851,13 +2851,70 @@ and "Not ours" show on the next read. It walks nothing.
 | The GUI gate: a product operator cannot state an alias | `internal/dashboard/proxy/gate_test.go` |
 | The card: a label per strength, the buttons only for an admin and only where a name matched, the form, the releases not checked | `web/dashboard/src/components/psirt-matches.test.tsx` |
 
-### 9.6 VM check (task 3.8) — to run
+### 9.6 VM check (task 3.8) — passed 2026-12-04
 
-After the merge: migration 17 applied; the first pass logged with its counts and its time; the
-ties per rung in the table; the 7-day and the 30-day read timed after a restart (section 8.7
-left the 30-day first read at about 10 seconds: this is where the stored ties are expected to
-show, and it is to be measured, not assumed); one "Not ours" and one "Confirm" from the card,
-with the row before and after and the statement in the table. The result is recorded here.
+**Part 1, the stored matches and the read — passed 2026-12-04** (the merged code; Knowledge and
+the dashboard restarted; migration 17 applied, not dirty):
+
+| What was checked | Before (section 8.7) | With the stored matches |
+| --- | --- | --- |
+| First matching pass after a start | — | starts by itself 10 seconds after the node, done 43 seconds after the start, took 33.5 seconds |
+| What the first pass read | — | 31 releases, all 31 checked, none not checked; 10,407 components; 19,337 index lines that name something |
+| What it stored | — | 6,400 ties: 956 on rung 1 (the engine), 5,444 on rung 4 (name only), none on rung 2 or 3 |
+| 7 days, first read after a restart | 0.31 s | 0.28 s |
+| 30 days, first read after a restart | 10.9 s | 1.2 s |
+| 30 days, first read after the pass dropped the kept answers | — | 1.2 s, repeat 0.36 s |
+| The 30-day answer | 8,593 alerts, 229 with a match (2026-12-03) | 8,568 alerts, 218 with a match; 171 matches on rung 1 and 321 on rung 4; `estate_unavailable` false |
+| Warm-up | took 35.5 s (it walked the inventory) | took 0.36 s (it reads rows) |
+
+What this says:
+
+1. **The read no longer pays for the matching.** The first 30-day read costs 1.2 seconds where
+   it cost about 10, with the matches on it. That was what `PSIRT-COLD-READ-1` left open, and
+   it closes with this.
+2. **The cost moved to the background and did not shrink**: one pass is about 33 seconds of
+   one-at-a-time inventory reads from Evidence, every 10 minutes, whether or not anything
+   changed. Section 9.4 names it; the inventory stamp of I4 is what lets a pass skip a release
+   that did not change.
+3. **Rungs 2 and 3 are empty, as reading 4 of 9.3 expects.** No stored record carries a package
+   identity yet (`PSIRT-IDENTITY-BACKFILL-1`) and nobody has confirmed a name.
+4. **The stored ties are many more than a view shows**: 6,400 over the whole index against 492
+   matches on the 30-day view at High and above. The pass ties every index line, also the
+   unscored and the older ones, so a line that gains a score later already has its ties.
+5. **Not compared row by row with the old read.** The day before, the 30-day view had 229
+   alerts with a match; it has 218 now, of 25 fewer alerts, because the window moved by a day.
+   The name rule is the same code path moved, and its tests are the ported cases, but the two
+   lists were not set side by side on the VM.
+
+**Part 2, the alias list — passed 2026-12-04.** One pair was taken from the 7-day list (a
+source name on rung 4 against a component with a package identity; the pair held 55 ties,
+one per CVE and release) and three statements were made about it in a row on the API, with an
+admin key and the same reason:
+
+| Statement | The pair's 55 ties after it | The API said |
+| --- | --- | --- |
+| before | rung 4, in force, rung before 0 | — |
+| `rejected` | not in force, cause `alias_rejected`, still rung 4 | `matches_updated: true` |
+| `confirmed` | in force again, rung 3, rung before 4 | `matches_updated: true` |
+| `proposed` | in force, rung 4, rung before 3 | `matches_updated: true` |
+
+What this says:
+
+1. **The same 55 rows the whole way**: the first and the last id were the same after every
+   statement. A rejection retired the rows and did not delete them; the next statement put the
+   same rows back in force (D9: the id stays).
+2. **A statement takes effect at once, without a walk**: each answer said the matches were
+   updated, and the table showed it before the next periodic pass.
+3. **The rung before is recorded** at each change of rung (0, then 4, then 3).
+4. **The alias list holds three rows**: the first two ended, cause `superseded`, the third in
+   force; each with the actor as `key:` and the reason. Nothing was rewritten.
+5. **The pair ends neutral** (`proposed` changes nothing), so the check left the matching as
+   it found it; the three statements stay as history, with the reason "VM check of step I3".
+
+Not checked on the VM: the two buttons on the card were not pressed (the same route, through
+the dashboard's admin gate; covered by `psirt-matches.test.tsx` and `gate_test.go`), and a
+rejected pair was not left standing across a periodic pass (covered by
+`TestPSIRTCandidates_OverPostgres`).
 
 ## Appendix A — Review record
 
