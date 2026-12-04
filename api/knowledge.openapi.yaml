@@ -494,6 +494,10 @@ paths:
         reconciliation precedence, same "Gathering Is Not Knowing" boundary as any feed. Unlike
         the scheduled sweeps this needs no enable flag: the authenticated POST is the opt-in.
         A write-scoped key is required (it records Proposals).
+        When the CVE has a card afterwards and that card states no version range, the CVE.org
+        record of the CVE is asked last, as a gap filler (EDR-PSIRT-02 section 16): the affected
+        versions its CNA states are folded as CVE.org's own Proposal, and `cveorg` is then one of
+        the reported sources. It is not asked about a card that states a range.
       requestBody:
         required: true
         content:

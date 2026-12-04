@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/themis-project/themis/internal/kernel/value"
+	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
 // GatherSource is one named per-CVE source the on-demand gather may consult — the same
@@ -58,9 +59,22 @@ var ErrInvalidCVE = fmt.Errorf("knowledge: not a valid CVE id")
 // endpoint consuming it — is the Δ4-class push seam and stays deferred; a human (or script)
 // reading an `insufficient` with a thin-grounding detail is the loop until then.
 type GatherService struct {
-	sources []GatherSource
-	vendors []GatherVendorSource
-	fold    *FaultlineService
+	sources   []GatherSource
+	vendors   []GatherVendorSource
+	rangeGaps []GatherSource
+	fold      *FaultlineService
+}
+
+// WithRangeGapSources adds per-CVE sources that are asked LAST and only to fill a gap: when the
+// CVE has a card after the other sources were asked and that card states no version range
+// (EDR-PSIRT-02 section 16). A card with no range makes the engine answer "cannot tell" about
+// every component, and a person then judges each by hand; for a new CVE the CNA's own record
+// usually states the range before NVD has analysed it. A gap source is not asked about a card
+// that states a range, so it adds nothing where another source already spoke. What it returns
+// is an ordinary Proposal under its own source name, reconciled like any other.
+func (s *GatherService) WithRangeGapSources(sources ...GatherSource) *GatherService {
+	s.rangeGaps = append(s.rangeGaps, sources...)
+	return s
 }
 
 // WithVendorSources adds per-CVE vendor sources (D4). They are consulted after the CVE sources,
@@ -141,5 +155,52 @@ func (s *GatherService) GatherCVE(ctx context.Context, raw string) (GatherResult
 		}
 		out.Sources = append(out.Sources, sg)
 	}
+	if err := s.fillRangeGap(ctx, cve, &out); err != nil {
+		return out, err
+	}
 	return out, nil
+}
+
+// fillRangeGap asks the gap sources about a CVE whose card states no version range. The card
+// is read as it stands after the other sources were folded, so a range any of them just stated
+// closes the gap before a gap source is asked. With no card there is nothing to fill: a gap
+// source describes ranges only and never starts a card. A gap source that fails is reported
+// like any other source and does not void the gather.
+func (s *GatherService) fillRangeGap(ctx context.Context, cve value.CVEID, out *GatherResult) error {
+	if len(s.rangeGaps) == 0 {
+		return nil
+	}
+	card, found, err := s.fold.repo.GetByCVE(ctx, cve.String())
+	if err != nil {
+		return err
+	}
+	if !found || card.Stage() == domain.StageSuperseded {
+		return nil
+	}
+	out.FaultlineID = string(card.ID())
+	for _, src := range s.rangeGaps {
+		if view := card.View(); len(view.AffectedRanges) > 0 || len(view.RangeStatements) > 0 {
+			return nil
+		}
+		sg := SourceGather{Source: src.Name}
+		facts, ferr := src.Src.VulnsForCVE(ctx, cve)
+		if ferr != nil {
+			sg.Err = ferr.Error()
+			out.Sources = append(out.Sources, sg)
+			continue
+		}
+		if !facts.Found {
+			out.Sources = append(out.Sources, sg)
+			continue
+		}
+		sg.Found = true
+		f, recorded, serr := s.fold.FoldProposal(ctx, facts.Proposal.CVE, facts.Proposal.Proposal)
+		if serr != nil {
+			return serr
+		}
+		sg.Recorded = recorded
+		card = f
+		out.Sources = append(out.Sources, sg)
+	}
+	return nil
 }

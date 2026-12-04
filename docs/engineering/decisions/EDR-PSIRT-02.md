@@ -80,7 +80,15 @@ triage state, the case and the Findings with their Position for the CVEs a page 
 the case counters. The PSIRT card shows the counters, the filters, the triage state and the
 case of a row, the engine's verdict and the Position as two separate filters, and the
 completeness note of O9. No new table. What was built and every reading made while building
-it are in **section 15**. **Its look on the VM is not done yet.**
+it are in **section 15**. **The API half of its VM check passed 2026-12-04** (section 15.5);
+the look by eye is open.
+
+**The CVE.org range gap filler is built (2026-12-04), on the owner's choice of the same day**
+(`PSIRT-GATHER-RANGE-1`). When a fetched card states no version range, the same fetch reads
+the CVE's own record at CVE.org and keeps the affected versions its CNA states, as CVE.org's
+own Proposal. It is asked last and only for that gap. No new table, no API change, no new
+setting. What was measured first, what was built and every reading made while building it are
+in **section 16**. **Its VM check is not done yet.**
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -3701,7 +3709,8 @@ each CVE; it wrote nothing.
 So CVE.org alone fills the gap on this estate, and OSV adds nothing to it. **The owner's
 choice (2026-12-04): CVE.org only, as a gap filler.** The card fetch also reads the CVE.org
 record of the CVE and takes its range only when NVD and Red Hat state none; it never overrides
-them. It is built as its own change with its own VM check, before step I7.
+them. It is built as its own change with its own VM check, before step I7. What was built, and
+the second measurement that came before it, are in **section 16**.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 
@@ -4317,10 +4326,168 @@ What a person sees on the card:
 The card was also opened in a browser against the built bundle with made-up data (the
 default view, all world, unscored, newly associated, a Position filter): no console error.
 
-### 15.5 Look on the VM (task 6.6) — not done yet
+### 15.5 Look on the VM (task 6.6) — the API half passed 2026-12-04, the look by eye is open
 
-To be recorded here: the counters, each filter, the triage state set from a row, the case
-link of the open case of the I5 check, and the note of what the list cannot vouch for.
+Run by the owner on the test VM with the merged build, after a restart of Knowledge, Governance
+and the dashboard.
+
+| Checked | Seen |
+| --- | --- |
+| The three nodes | active |
+| `GET /psirt/alerts`, 7 days, by publish date | 1,599 alerts, 17 tied to the products |
+| The same, `window=updated` | 3,351 alerts, 72 tied; the answer names the window |
+| The same, `window=associated` | 232 alerts, all 232 tied (the window lists nothing else), 1 known exploited |
+| 30 days, `min_severity=unscored` | 2,103 alerts, every one marked incomplete, 5 tied |
+| A window that does not exist | 400 |
+| `GET /psirt/overview` with no CVE | the counters alone: 1 open case, 1 issue with an open case, none in remediation coordination; no rows |
+| The same for 150 CVEs tied to the products | 150 rows, 117 with Findings, 439 Findings: 431 undecided, 4 not affected, 4 affected; every triage state reads "awaiting triage" |
+| 201 CVEs in one read | 400 |
+
+None of the 150 rows carries a case while the counters state one open case. That is the
+expected reading when the CVE of that case is not among the 150 asked (the block asked the
+High-and-above CVEs of the last 30 days); it is looked at by eye with the case's own CVE.
+
+**Still to be recorded here:** the look by eye: the counters, each filter, the triage state
+set from a row, the case link of the open case, and the note of what the list cannot vouch
+for.
+
+## 16. The CVE.org range gap filler as built (2026-12-04)
+
+Not a numbered step of section 6: it closes the finding of the I4 part 2 VM check (section
+11.6, `PSIRT-GATHER-RANGE-1`), on the owner's choice of 2026-12-04 ("CVE.org only, as a gap
+filler").
+
+### 16.1 What was measured first
+
+Two read-only blocks on the test VM, both written into this record without a CVE id.
+
+The first (section 11.6) said that CVE.org states *a bound* for 52 of the 53 cards with no
+range, and OSV for 6 of them, all among the 52. "A bound" was too coarse to build on: a bound
+can be a git commit, a range of versions that are *not* affected, or a statement about a
+product whose name is not our component's. So a second block read the shape of each bound, for
+the 84 cards with no range the VM held by then:
+
+| Measured | Count |
+| --- | --- |
+| Cards with no range | 84 |
+| CVE.org states an "affected" bound with a comparable version | 82 |
+| Only a wildcard bound | 1 |
+| No bound | 1 |
+| Bounds by version type | rpm 223, semver 89, oss 20, custom 13, git none |
+| How CVE.org names the package | by product name only 78, by purl 4, by registry 1 |
+| The product name equals the component name, capital letters aside | 71 of 84 |
+| Kind of the tied components | maven 63, generic 20, apk 2, rpm 1 |
+
+Three things follow. The range is there and it can be compared. The record names the product
+by name only, so the range's world is a name. And the names differ in spelling: a CNA writes
+"Product Name" where the component is `product-name` (11 of the 13 "other name" cards).
+
+One more thing the block showed, which this step does not change: 52 of the 84 cards are the
+CVEs of one database server, tied to a Java driver that carries the same name. The server and
+its driver are different products. The range makes those matches read "not affected", because
+the driver's version is outside every range of the server, and that is the right answer; the
+tie itself is the defect (`PSIRT-ALIAS-SAME-NAME-1`).
+
+### 16.2 What exists
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Range translation | `internal/knowledge/adapters/feed/cveorg_ranges.go` | reads the CNA's `affected[].versions` of a CVE JSON 5 record into range statements; registered as the ACL of the source `cveorg` |
+| Per-CVE read | `CVEOrgClient.VulnsForCVE` | one GET of the record; found only when the record is published and states a range the translation can express |
+| Gap sources of the gather | `GatherService.WithRangeGapSources`, `fillRangeGap` | asked last, and only when the CVE has a card that is not retired and states no range |
+| Wiring | `wiring.go` | CVE.org is the one gap source, with the base URL of `THEMIS_CVEORG_URL` |
+| Trust class | `trust_sources.go` | `cveorg` is Asserted |
+
+The gather is the one the operator's `POST /faultlines/gather`, a person's "Check" and the
+PSIRT card fetch all use, so the three behave alike. No table, no migration, no API field, no
+setting: the response of the gather lists `cveorg` among its sources when it was asked.
+
+### 16.3 The rules of the translation
+
+Each is on the safe side: a version outside a stored range reads "not affected", so a product
+must never get a narrower range than its record states.
+
+1. **Only the CNA container is read.** It is the record's own statement.
+2. **Only versions marked "affected" make a range.** A bounded entry becomes one constraint
+   group (`>= 9.0.0, < 9.0.99`); a start of `0`, `unspecified` or the like is "from the
+   beginning" and leaves the upper bound alone; a single affected version is an exact-version
+   group.
+3. **An entry that cannot be expressed gives nothing, and spoils its product.** That is: a
+   default status of "affected" (every version the entry does not list is affected, which is
+   the complement of a list), a git commit, a wildcard bound, a status change inside a range, a
+   bound that is not a version. Every statement for that product name is then dropped, also
+   what another entry of the same record stated, however it spells the name. The engine keeps
+   answering "cannot tell" about that product.
+4. **An entry with no product name, or named "n/a", gives nothing.** A range with no world
+   would speak about every component.
+5. **The world of a statement is what the entry says:** the purl type when it gives a purl or
+   a registry this package knows, else none, and the product or package name.
+6. **Each statement is stored once per spelling of the name:** as written, in lower case, and
+   in the spelling the PSIRT ladder compares (`NormalizeProductName`). The engine compares names
+   as they are spelled (`value.SelectRanges`), and that rule is not changed by this step.
+7. **The Proposal states ranges and nothing else:** no severity, so it never contests the
+   headline; no fix; no summary. It is observed when the record was last updated, so the same
+   record is the same Proposal however often it is read, and a later revision of the record
+   replaces the statement.
+
+### 16.4 Readings made while building
+
+1. **"Only when NVD and Red Hat state none" is decided when the card is fetched.** The gap
+   source is asked about a card that states no range after the other sources were folded. If
+   NVD states a range later, the two stand side by side, as the ranges of any two sources do
+   (the reconciliation is a union of each source's latest statement). CVE.org's statement is
+   not removed then, and it never replaces NVD's. A rule that dropped it would turn an answered
+   match back into "cannot tell" on the day NVD names the product in another spelling.
+2. **An absent or "unknown" default status is read as NVD reads the same records:** what the
+   CNA does not list as affected is not claimed to be. A CNA commonly lists its supported
+   branches only, so a version of a branch it no longer supports reads "not affected". That is
+   why the source is classed Asserted (reading 3).
+3. **`cveorg` is Asserted, not Observed.** It is a public record, and it is the vendor speaking
+   about its own product with nobody to corroborate it. A range verdict that rests on it is
+   never auto-accepted in Governance. A side effect, on the safe side: on a card that holds
+   both NVD's range and CVE.org's, the range grade is the weaker of the two.
+4. **A gap source starts no card and touches no retired one.** It describes ranges only. A
+   rejected record is not read as a withdrawal here: retiring a card is the business of the
+   sources that describe the CVE.
+5. **A card that states a range for another product is not a gap.** NVD may name the product
+   in a spelling no component has, and the answer is then "cannot tell" with the code
+   `no_range_for_world`. CVE.org is not asked about such a card (`KN-RANGE-NAME-1`).
+6. **A failed read of CVE.org is reported and not tried again by itself.** The fetch record of
+   the card reads `found`, because the card is there. An operator's gather of the CVE asks
+   again (`PSIRT-GATHER-RANGE-RETRY-1`).
+7. **The cards fetched before this step are not asked again by themselves.** The VM check
+   gathers them once, through the operator's endpoint.
+8. **The ACL is in the feed registry.** That is what makes the trust table's own test demand a
+   class for it; nothing else reads the registry entry.
+
+### 16.5 Not done, on purpose
+
+1. **OSV by CVE id.** Measured: it adds nothing to CVE.org on this estate.
+2. **No change to how the engine compares names.** A normalized comparison in
+   `value.SelectRanges` would change verdicts of every source and needs a new judging
+   generation (`KN-RANGE-NAME-1`).
+3. **No complement ranges.** A record that lists what is *not* affected (default status
+   "affected") is left out whole.
+4. **No ADP container.** An ADP's affected list is another party's statement about the
+   product.
+
+### 16.6 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestCVEOrgRanges_WhatARecordStates` | every bound shape, the three spellings, the world from a purl or a registry, an unnamed entry and an entry with nothing affected |
+| `TestCVEOrgRanges_TheSafeSide` | each of the nine shapes that cannot be expressed gives nothing for its product and leaves another product's statement alone; a spoiled product loses what another entry stated |
+| `TestCVEOrgRanges_RecordsThatStateNothing` | a rejected or reserved record states nothing; bad JSON, no id and no date are errors; the observation time is the record's |
+| `TestCVEOrgClient_VulnsForCVE` | found, no usable range, 404, a refusal and bad JSON, each told apart; never a withdrawal |
+| `TestGatherCVE_RangeGapSources` | asked only for a card with no range; not asked a second time once the gap is closed, when another source states a range, with no card, or for a retired card; a failing and an empty gap source are reported and the next is asked; a store fault ends the gather; the headline is untouched |
+| `TestJudge_AGapSourceGivesTheRange` | the same fetch that brings the card brings the range: three "cannot tell" become affected, not affected, and "cannot tell" for the component the range does not name |
+
+Coverage: `cveorg_ranges.go` and the gather 100%.
+
+### 16.7 VM check — not done yet
+
+To be recorded here: after a gather of the cards with no range, how many state a range, and
+how the answers of their matches changed.
 
 ## Appendix A — Review record
 

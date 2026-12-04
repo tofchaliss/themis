@@ -68,6 +68,10 @@ type cveOrgContainer struct {
 		// purl itself, on the records that state one. Both feed rung 2 of the PSIRT ladder.
 		CollectionURL string `json:"collectionURL"`
 		PackageURL    string `json:"packageURL"`
+		// DefaultStatus and Versions say which versions are affected; they are read only by
+		// the range translation (cveorg_ranges.go).
+		DefaultStatus string          `json:"defaultStatus"`
+		Versions      []cveOrgVersion `json:"versions"`
 	} `json:"affected"`
 	Descriptions []struct {
 		Lang  string `json:"lang"`

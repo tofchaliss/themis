@@ -770,10 +770,11 @@ three angles, and two of them proposed fixes that would not have worked.
   with their Position per CVE, and the case counters). The PSIRT card shows the counters, the
   filters, the triage state and the case of a row, the engine's verdict and the Position as
   two filters, and the completeness note of O9. No new table. **Its look on the VM is not
-  done yet.** `PSIRT-GATHER-RANGE-1` is measured (2026-12-04) and the owner chose CVE.org only,
-  as a gap filler. Next: that range source as its own change, then I7.
+  done yet** (its API half passed 2026-12-04, EDR section 15.5). `PSIRT-GATHER-RANGE-1`: the
+  owner chose CVE.org only, as a gap filler, and it is **built (2026-12-04, EDR section 16);
+  its VM check is not done yet.** Next: I7.
 
-- [ ] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
+- [x] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
   CVE neither may state a range yet, so the engine answers "cannot tell" (`no_range`) and, by
   D5, a Finding opens for a person to judge by hand. Measured on the VM: 21 of 41 fetched cards
@@ -787,7 +788,41 @@ three angles, and two of them proposed fixes that would not have worked.
   **Measured 2026-12-04:** of 174 fetched cards 53 state no range; CVE.org states a range for
   52 of them, OSV for 6, and all 6 are among the 52. **Owner choice 2026-12-04: CVE.org only,
   as a gap filler** (its range is taken only when NVD and Red Hat state none, and never
-  overrides them). To build: its own change with one VM check, before I7.
+  overrides them). **Built 2026-12-04** (EDR section 16): a second measurement found a
+  comparable "affected" bound for 82 of the 84 cards with no range by then; the gather asks
+  CVE.org last and only for a card with no range; the translation takes the safe side. No
+  table, no API change, no setting. **Open: its VM check** (EDR section 16.7).
+
+- [ ] **The engine compares the name of a range's product as it is spelled** (id
+  `KN-RANGE-NAME-1`, 2026-12-04, seen while building the CVE.org gap filler, S3). A range with no
+  ecosystem speaks about a component only when its product name equals the component's name or
+  source package exactly (`value.SelectRanges`). NVD names a product by its CPE spelling, a CNA
+  as it likes, and a component by its package name, so a card can state a range and still
+  answer "cannot tell" (`no_range_for_world`; 19 such answers on the VM, 2026-12-04). The gap
+  filler stores CVE.org's name in three spellings to get by; NVD's statements are stored in one.
+  A card that states a range for another spelling is also not a gap, so CVE.org is not asked
+  about it. Wanted: one normalized comparison of names in `SelectRanges`, the PSIRT ladder's own
+  (`NormalizeProductName`), and for a confirmed alias the source name the alias names. It
+  changes verdicts of every source, so it needs a new judging generation and the owner's go.
+  EDR-PSIRT-02 section 16.4, readings 5, and 16.5 item 2.
+
+- [ ] **A failed read of CVE.org during a card fetch is not tried again by itself** (id
+  `PSIRT-GATHER-RANGE-RETRY-1`, 2026-12-04, left out on purpose, S4). The card is there, so its
+  fetch record reads `found` and the pass does not come back; the card keeps no range until
+  NVD states one or an operator gathers the CVE again. The same holds for a card fetched
+  before the gap filler existed. Wanted: the fetch record remembers that the range was asked
+  for and not answered, and the pass asks again with the waits it already uses. EDR-PSIRT-02
+  section 16.4, readings 6 and 7.
+
+- [ ] **Two different products that share a name are tied by a confirmed name** (id
+  `PSIRT-ALIAS-SAME-NAME-1`, 2026-12-04, seen in the second range measurement, S3). On the VM
+  52 of the 84 fetched cards with no range are the CVEs of a database server, tied to a Java
+  driver that carries the server's name. With the gap filler those matches read "not
+  affected", because the driver's version is outside every range of the server; the tie is
+  still wrong, and a version of the driver inside a server range would read "affected".
+  Wanted: the owner looks at that name in the alias list and rejects it for the driver's
+  package identity (the alias list already keeps a rejection; `PSIRT-ALIAS-GUI-1` is the page
+  for it). EDR-PSIRT-02 section 16.1.
 
 - [ ] **Findings from before step I5 carry no reason code** (id `PSIRT-CODE-MIRROR-BACKFILL-1`,
   2026-12-04, left out of I5 part 1 on purpose, S4). Governance stores the engine's reason

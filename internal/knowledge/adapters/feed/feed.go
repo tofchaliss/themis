@@ -52,6 +52,7 @@ func NewRegistry() *Registry {
 	r := &Registry{acls: map[string]ACL{}}
 	for _, a := range []ACL{
 		nvdACL{}, osvACL{}, redhatACL{}, alpineACL{}, rockyACL{}, epssKevACL{}, exploitDBACL{}, vexACL{}, scannerACL{},
+		cveOrgACL{},
 	} {
 		r.acls[a.Source()] = a
 	}

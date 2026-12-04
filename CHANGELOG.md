@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Knowledge: CVE.org fills in a missing version range when a card is fetched**
+  (`PSIRT-GATHER-RANGE-1`, EDR-PSIRT-02 section 16). For a new CVE, NVD often states no version
+  range yet, and the engine then answers "cannot tell" for every match. The gather (the
+  operator's `POST /faultlines/gather`, a "Check" on the PSIRT card, and the automatic card
+  fetch) now asks the CVE's own record at CVE.org last, and only when the card states no range
+  after NVD and Red Hat were asked. The affected versions the CNA states are kept as CVE.org's
+  own statement. A record that says something a range cannot express (all versions except some,
+  git commits, wildcards) gives nothing for that product, so a gap never becomes "not
+  affected". The source is classed Asserted: a verdict that rests on it is not auto-accepted.
+  No table, no API change, no new setting; the host is the one `THEMIS_CVEORG_URL` names.
 - **GUI: the PSIRT Overview** (EDR-PSIRT-02 step I6, part 2). The PSIRT card on the Overview
   page now shows eight counters (candidates and matches, awaiting triage, known exploited,
   cases in remediation coordination, open cases, issues with an open case, and two that are
