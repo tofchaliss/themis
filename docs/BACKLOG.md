@@ -727,7 +727,9 @@ three angles, and two of them proposed fixes that would not have worked.
   `release_inventory_versions`, `active_verdict_generation`, `verdict_fence_audit`, six columns
   on `faultline_matches`), a closed reason code beside every verdict, `GET /verdict-fence` and
   two admin routes to hold the estate at an older judging generation and to let it go, three
-  settings, and the 24-case locking regression on a real database. VM check pending. Next: I4
+  settings, and the 24-case locking regression on a real database. **VM check passed 2026-12-04**
+  (section 10.6: all 19,318 occurrence rows re-judged once, every one with a reason code, nothing
+  announced for it). Next: I4
   part 2 (a candidate becomes a card and the engine judges it), then I5, I6, I7.
 
 - [ ] **"Cannot tell" is a reason code on an open row, not a state** (id

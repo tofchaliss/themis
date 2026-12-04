@@ -208,7 +208,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
     is documented (PSIRT-R12) — scenario S9 of 4.11.
 - [x] 4.1 Ask the owner for I4 with its why, alternatives, impact and files, including that **O8
   is a domain-model change**. *(Shown 2026-12-04, on the owner's go of that day for I4 to I7.
-  I4 lands as two PRs: part 1 is 4.5 to 4.13a — EDR section 10 — and part 2 is 4.2 to 4.4.)*
+  I4 lands as two PRs: part 1 is 4.5 to 4.13a — EDR section 10 — and part 2 is 4.2 to 4.4.
+  The VM check of part 1 passed 2026-12-04, EDR section 10.6; 4.15 is the VM check of part 2.)*
 - [ ] 4.2 Candidates become cards (D5.1–D5.2): the stored candidate carries the CVE, the release,
   the component, the rung, what matched on what, the evidence and `first_associated_at` — which is
   **not** `published`, because a CVE from last month can become ours today. For a candidate,

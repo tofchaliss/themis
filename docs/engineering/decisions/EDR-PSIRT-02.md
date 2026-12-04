@@ -34,9 +34,9 @@ as its own PR with its VM check. Until a step's section says it is built, it is 
 on the verdict side: the assessment contract of D9 (the three held stamps, the commit protocol,
 the fence with its lowering and its audit, the bounds) and its acceptance evidence, the 13
 scenarios / 24 cases on a real database. The owner answered **O12 and O13** with it, both as
-proposed. What was built and every reading made while building it are in **section 10**; its VM
-check is pending. Part 2 (a candidate becomes a card and the engine judges it) follows as its own
-PR.
+proposed. What was built and every reading made while building it are in **section 10**, with
+the VM check (**passed 2026-12-04**, section 10.6). Part 2 (a candidate becomes a card and the
+engine judges it) follows as its own PR.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -3341,10 +3341,60 @@ its audit; and migration 18 down and up, with the seeding of the ledger. Without
 domain rules and the app's recompute loops at 100%, the fence API, and the naming of a protocol
 defect. Coverage: domain and app 100%, the store 86.7%, the HTTP adapter 97.7%.
 
-### 10.6 VM check — pending
+### 10.6 VM check — passed 2026-12-04
 
-One block, after the PR merges: migration 18 applied, the fence seeded at 6, the first sweeps
-filling reason codes and stamps, `GET /verdict-fence`, and the counts before and after.
+The merged code, Knowledge restarted. One block, with the counts before and after.
+
+| What was checked | Before the start | After the first sweeps |
+| --- | --- | --- |
+| Knowledge migration | — | 18, not dirty |
+| The fence (`GET /verdict-fence`) | no row | generation 6, the binary's own generation 6, not pinned, seeded at the start, `startup: assess`, `assesses: true`, an empty audit list |
+| Occurrence rows | 19,303 (18,856 open, 447 cleared) | 19,318 (18,871 open, 447 cleared) |
+| Rows on older judging logic | all (generation 5) | 0 |
+| Rows never assessed under the contract | all | 0 |
+| Rows with a reason code | 0 | all 19,318 |
+| The sweep | — | batches of 200, about 1.5 seconds each, `changed: 0` in every batch; the last batch 159 rows, then an empty one. The whole estate in about 3 minutes from the start |
+| Releases with an inventory stamp | — | 31, all on ordinal 1 |
+| `knowledge.component_verdict_changed` in the outbox | 3,203 | 3,203 |
+| `knowledge.fix_published` | 1,094 | 1,094 |
+| `knowledge.release_correlation_completed` | 453 | 454 |
+| `knowledge.component_matched` | 304,710 | 312,280 |
+
+The reason codes after the sweep:
+
+| State | Reason code | Rows |
+| --- | --- | --- |
+| cleared | `vendor_fix_present` | 447 |
+| open | `below_vendor_fix` | 17,347 |
+| open | `in_range` | 1,264 |
+| open | `source_matched` | 259 |
+| open | `out_of_range` | 1 |
+
+What this says:
+
+1. **Every occurrence was re-judged once and nothing was announced for it** (reading 18): no
+   new `component_verdict_changed`, no new `fix_published`, and no batch changed a state. The
+   codes, the stamps, the digest and the first assessment generation were filled silently.
+2. **The fence was seeded, not advanced**: there was no row, the start wrote generation 6, and
+   the audit list is empty because seeding is not a transition (reading 6).
+3. **No "cannot tell" row exists yet.** Every row comes from a feed or a scanner that matched
+   the version, so the weakest code is `source_matched`. "Cannot tell" appears with part 2,
+   where a tie on a name or a package identity is judged.
+4. **One open row says `out_of_range`.** Its state is open because the vendor-fix verdict left
+   it open, and the code says what the range says (section 10.4, item 3,
+   `PSIRT-VERDICT-STATE-1`). In Governance the version-range rule proposes `not_affected` for
+   it; nothing is cleared by the code.
+5. **15 new rows and one more completed correlation** are one release correlated again between
+   the two counts. Its inventory stamp stayed on ordinal 1: the SBOM was the one on record
+   (reading 7).
+6. **`component_matched` grew by 7,570, and this step's sweep is not the writer.** The sweep
+   queues `component_verdict_changed` or nothing. 15 of the 7,570 are the new rows. The rest
+   is read as re-announcements of recorded matches, which the re-classification sweep and a
+   fold that changes a card's carriers have always written (EDR-CORRELATION-01 D4,
+   `KN-CLAIM-1`), and which run after every start. **This is a reading, not a measurement:**
+   the block did not split the count by writer. Governance takes a re-announcement as a no-op.
+7. **Not seen in this block:** the start-up log line of the fence. The API answer above states
+   the same decision.
 
 ## Appendix A — Review record
 
