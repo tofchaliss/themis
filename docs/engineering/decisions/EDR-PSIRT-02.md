@@ -43,7 +43,8 @@ tell are recorded as an occurrence and open a Finding over the existing path, no
 kept on the match; a name-only match waits for a person's "Check"; a new SBOM is matched and
 judged without waiting out the period. What it adds was shown to the owner the same day. What
 was built and every reading made while building it are in **section 11**. **Its VM check (task
-4.15) is not run yet.**
+4.15) was run 2026-12-04** (section 11.6): the mechanics pass; every answer on the VM was
+"cannot tell" because the fetched cards state no version range (`PSIRT-GATHER-RANGE-1`).
 
 **Step I5, part 1, is built (2026-12-04), on the same go** — D7 and D14 in Governance: the PSIRT
 Case of one CVE, a workstream per product, the release exposures with their evidence, the
@@ -3595,11 +3596,37 @@ and the "Check" button with its refusal shown on the row.
 
 Coverage: domain and app 100%, the store 86.9%, the HTTP adapter 97.9%.
 
-### 11.6 VM check (task 4.15) — not run yet
+### 11.6 VM check (task 4.15) — run 2026-12-04: the mechanics pass, one finding
 
-To be recorded here: migration 19, the judging log line, a "Check" on a name-only match with
-the card fetched and the engine's answer on the row, a confirmed name judged by itself, and a
-new SBOM matched and judged without waiting out the period.
+Run by the owner on the test VM with the merged build.
+
+| Checked | Seen |
+| --- | --- |
+| Migration | Knowledge at 19, not dirty |
+| The loop | The log states that matches are judged after each matching pass, 20 card fetches per pass, automatic fetch on |
+| The first pass | 500 matches looked at, 20 cards fetched, 79 answered, 421 waiting, none discarded, 26 seconds |
+| The matches in force | strength 1: 959; strength 3: 1,223; strength 4: 4,283; strength 2: none, because the stored CVE.org records carry no package identity (`PSIRT-IDENTITY-BACKFILL-1`) |
+| A confirmed name is judged by itself | the 79 answers are all on strength 3, with no request by a person |
+| A name-only match waits for a person | strength 4: none asked, none answered, before the "Check" |
+| A "Check" on one CVE and one component | 5 matches in 5 releases: the card fetched (1), 5 answered. The fetch record reads `found`, 1 attempt, the admin key as requester. Each of the 5 rows carries the request, the code, and the stamps: card version 2 (the card's own advance, section 11.3 reading 18), inventory version 1, generation 6 |
+| The occurrence | 5 rows with the origin `psirt`, open, with the reason code |
+| The events | 5 `knowledge.component_matched`, 1 `knowledge.faultline_created`, 1 `knowledge.faultline_enriched` |
+| A second "Check" of the same | 0 matches judged, and the same event counts: nothing is announced twice |
+
+**Not seen on the VM:** an "affected" and a "not affected" answer (the tests of section 11.5
+prove them), and a new SBOM matched and judged without waiting out the period (to be looked at
+with the next real upload). Task 4.15 stays open for these two.
+
+**The finding: every one of the 84 answers is "cannot tell", with the code `no_range`.** The
+engine said what the card allows: the card states no version range. The likely cause, read
+from the code and not yet confirmed on the VM: the fetch asks the two gather sources, NVD and
+Red Hat. For a CVE of the last weeks NVD often has no analysed version range yet, and Red Hat
+states a fixed build only once there is one. Two sources that could state a range are not
+asked: the CVE.org record Themis already stores for that CVE (its `affected` versions), and
+OSV by CVE id. What follows from it: every "cannot tell" opens a Finding (D5), so the
+confirmed-name matches become open Findings a person must judge by hand, up to 20 CVEs per
+pass. `THEMIS_PSIRT_GATHER_LIMIT=0` stops the automatic fetch and leaves the matches waiting.
+Tracked as `PSIRT-GATHER-RANGE-1`.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 

@@ -438,7 +438,10 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 - [ ] 4.15 VM check: a candidate becomes a card, the engine gives the three verdicts, a new SBOM
   produces a "newly associated" row, and a verdict transition is announced **once** — never on a
   recalculation and never from a stale inventory read. Result recorded in the EDR as "Step I4 as
-  built".
+  built". *(Run 2026-12-04, EDR section 11.6: the fetch, the answer with its
+  stamps, the occurrence, the events once and a second "Check" announcing nothing are seen.
+  **Still open:** "affected" and "not affected" were not seen on the VM, because every fetched
+  card had no range (`PSIRT-GATHER-RANGE-1`), and the new-SBOM row waits for a real upload.)*
 - [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
   same thing about every one of the 24 cases, the pinned-startup order of 4.9, the isolation level
   and failure paths of 4.7a and the two bounds of 4.7b included — the gate is the agreement of
