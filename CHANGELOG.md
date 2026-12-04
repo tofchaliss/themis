@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Governance: the PSIRT Case** (EDR-PSIRT-02 step I5, part 1). One case per CVE holds the
+  investigation across products: a workstream per product with its owner, its progress and its
+  linked ticket, and the release exposures with their evidence (an engine match, linked to its
+  Finding, or a candidate from Knowledge). A person opens a case over `POST /psirt/cases`,
+  moves it, refreshes it, and closes it under a guard that refuses while the case has no
+  owner, a linked Finding has no decision, an affected Finding's product has no ticket, or a
+  workstream is neither done nor accounted for. A close carries a reason from a closed set and
+  its evidence; a closed case keeps everything and can be reopened. A triage state per CVE
+  (`awaiting_triage`, `under_investigation`, `triaged`) is its own record. The Finding and the
+  Position are unchanged: a case holds no decision about applicability. API only (the pages
+  come with step I6), every write admin only. Governance migration 33; Knowledge gains the read
+  `GET /psirt/associations?cve=`. A component on a Finding now states `verdict_reason_code` and
+  `version_status`, so "cannot tell" is readable in Governance. The rule that opens a case by
+  itself is part 2.
 - **Knowledge: a verdict is written only from inputs that are still current** (EDR-PSIRT-02
   step I4, part 1; gate F4). Every occurrence verdict is now committed under one protocol: the
   occurrence row is locked, the card, the release's inventory stamp and the estate's judging

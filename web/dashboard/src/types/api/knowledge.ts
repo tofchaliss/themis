@@ -104,6 +104,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/associations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stored ties in force of ONE CVE (EDR-PSIRT-02 D4), one row per component of a release: the row the alert groups into a match, ungrouped. Read by Governance when a PSIRT case gathers the exposures of its issue (step I5). It reads stored rows only and asks no source. `kind` is the rung by name; only `match` is the engine's own, version-aware match, the other three say "may be present". `version_status` is the engine's word about the version and never a Position. A CVE that is not in the world index, or that is tied to nothing, answers an empty list. 400 when `cve` is missing or not a CVE id; 503 when the alert is not wired; 502 when the ties cannot be read. */
+        get: operations["getPSIRTAssociations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/checks": {
         parameters: {
             query?: never;
@@ -649,6 +666,36 @@ export interface components {
             title: string;
             bulletin_url: string;
         };
+        PSIRTAssociations: {
+            cve: string;
+            ties: components["schemas"]["PSIRTTie"][];
+        };
+        /** @description One stored tie of a CVE to one component of one release. */
+        PSIRTTie: {
+            release_id: string;
+            product_id: string;
+            product_name: string;
+            /** @description The component's key within the release - its purl, or `name:<name>` when the SBOM gives none. */
+            component_key: string;
+            component_name?: string;
+            component_purl?: string;
+            /** @description The component's version-free identity. */
+            component_identity?: string;
+            rung: number;
+            /** @enum {string} */
+            kind: "match" | "identity" | "alias" | "name";
+            /** @enum {string} */
+            version_status: "affected" | "not_affected" | "cannot_tell" | "unknown";
+            /** @enum {string} */
+            reason_code?: "vendor_fix_present" | "out_of_range" | "below_vendor_fix" | "in_range" | "source_matched" | "version_unreadable" | "no_range" | "no_range_for_world";
+            /**
+             * @description Why the engine has not answered yet; absent when it has, and on rung 1.
+             * @enum {string}
+             */
+            pending?: "card" | "card_not_found" | "card_failed" | "inventory" | "identity" | "person";
+            /** Format: date-time */
+            first_associated_at: string;
+        };
         /** @description One product component a CVE is tied to, and how strongly (EDR-PSIRT-02 D4). The same component in several releases of a product is one match, with the releases beside it. */
         PSIRTMatch: {
             product_id: string;
@@ -1190,6 +1237,31 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTAssociations: {
+        parameters: {
+            query: {
+                cve: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTAssociations"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
     };

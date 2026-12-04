@@ -210,6 +210,37 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/associations:
+    get:
+      operationId: getPSIRTAssociations
+      summary: >
+        The stored ties in force of ONE CVE (EDR-PSIRT-02 D4), one row per component of a
+        release: the row the alert groups into a match, ungrouped. Read by Governance when a
+        PSIRT case gathers the exposures of its issue (step I5). It reads stored rows only and
+        asks no source. `kind` is the rung by name; only `match` is the engine's own,
+        version-aware match, the other three say "may be present". `version_status` is the
+        engine's word about the version and never a Position. A CVE that is not in the world
+        index, or that is tied to nothing, answers an empty list. 400 when `cve` is missing or
+        not a CVE id; 503 when the alert is not wired; 502 when the ties cannot be read.
+      parameters:
+        - name: cve
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTAssociations'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/checks:
     post:
       operationId: checkPSIRTMatch
@@ -1159,6 +1190,57 @@ components:
           type: string
         bulletin_url:
           type: string
+    PSIRTAssociations:
+      type: object
+      required: [cve, ties]
+      properties:
+        cve:
+          type: string
+        ties:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTTie'
+    PSIRTTie:
+      type: object
+      required: [release_id, product_id, product_name, component_key, rung, kind, version_status, first_associated_at]
+      description: One stored tie of a CVE to one component of one release.
+      properties:
+        release_id:
+          type: string
+        product_id:
+          type: string
+        product_name:
+          type: string
+        component_key:
+          type: string
+          description: The component's key within the release - its purl, or `name:<name>` when the SBOM gives none.
+        component_name:
+          type: string
+        component_purl:
+          type: string
+        component_identity:
+          type: string
+          description: The component's version-free identity.
+        rung:
+          type: integer
+          minimum: 1
+          maximum: 4
+        kind:
+          type: string
+          enum: [match, identity, alias, name]
+        version_status:
+          type: string
+          enum: [affected, not_affected, cannot_tell, unknown]
+        reason_code:
+          type: string
+          enum: [vendor_fix_present, out_of_range, below_vendor_fix, in_range, source_matched, version_unreadable, no_range, no_range_for_world]
+        pending:
+          type: string
+          enum: [card, card_not_found, card_failed, inventory, identity, person]
+          description: Why the engine has not answered yet; absent when it has, and on rung 1.
+        first_associated_at:
+          type: string
+          format: date-time
     PSIRTMatch:
       type: object
       required: [product_id, product_name, component, matched_on, rung, kind, release_ids]

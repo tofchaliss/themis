@@ -672,7 +672,14 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 			Ecosystem: "rpm", Source: "httpd", ClaimClass: "carrier",
 			DetectionOrigin: "scanner/cortex",
 			VerdictState:    "cleared_vendor_fix", VerdictGrade: "observed",
-			VerdictReason: "vendor fix present",
+			VerdictReason: "vendor fix present", VerdictReasonCode: "vendor_fix_present",
+		}, {
+			// An open occurrence the engine could not judge: the label that keeps it apart
+			// from "affected" (EDR-PSIRT-02 D5).
+			PURL: "pkg:generic/lib@1.0", Name: "lib", VerdictState: "open", VerdictReasonCode: "no_range",
+		}, {
+			// Mirrored before the code existed: nothing is guessed.
+			PURL: "pkg:generic/old@1.0", Name: "old", VerdictState: "open",
 		}},
 		Fixes: []app.FixedVersion{
 			{Package: "httpd", Version: "0:2.4.37-64.el8", Ecosystem: "rpm"},
@@ -713,13 +720,26 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 
 	// The mirrored verdict reaches the wire; absent would read as open, the fail-safe default.
 	comps, ok := e["components"].([]any)
-	if !ok || len(comps) != 1 {
-		t.Fatalf("components = %v, want 1", e["components"])
+	if !ok || len(comps) != 3 {
+		t.Fatalf("components = %v, want 3", e["components"])
 	}
 	c := comps[0].(map[string]any)
 	if c["verdict_state"] != "cleared_vendor_fix" || c["verdict_grade"] != "observed" {
 		t.Errorf("component verdict = %v/%v, want cleared_vendor_fix/observed",
 			c["verdict_state"], c["verdict_grade"])
+	}
+	// The reason code and the engine's word about the version ride with it (EDR-PSIRT-02 O8,
+	// D5): "cannot tell" is stated as such on an open occurrence, and a row with no code reads
+	// unknown with the code absent.
+	if c["verdict_reason_code"] != "vendor_fix_present" || c["version_status"] != "not_affected" {
+		t.Errorf("cleared component = %v/%v", c["verdict_reason_code"], c["version_status"])
+	}
+	if c := comps[1].(map[string]any); c["verdict_reason_code"] != "no_range" || c["version_status"] != "cannot_tell" {
+		t.Errorf("undecidable component = %v/%v, want no_range/cannot_tell", c["verdict_reason_code"], c["version_status"])
+	}
+	c = comps[2].(map[string]any)
+	if _, present := c["verdict_reason_code"]; present || c["version_status"] != "unknown" {
+		t.Errorf("a component with no code = %v, want the code absent and status unknown", c)
 	}
 }
 

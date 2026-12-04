@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -527,5 +528,98 @@ func TestMatchPSIRT(t *testing.T) {
 	mem.err = errors.New("db down")
 	if _, err := match(ctx); err == nil || reads() != 2 {
 		t.Errorf("a failed pass keeps the answer: %v, index reads %d", err, src.calls)
+	}
+}
+
+// tiesOnly is the stored ties with a switch that makes the read fail.
+type tiesOnly struct {
+	rows []domain.Association
+	err  error
+}
+
+func (t tiesOnly) ActiveAssociations(context.Context, []string) ([]domain.Association, error) {
+	return t.rows, t.err
+}
+
+// EDR-PSIRT-02 step I5: the ties of one CVE, one row per component of a release, as a PSIRT
+// case in Governance reads them. Optional fields are absent when there is nothing to state.
+func TestGetPSIRTAssociations(t *testing.T) {
+	at := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	engine := domain.Association{
+		Key:           domain.AssociationKey{CVE: "CVE-2026-1", ReleaseID: "r1", ComponentKey: "pkg:generic/libfoo@1.0"},
+		ComponentName: "libfoo", ComponentPURL: "pkg:generic/libfoo@1.0", ComponentIdentity: "generic/libfoo",
+		ProductID: "p1", ProductName: "product-a", Evidence: domain.Evidence{Rung: domain.RungMatch}, FirstAssociatedAt: at,
+		EngineCode: domain.ReasonInRange,
+	}
+	name := domain.Association{
+		Key:       domain.AssociationKey{CVE: "CVE-2026-1", ReleaseID: "r2", ComponentKey: "name:libfoo"},
+		ProductID: "p2", ProductName: "product-b", Evidence: domain.Evidence{Rung: domain.RungName}, FirstAssociatedAt: at,
+	}
+	serve := func(ties tiesOnly) *httptest.Server {
+		world := app.NewWorldIndexService(fakeWorldIndex{src: &fakePublishedSrc{}}, feedClock{}, true, time.Hour)
+		h := knhttp.NewHandler(app.NewReadService(fakeRepo{}, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).
+			WithPSIRT(app.NewPSIRTService(world, ties))
+		srv := httptest.NewServer(h.Router())
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	srv := serve(tiesOnly{rows: []domain.Association{engine, name}})
+
+	status, body := get(t, srv.URL+"/psirt/associations?cve=cve-2026-1")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	var out struct {
+		Cve  string `json:"cve"`
+		Ties []struct {
+			ReleaseID         string     `json:"release_id"`
+			ProductID         string     `json:"product_id"`
+			ProductName       string     `json:"product_name"`
+			ComponentKey      string     `json:"component_key"`
+			ComponentName     *string    `json:"component_name"`
+			ComponentPURL     *string    `json:"component_purl"`
+			ComponentIdentity *string    `json:"component_identity"`
+			Rung              int        `json:"rung"`
+			Kind              string     `json:"kind"`
+			VersionStatus     string     `json:"version_status"`
+			ReasonCode        *string    `json:"reason_code"`
+			Pending           *string    `json:"pending"`
+			FirstAssociatedAt *time.Time `json:"first_associated_at"`
+		} `json:"ties"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Cve != "CVE-2026-1" || len(out.Ties) != 2 {
+		t.Fatalf("out = %+v", out)
+	}
+	e := out.Ties[0]
+	if e.ReleaseID != "r1" || e.ProductID != "p1" || e.ProductName != "product-a" || e.ComponentKey != "pkg:generic/libfoo@1.0" ||
+		e.ComponentName == nil || *e.ComponentName != "libfoo" || e.ComponentPURL == nil || e.ComponentIdentity == nil ||
+		e.Rung != 1 || e.Kind != "match" || e.VersionStatus != "affected" || e.ReasonCode == nil || *e.ReasonCode != "in_range" ||
+		e.Pending != nil || e.FirstAssociatedAt == nil {
+		t.Errorf("engine tie = %+v", e)
+	}
+	n := out.Ties[1]
+	if n.Kind != "name" || n.Rung != 4 || n.VersionStatus != "unknown" || n.ReasonCode != nil || n.Pending == nil || *n.Pending != "person" ||
+		n.ComponentName != nil || n.ComponentPURL != nil || n.ComponentIdentity != nil {
+		t.Errorf("name tie = %+v", n)
+	}
+
+	// A CVE tied to nothing answers an empty list, never null.
+	if s, b := get(t, serve(tiesOnly{}).URL+"/psirt/associations?cve=CVE-2026-2"); s != http.StatusOK || !strings.Contains(string(b), `"ties":[]`) {
+		t.Errorf("no ties: %d %s", s, b)
+	}
+	if s, _ := get(t, srv.URL+"/psirt/associations?cve=libfoo"); s != http.StatusBadRequest {
+		t.Errorf("not a CVE id = %d, want 400", s)
+	}
+	if s, _ := get(t, srv.URL+"/psirt/associations"); s != http.StatusBadRequest {
+		t.Errorf("no cve = %d, want 400", s)
+	}
+	if s, _ := get(t, serve(tiesOnly{err: errors.New("db down")}).URL+"/psirt/associations?cve=CVE-2026-1"); s != http.StatusBadGateway {
+		t.Errorf("ties unreadable = %d, want 502", s)
+	}
+	if s, _ := get(t, psirtServer(t, nil, false).URL+"/psirt/associations?cve=CVE-2026-1"); s != http.StatusServiceUnavailable {
+		t.Errorf("not wired = %d, want 503", s)
 	}
 }

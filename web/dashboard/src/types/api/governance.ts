@@ -122,6 +122,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The PSIRT cases (EDR-PSIRT-02 D7), one line each: the open ones first, then the newest opening. A case holds one issue across products; until step I9 the issue is the CVE. Read scope. `state` narrows to one case state and `cve` to the case of one CVE. */
+        get: operations["listPSIRTCases"];
+        put?: never;
+        /** A person opens the case of a CVE (EDR-PSIRT-02 D13). Admin scope. The case starts in `intake` with the exposures the CVE has at that moment: one workstream per associated product, one exposure per component of a release. The engine's matches come from Governance's own Findings and the candidates from Knowledge's stored ties; when Knowledge cannot be asked the case opens on the matches alone and `sources` says so. A CVE that is tied to nothing needs `note`: what prompted the case. One issue has one case: a CVE that already has one answers 409 with that case's id, and a closed case is reopened, never doubled. Opening a case decides nothing about any Finding. */
+        post: operations["openPSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One PSIRT case whole: what opened it, its owner and state, a workstream per associated product with its exposures, the recorded dispositions and the history. Read scope. */
+        get: operations["getPSIRTCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Name the person who owns the case. Admin scope. Refused on a closed case (409). */
+        post: operations["setPSIRTCaseOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move the case to another of its four open states (`intake`, `investigation`, `assessment`, `remediation_coordination`). Admin scope. The lifecycle says where the investigation stands and may go back. Closing and reopening are acts of their own. */
+        post: operations["movePSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring the exposures of an open case in line with the sources as they are now. Admin scope. A product seen for the first time gets a workstream, a new component of a release an exposure; an exposure that is no longer tied is ended and one tied again is in force again. Nothing is deleted, and a Finding once linked stays linked. When Knowledge cannot be asked, the exposures known from it alone are left as they are. */
+        post: operations["refreshPSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close the case under the closing guard (EDR-PSIRT-02 D14). Admin scope. Every close carries a `reason` from the closed set and its `evidence` in the case owner's words; a `duplicate` names the case that stays. The exposures are refreshed first. Themis then refuses (409, with everything that stands in the way at once) while the case has no owner, a linked Finding has no decision, a product with a Finding decided `affected` has no ticket linked, or a workstream that is not `done` has no account in `dispositions`. Open tickets do not block. A workstream need not be done: it must be accounted for. */
+        post: operations["closePSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen a closed case on new evidence or a new exposure. Admin scope. It reopens the question, not the record: the case returns to `investigation`, the dispositions in force are marked superseded and kept, every workstream is where it was, and the exposures are refreshed in the same act. */
+        post: operations["reopenPSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/workstreams/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the workstream of one associated product: its owner, how far the work is, the ticket the remediation lives in. Admin scope. A field left out is left as it is. The states are progress and never a decision; `remediation_linked` needs a ticket. Themis only points at the ticket: the remediation stays in the ticket system. */
+        post: operations["changePSIRTWorkstream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/workstreams/{productId}/disposition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a new version of the account of one workstream of a CLOSED case. Admin scope. A disposition is never edited: the version before it stays readable, marked superseded. */
+        post: operations["correctPSIRTDisposition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The triage state of CVEs (EDR-PSIRT-02 D7): whether a person has picked the item up. It is its own state and says nothing about a case, a workstream or a decision. Read scope. With `cves` (comma-separated) the answer has one row for each, in the order asked, and a CVE nobody has touched reads `awaiting_triage`; without it, every CVE a person has set a state for. */
+        get: operations["listPSIRTTriage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/triage/{cve}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the triage state of one CVE. Admin scope. Every setting is kept; the newest is the one in force. It changes no case, no workstream and no decision. */
+        put: operations["setPSIRTTriage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/findings/{id}/scope-targets": {
         parameters: {
             query?: never;
@@ -978,6 +1166,16 @@ export interface components {
             verdict_grade?: "observed" | "inferred";
             /** @description Plain-language premise of the verdict (e.g. "vendor fix 0:39.2.0-9.el8_10 present"), stated by Knowledge and rendered verbatim - a clearance nobody can read the reason for is one nobody can audit. */
             verdict_reason?: string;
+            /**
+             * @description The closed reason code Knowledge states beside the verdict (EDR-PSIRT-02 O8), mirrored as-is. Absent on a row mirrored before the code existed, until Knowledge announces a verdict for it again.
+             * @enum {string}
+             */
+            verdict_reason_code?: "vendor_fix_present" | "out_of_range" | "below_vendor_fix" | "in_range" | "source_matched" | "version_unreadable" | "no_range" | "no_range_for_world";
+            /**
+             * @description The engine's word about this component's version (EDR-PSIRT-02 D5), read from `verdict_reason_code`: `affected`, `not_affected`, `cannot_tell` (the engine looked and could not decide - an open occurrence that is NOT stated as affected), or `unknown` when no code is recorded. A cleared row with no code reads `not_affected`. It is a fact about software and never a Position.
+             * @enum {string}
+             */
+            version_status?: "affected" | "not_affected" | "cannot_tell" | "unknown";
         };
         /** @description One owner-set severity (EDR-SCORING-01 section 7.1). */
         OwnerSeverity: {
@@ -1790,6 +1988,255 @@ export interface components {
         RaiseProposalResponse: {
             proposal_id?: string;
         };
+        /** @description The issue a case is about. Until step I9 the only kind is `cve` and the key is the CVE id. */
+        PSIRTIssue: {
+            /** @enum {string} */
+            kind: "cve";
+            key: string;
+        };
+        PSIRTCaseSummary: {
+            id: string;
+            issue: components["schemas"]["PSIRTIssue"];
+            /** @enum {string} */
+            state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
+            /** @description The person who owns the case; empty while nobody has taken it. */
+            owner: string;
+            /** @enum {string} */
+            opened_how: "person" | "rule";
+            /** Format: date-time */
+            opened_at: string;
+            /** @enum {string} */
+            closed_reason?: "no_exposure_confirmed" | "all_not_affected" | "remediation_in_tickets" | "duplicate";
+            /** Format: date-time */
+            closed_at?: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The associated products. */
+            workstreams: number;
+            workstreams_not_done: number;
+            /** @description The exposures in force. */
+            exposures: number;
+            /** @description The Findings those exposures link. */
+            findings: number;
+        };
+        /** @description What opened the case (EDR-PSIRT-02 D13). A later change to the value a rule read never closes or downgrades the case. */
+        PSIRTCaseOpening: {
+            /** @enum {string} */
+            how: "person" | "rule";
+            by: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description What the issue was tied to at that moment.
+             * @enum {string}
+             */
+            on: "match" | "candidate" | "nothing";
+            note?: string;
+            rule?: string;
+            /** @enum {string} */
+            trigger?: "severity" | "known_exploited";
+            value?: string;
+            read_from?: string;
+        };
+        PSIRTCaseClosure: {
+            /** @enum {string} */
+            reason: "no_exposure_confirmed" | "all_not_affected" | "remediation_in_tickets" | "duplicate";
+            evidence: string;
+            /** @description The case that stays, for a duplicate. */
+            duplicate_of?: string;
+            by: string;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description One component of one release in a case. A candidate has no Finding, and that is not a missing row: an exposure without a Finding is not an affected release. Only a Position says a release is affected. */
+        PSIRTExposure: {
+            release_id: string;
+            /** @description The component's purl, or `name:<name>` when the SBOM gives none. */
+            component_key: string;
+            component_name?: string;
+            component_purl?: string;
+            /**
+             * @description How it came in: `match` the engine's own, version-aware match; `identity` the source names the same package; `alias` a name a person confirmed; `name` the names are alike and nothing more. The last three say "may be present".
+             * @enum {string}
+             */
+            evidence: "match" | "identity" | "alias" | "name";
+            /**
+             * @description The engine's word about the version (EDR-PSIRT-02 D5). `cannot_tell`: the engine looked and could not decide. `unknown`: it has not answered. Never a Position.
+             * @enum {string}
+             */
+            version_status: "affected" | "not_affected" | "cannot_tell" | "unknown";
+            /** @description The Finding of this CVE on this release, once there is one. It stays once linked. */
+            finding_id?: string;
+            in_force: boolean;
+            /** Format: date-time */
+            added_at: string;
+            /**
+             * Format: date-time
+             * @description When the tie stopped being in force. The row is kept.
+             */
+            ended_at?: string;
+        };
+        /** @description The work for one associated product. Its states are progress and never a decision, and a workstream confirms nothing about the product. */
+        PSIRTWorkstream: {
+            product_id: string;
+            product_name: string;
+            owner: string;
+            /** @enum {string} */
+            state: "open" | "assessed" | "remediation_linked" | "done";
+            /** @description The ticket the remediation lives in. Themis only points at it. */
+            ticket: string;
+            /** Format: date-time */
+            added_at: string;
+            exposures: components["schemas"]["PSIRTExposure"][];
+        };
+        /** @description The case owner's account of a workstream that was not done when the case closed (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited. The closed set of disposition codes comes with step I9. */
+        PSIRTDisposition: {
+            product_id: string;
+            version: number;
+            /** @enum {string} */
+            state_at_close: "open" | "assessed" | "remediation_linked" | "done";
+            reason: string;
+            evidence_refs: string[];
+            /** @description Who supplied the reason, when it was not the case owner. */
+            source?: string;
+            recorded_by: string;
+            /** Format: date-time */
+            recorded_at: string;
+            /** Format: date-time */
+            superseded_at?: string;
+            current: boolean;
+        };
+        PSIRTCaseEvent: {
+            seq: number;
+            /** Format: date-time */
+            at: string;
+            actor: string;
+            /** @description opened, owner_set, state_moved, workstream_added, workstream_owner_set, workstream_state_moved, ticket_linked, exposure_added, exposure_ended, exposure_back, finding_linked, closed, reopened or disposition_recorded. */
+            kind: string;
+            product_id?: string;
+            from?: string;
+            to?: string;
+            note?: string;
+        };
+        PSIRTCase: {
+            id: string;
+            issue: components["schemas"]["PSIRTIssue"];
+            /** @enum {string} */
+            state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
+            owner: string;
+            opening: components["schemas"]["PSIRTCaseOpening"];
+            closure?: components["schemas"]["PSIRTCaseClosure"];
+            workstreams: components["schemas"]["PSIRTWorkstream"][];
+            dispositions: components["schemas"]["PSIRTDisposition"][];
+            history: components["schemas"]["PSIRTCaseEvent"][];
+            version: number;
+        };
+        /** @description What the read of the sources behind this answer could not do. What could not be read is left as it was and is never read as "nothing there". */
+        PSIRTCaseSources: {
+            /** @description False when Knowledge's stored ties were not asked or did not answer. */
+            candidates_read: boolean;
+            candidates_error?: string;
+            /** @description Findings of the issue whose release has no product Themis could name, so no workstream could take them. */
+            unplaced_findings: string[];
+        };
+        PSIRTCaseResult: {
+            case: components["schemas"]["PSIRTCase"];
+            sources: components["schemas"]["PSIRTCaseSources"];
+        };
+        PSIRTCaseExists: {
+            title: string;
+            detail: string;
+            case_id: string;
+            state: string;
+        };
+        /** @description Everything that stands in the way of the close, at once. */
+        PSIRTCaseCloseRefused: {
+            title: string;
+            detail: string;
+            no_owner: boolean;
+            undecided_findings: string[];
+            /** @description Product ids with a Finding decided `affected` and no ticket linked. */
+            products_without_ticket: string[];
+            /** @description Product ids whose workstream is not done and has no account in `dispositions`. */
+            workstreams_unaccounted: string[];
+        };
+        PSIRTCaseOpen: {
+            cve: string;
+            owner?: string;
+            /** @description What prompted the case. Required when the CVE is tied to nothing. */
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTCaseAct: {
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTCaseOwnerSet: {
+            owner: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTCaseMove: {
+            /** @enum {string} */
+            state: "intake" | "investigation" | "assessment" | "remediation_coordination";
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTCaseReopen: {
+            /** @description The new evidence or the new exposure. */
+            reason: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTWorkstreamChange: {
+            owner?: string;
+            /** @enum {string} */
+            state?: "open" | "assessed" | "remediation_linked" | "done";
+            ticket?: string;
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTDispositionInput: {
+            /** @description Required inside a close; taken from the path on a correction. */
+            product_id?: string;
+            reason: string;
+            /** @description What it rests on - a ticket, a Finding, a report. */
+            evidence_refs?: string[];
+            source?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. Read on a correction only. */
+            actor_id?: string;
+        };
+        PSIRTCaseClose: {
+            /** @enum {string} */
+            reason: "no_exposure_confirmed" | "all_not_affected" | "remediation_in_tickets" | "duplicate";
+            /** @description Why the case can close, in the case owner's words. */
+            evidence: string;
+            duplicate_of?: string;
+            /** @description One account for each workstream that is not done. */
+            dispositions?: components["schemas"]["PSIRTDispositionInput"][];
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTTriage: {
+            cve: string;
+            /** @enum {string} */
+            state: "awaiting_triage" | "under_investigation" | "triaged";
+            /** @description Absent while nobody has set a state. */
+            set_by?: string;
+            /** Format: date-time */
+            set_at?: string;
+            note?: string;
+        };
+        PSIRTTriageSet: {
+            /** @enum {string} */
+            state: "awaiting_triage" | "under_investigation" | "triaged";
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
         WatchCreate: {
             name: string;
             /** @description Pasted text - CVE and advisory ids separated by whitespace, commas or semicolons. */
@@ -1911,6 +2358,8 @@ export interface components {
         };
     };
     parameters: {
+        PSIRTCaseId: string;
+        PSIRTProductId: string;
         WatchId: string;
         FindingId: string;
         ProposalId: string;
@@ -2145,6 +2594,383 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listPSIRTCases: {
+        parameters: {
+            query?: {
+                state?: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
+                cve?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseSummary"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    openPSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseOpen"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            /** @description The CVE already has a case. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseExists"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setPSIRTCaseOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseOwnerSet"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    movePSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseMove"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    refreshPSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseAct"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    closePSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseClose"];
+            };
+        };
+        responses: {
+            /** @description Closed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description The closing guard refused, or the case is closed already. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseCloseRefused"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    reopenPSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseReopen"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    changePSIRTWorkstream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+                productId: components["parameters"]["PSIRTProductId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTWorkstreamChange"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    correctPSIRTDisposition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+                productId: components["parameters"]["PSIRTProductId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTDispositionInput"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    listPSIRTTriage: {
+        parameters: {
+            query?: {
+                cves?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTTriage"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setPSIRTTriage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cve: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTTriageSet"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTTriage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

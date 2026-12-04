@@ -42,6 +42,11 @@ type MatchedComponent struct {
 	VerdictState  string
 	VerdictGrade  string
 	VerdictReason string
+	// VerdictReasonCode is the closed reason code Knowledge states beside the verdict
+	// (EDR-PSIRT-02 O8), mirrored as-is like the three fields above. It is what tells "the
+	// engine could not tell" apart from "affected": both are open. "" on a row mirrored before
+	// the code existed.
+	VerdictReasonCode string
 	// Retired marks a match that has been WITHDRAWN (KN-SCAN-4(b)) — typically a twin: the same
 	// occurrence recorded under two identifiers, one of which was superseded (measured:
 	// `app:httpd@2.4.37-65...` beside `pkg:rpm/rocky/httpd@2.4.37-65...`).

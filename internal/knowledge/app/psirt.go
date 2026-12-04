@@ -188,6 +188,45 @@ func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string)
 	return res, nil
 }
 
+// PSIRTTie is one stored tie in force of a CVE to one component of one release: the row the
+// alert groups into a match, ungrouped. A PSIRT case in Governance reads these when it gathers
+// the exposures of its issue (EDR-PSIRT-02 step I5).
+type PSIRTTie struct {
+	ReleaseID         string
+	ProductID         string
+	ProductName       string
+	ComponentKey      string
+	ComponentName     string
+	ComponentPURL     string
+	ComponentIdentity string
+	Rung              int
+	Kind              string
+	ReasonCode        domain.VerdictReasonCode
+	VersionStatus     domain.VersionStatus
+	Pending           string
+	FirstAssociatedAt time.Time
+}
+
+// Ties lists the stored ties in force of one CVE, the strongest rung first. It reads stored
+// rows only: no source is asked and no name is compared.
+func (s *PSIRTService) Ties(ctx context.Context, cve string) ([]PSIRTTie, error) {
+	ties, err := s.ties.ActiveAssociations(ctx, []string{cve})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PSIRTTie, 0, len(ties))
+	for _, a := range ties {
+		code, pending := a.Answer()
+		out = append(out, PSIRTTie{
+			ReleaseID: a.Key.ReleaseID, ProductID: a.ProductID, ProductName: a.ProductName,
+			ComponentKey: a.Key.ComponentKey, ComponentName: a.ComponentName, ComponentPURL: a.ComponentPURL,
+			ComponentIdentity: a.ComponentIdentity, Rung: a.Evidence.Rung, Kind: domain.RungKind(a.Evidence.Rung),
+			ReasonCode: code, VersionStatus: code.Status(), Pending: pending, FirstAssociatedAt: a.FirstAssociatedAt,
+		})
+	}
+	return out, nil
+}
+
 // matchesOf reads one CVE's ties as the page shows them: one match per product, component,
 // rung and engine answer, with the releases that hold it. The strongest rung comes first, then
 // the product and the component by name.

@@ -205,6 +205,18 @@ func Wire(
 		watches = watches.WithEvidence(ev)
 	}
 	handler = handler.WithWatches(watches)
+	// PSIRT cases (EDR-PSIRT-02 step I5). A case is kept whatever is wired: the engine's matches
+	// are Governance's own Findings. The candidates come from Knowledge and the product names
+	// from Registry when those seams are wired; without them a case says what it could not
+	// read. A nil *Client must not become a non-nil interface, hence the guards.
+	cases := app.NewCaseService(st, st, idGen{}, sysClock{})
+	if kn != nil {
+		cases = cases.WithCandidates(kn)
+	}
+	if reg != nil {
+		cases = cases.WithEstate(reg)
+	}
+	handler = handler.WithCases(cases)
 	// The CVSS assessment (EDR-SCORING-01 S4, shadow): source ratings and the card from
 	// Knowledge, CR / IR / AR from Registry when wired (else X). It writes only its own
 	// revisions; priority, SLA and Positions never read them (EDR 8.6).

@@ -66,8 +66,12 @@ var statelessPosts = map[string]bool{
 // so is the PSIRT alias list (EDR-PSIRT-02 D6): an alias changes matching for every product.
 // Lowering or unpinning the verdict fence (EDR-PSIRT-02 D9) decides which judging logic the
 // whole estate runs. A check of a name match (EDR-PSIRT-02 D5) has a CVE's card fetched, which
-// every product's page then shows.
-var adminWrites = []string{"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence"}
+// every product's page then shows. A PSIRT case and the triage state of a CVE span products
+// (EDR-PSIRT-02 D7), so a product-scoped operator may read them and not change them.
+var adminWrites = []string{
+	"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence",
+	"/api/governance/psirt/cases", "/api/governance/psirt/triage",
+}
 
 // isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project.
 // It is matched by METHOD as well as path, because a product-scoped operator may still PUT
