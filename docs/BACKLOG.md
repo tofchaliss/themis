@@ -628,7 +628,7 @@ three angles, and two of them proposed fixes that would not have worked.
   answered, none failed; the read makes no
   lookup and `lookups_skipped` is gone; 8,593 alerts on 30 days where the morning had 8,121.
 
-- [ ] **The PSIRT card waits about 40 seconds when nothing is in memory** (id
+- [x] **The PSIRT card waits about 40 seconds when nothing is in memory** (id
   `PSIRT-COLD-READ-1`, 2026-12-03, found by the I2 VM check, S2: the first person on the
   Overview after 15 quiet minutes waits, every time). With the lookups gone the rest of the cost
   shows: the product inventory walk, which reads every release's SBOM from Evidence one after
@@ -649,8 +649,11 @@ three angles, and two of them proposed fixes that would not have worked.
   Critical only) cost about 10 seconds the first time and are kept 5 minutes.
   **Step I3 is built 2026-12-04** (EDR-PSIRT-02 section 9): the matches are stored by a
   background pass, so a read walks no inventory and compares no name, and the warm-up only
-  keeps the opening view's answer. **Closes with the I3 VM check**, which times the 7-day and
-  the 30-day first read; the gain on the 30-day read is to be measured, not assumed.
+  keeps the opening view's answer. **Closed 2026-12-04 by the I3 VM check** (section 9.6):
+  the 30-day view's first read after a restart is 1.2 seconds where it was about 10, with the
+  matches on it; the 7-day view is 0.28 seconds; the warm-up takes 0.36 seconds where it took
+  35. What is left is in the background and is not this item: one matching pass of about 33
+  seconds every 10 minutes, which reads every release again (EDR-PSIRT-02 section 9.4).
 
 - [x] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
   2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
@@ -701,7 +704,9 @@ three angles, and two of them proposed fixes that would not have worked.
   (`psirt_associations`, `psirt_aliases`, Knowledge migration 17), a background matching
   (`THEMIS_PSIRT_MATCH_INTERVAL`, 10m) that stores each tie with its strength 1 to 4, the alert
   reading those rows, `GET` and `POST /psirt/aliases` (admin only), and on the card a strength
-  label per match with "Confirm" and "Not ours". VM check (task 3.8) still to run. Next: I4,
+  label per match with "Confirm" and "Not ours". **I3 VM check passed 2026-12-04** (section
+  9.6): 6,400 ties stored by the first pass, the 30-day read at 1.2 seconds, and an alias
+  statement retiring, raising and restoring the same rows; `PSIRT-COLD-READ-1` is closed. Next: I4,
   which needs its own ask (a domain-model change, gate F4, and the record correction first).
   **Owner 2026-12-04: I3 to I9 are taken up in one go**, with no separate go per step. The
   ask before a step that adds a table, an API or a domain model stays (I3, I4, I5, I9), the
