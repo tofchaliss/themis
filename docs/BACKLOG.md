@@ -647,6 +647,10 @@ three angles, and two of them proposed fixes that would not have worked.
   index read and the matching are left. **Stays open for I3**, which removes the walk and that
   remaining first read; until then the views the Overview does not open with (1 day, 30 days,
   Critical only) cost about 10 seconds the first time and are kept 5 minutes.
+  **Step I3 is built 2026-12-04** (EDR-PSIRT-02 section 9): the matches are stored by a
+  background pass, so a read walks no inventory and compares no name, and the warm-up only
+  keeps the opening view's answer. **Closes with the I3 VM check**, which times the 7-day and
+  the 30-day first read; the gain on the 30-day read is to be measured, not assumed.
 
 - [x] **The nodes could ask Postgres for more connections than it allows** (id `OPS-PGPOOL-1`,
   2026-12-03, found on the test VM during the I2 check, S2: a full Postgres refuses every new
@@ -693,13 +697,37 @@ three angles, and two of them proposed fixes that would not have worked.
   check passed 2026-12-03** (section 7.6). **Step I2 built 2026-12-03** (owner go): the CVE.org
   enrichment queue (section 8). **I2 VM check passed 2026-12-03** (section 8.6);
   `PSIRT-LOOKUP-1` is closed, `PSIRT-COLD-READ-1` is what it left visible.
-  Next: I3 (the alias list, stored candidates, the ladder), which needs its own ask.
+  **Step I3 built 2026-12-04** (owner "ok" on its ask the same day; section 9): two tables
+  (`psirt_associations`, `psirt_aliases`, Knowledge migration 17), a background matching
+  (`THEMIS_PSIRT_MATCH_INTERVAL`, 10m) that stores each tie with its strength 1 to 4, the alert
+  reading those rows, `GET` and `POST /psirt/aliases` (admin only), and on the card a strength
+  label per match with "Confirm" and "Not ours". VM check (task 3.8) still to run. Next: I4,
+  which needs its own ask (a domain-model change, gate F4, and the record correction first).
   **Owner 2026-12-04: I3 to I9 are taken up in one go**, with no separate go per step. The
   ask before a step that adds a table, an API or a domain model stays (I3, I4, I5, I9), the
-  gates F1 to F4 stay, and O3 and O7 to O10 are put to the owner together. **The small items
+  gates F1 to F4 stay, and O3 and O7 to O10 were put to the owner together and answered as
+  proposed (EDR-PSIRT-02 section 5). **The small items
   wait until I9 is done** (owner, same day): `PSIRT-RETAIN-1`, `PSIRT-BACKFILL-1`,
   `PSIRT-ENRICH-METRIC-1`, `KN-NVD-PACE-1`, `PSIRT-BULLETIN-ACTOR-1`, and the bulletin VM
   check B3 (`GUI-PSIRT-1`).
+
+- [ ] **Stored CVE.org records carry no package identity** (id `PSIRT-IDENTITY-BACKFILL-1`,
+  2026-12-04, found building I3, S3: the "Same package" strength stays rare until it is done).
+  Strength 2 of the PSIRT ladder needs the source to state a package identity. Only CVE.org
+  does (`packageURL`, or `packageName` in the registry of `collectionURL`), and only a record
+  read after step I3 keeps it. The CVE.org records stored before are asked again only while
+  they still lack a score or names, at most 30 days. Wanted: one operator-started pass that
+  asks CVE.org again about every stored CVE.org record, at the queue's pace, so the identity
+  is stored for the history too. It belongs with `PSIRT-BACKFILL-1` (one history run, not
+  two). EDR-PSIRT-02 section 9.3, readings 3 and 4.
+
+- [ ] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
+  on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an
+  alias from a row ("Confirm", "Not ours"). The list in force and its history are on
+  `GET /psirt/aliases` (`?history=true`) and nowhere in the GUI, and a rejected pair leaves the
+  row it was stated from, so the way back is `POST /psirt/aliases` with a new statement.
+  Wanted: a list of the statements in force with who, when and why, each with its history and
+  a way to state the opposite. Admin only, like the write. EDR-PSIRT-02 section 9.4.
 
 - [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
   2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13

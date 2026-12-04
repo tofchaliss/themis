@@ -18,12 +18,18 @@ queue: the lookup is a background job with state, attempts and last error per re
 alert read makes no lookup. What was built and every reading made while building it are in
 **section 8**, with the VM check (**passed 2026-12-03**, section 8.6).
 
+**Step I3 is built (2026-12-04), on the owner's go of that day and the owner's "ok" on the step's
+own ask** — the stored associations with their rung, the alias list, the ladder, and a background
+matching so that the alert read walks no inventory. What was built and every reading made while
+building it are in **section 9**; its VM check is still to run (section 9.6).
+
 **I3 to I9: the owner's go of 2026-12-04 covers them as one piece of work** ("take it up in one
 go"), so no step waits for a separate go any more. What that go does not replace: I3, I4, I5 and
 I9 each add tables or change a domain model and an API, and each is still shown to the owner
-before it is built (why, alternatives, impact, files); the gates F1 to F4 stand; and **O3 and O7
-to O10 stay open** until the owner answers them. Each step still lands as its own PR with its VM
-check. Until a step's section says it is built, it is not.
+before it is built (why, alternatives, impact, files); and the gates F1 to F4 stand. **O3 and O7
+to O10 were answered the same day, each as its proposal stood** (section 5), so no choice is open
+any more. Each step still lands as its own PR with its VM check. Until a step's section says it
+is built, it is not.
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
@@ -41,7 +47,7 @@ into a lockable fence row; 17 made the fence advance a compare-and-advance under
 **What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
 that become cards the engine judges, and a PSIRT Case that holds one issue across products.
 **Section 4 is the contract** — D1 to D15, and it is the only place to read the current design
-from. Section 5 holds the owner choices — **ten still open**, O11 answered — and section 6 the
+from. Section 5 holds the owner choices — **all answered as of 2026-12-04** — and section 6 the
 implementation sequence, each step gated separately.
 
 **Where it stands.** Eighteen revisions, sixteen review rounds. The architecture has been accepted
@@ -2093,8 +2099,11 @@ case for an issue that already has one.
 
 ## 5. Open choices for the owner
 
-**O11 is answered, and so are O1 (for index rows), O2, O4, O5 and O6; O3 and O7 to O10 remain
-open.** The owner accepted revision 16 as the **conditional design baseline** on 2026-12-02 (status
+**Every choice is answered (2026-12-04).** O3, O7, O8, O9 and O10 were put to the owner together,
+ahead of their steps, when the owner took I3 to I9 up as one piece of work; the owner answered
+"all five as proposed". The rows below say so, and the paragraphs that follow are kept as the
+record of how the choices stood until then. O1 still comes back at I9 for correlation-referenced
+records. The owner accepted revision 16 as the **conditional design baseline** on 2026-12-02 (status
 line, and O11's row below) and left the other ten to their gates — baseline acceptance resolved
 none of them. On **2026-12-03** the owner answered the five that belong to step I1, each as its
 proposal stood ("go for all 5"); the rows below say so. O1 comes back at I9 for
@@ -2110,10 +2119,10 @@ step:
 | --- | --- |
 | I0 | ~~O11~~ — **answered 2026-12-02**: conditional on the F1-F4 gates |
 | I1 | ~~O2, O4, O5, O6 — and O1 for index rows~~ — **answered 2026-12-03**, each as proposed |
-| I4 | O3, O8 |
-| I6 | O9 |
-| I8 | O7 |
-| I9 | O10 — and O1 again, for correlation-referenced records |
+| I4 | ~~O3, O8~~ — **answered 2026-12-04**, as proposed |
+| I6 | ~~O9~~ — **answered 2026-12-04**, as proposed, with the acceptance named in its row |
+| I8 | ~~O7~~ — **answered 2026-12-04**, all six dimensions as proposed |
+| I9 | ~~O10~~ — **answered 2026-12-04**, as proposed — and O1 again, for correlation-referenced records |
 
 **Revisions 16, 17 and 18 add no new owner choice.** Their corrections are a fence row, its
 compare-and-advance, the pinned administrative lowering, a writer-side transaction contract and
@@ -2142,14 +2151,14 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | --- | --- | --- |
 | O1 | How long an index row is kept — **ANSWERED 2026-12-03 (as proposed)** | 13 months, set by an env variable. **Never pruned, whatever the age:** a row tied to a candidate, a card or a case — and (owner, revision 6) a row whose **source records are referenced by an active issue correlation**, because pruning the index line under a join would leave a Security Issue citing evidence Themis no longer holds. Retention applies to lines nothing points at |
 | O2 | Backfill on first start — **ANSWERED 2026-12-03 (as proposed)** | 30 days (`THEMIS_PSIRT_BACKFILL_DAYS`) |
-| O3 | Which candidate rungs gather a card by themselves | Rungs 2 and 3; a rung 4 (name only) candidate waits for a person's click, so a generic name cannot fill the estate with cards. Gathering only fetches the card; the engine alone judges (D5) |
+| O3 | Which candidate rungs gather a card by themselves — **ANSWERED 2026-12-04 (as proposed)** | Rungs 2 and 3; a rung 4 (name only) candidate waits for a person's click, so a generic name cannot fill the estate with cards. Gathering only fetches the card; the engine alone judges (D5) |
 | O4 | An NVD API key — **ANSWERED 2026-12-03 (as proposed)** | Needed in practice: without one NVD allows 5 calls in 30 seconds, and the first backfill is slow. An operations setting, not a model decision |
 | O5 | How long the change history of an index row and audit evidence are kept (review) — **ANSWERED 2026-12-03 (as proposed)** | Decided at I1, apart from O1: audit evidence of a join, an alias or a case is never pruned. **And neither is a source record or any of its history while an active issue correlation references it** (owner, revision 6) — the join's evidence *is* the source statement it rested on, so a retention rule that kept the join and dropped the statement would keep an audit trail that cannot be audited. The protection follows the reference, not the age, and it is released when a split removes the last correlation |
 | O6 | A historical backfill beyond the first 30 days (review) — **ANSWERED 2026-12-03 (as proposed)** | A separate, operator-started run; decided at I1. The run itself is not built in I1 (section 7) |
-| O7 | **New in revision 4.** Which association **states** are told to anyone, and which audience (D9) | **Which states are notification-eligible:** `match` (rung 1) and `candidate:3`, the person-confirmed alias; rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. Since revision 7 this is read as **states, not first associations** (owner P1): an association that is born at rung 4 and later confirmed to rung 3, or judged to rung 1, notifies **on entering** each eligible state, so an escalation is never silent. Three sub-questions ride with it, each one column from either answer: whether re-entering a state after a reversal notifies again (proposal: **no** — announce once per state, so a contested alias cannot mail the team on every toggle); whether **reactivating a retired association** re-announces the states it already announced (proposal: **no** — it is the same association with the same id and the same history, which is the owner's stated default in D9; the opposite reading would make a retirement-and-return a fresh alert); and the audience (proposal: the one the release already resolves to, as a release evaluation does; no new audience). Revision 11 adds two more, both from the owner's P1 and P2 on notification: **which verdict transitions are eligible** (proposal: escalations only — into `affected`, and `cleared → open`; a de-escalation is recorded and shown but not sent, because good news arriving as an alert trains people to ignore alerts), and **whether the explicit re-announce of D9 should exist at all** (proposal: yes, `admin`-scoped and audited, as the only escape from permanent suppression). The event carries the rung, the previous rung and now the previous version status either way, so every answer here is a routing rule and never a contract change |
-| O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
-| O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
-| O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
+| O7 | **New in revision 4.** Which association **states** are told to anyone, and which audience (D9) — **ANSWERED 2026-12-04, all six dimensions as proposed:** eligible states `match` and `candidate:3`; verdict transitions: escalations only; re-entering a state after a reversal does not notify again; reactivating a retired association does not notify again; the audience is the one the release already resolves to; the explicit re-announce exists, `admin`-scoped and audited | **Which states are notification-eligible:** `match` (rung 1) and `candidate:3`, the person-confirmed alias; rungs 2 and 4 stay in the Overview and send nothing. Reason: a rung-4 name candidate on a common package name can be hundreds of rows a day, and a channel that cries wolf gets muted — after which a real match is also unread. Since revision 7 this is read as **states, not first associations** (owner P1): an association that is born at rung 4 and later confirmed to rung 3, or judged to rung 1, notifies **on entering** each eligible state, so an escalation is never silent. Three sub-questions ride with it, each one column from either answer: whether re-entering a state after a reversal notifies again (proposal: **no** — announce once per state, so a contested alias cannot mail the team on every toggle); whether **reactivating a retired association** re-announces the states it already announced (proposal: **no** — it is the same association with the same id and the same history, which is the owner's stated default in D9; the opposite reading would make a retirement-and-return a fresh alert); and the audience (proposal: the one the release already resolves to, as a release evaluation does; no new audience). Revision 11 adds two more, both from the owner's P1 and P2 on notification: **which verdict transitions are eligible** (proposal: escalations only — into `affected`, and `cleared → open`; a de-escalation is recorded and shown but not sent, because good news arriving as an alert trains people to ignore alerts), and **whether the explicit re-announce of D9 should exist at all** (proposal: yes, `admin`-scoped and audited, as the only escape from permanent suppression). The event carries the rung, the previous rung and now the previous version status either way, so every answer here is a routing rule and never a contract change |
+| O8 | **New in revision 4.** Whether a closed reason code is stored beside the occurrence verdict, so "cannot tell" can be labelled and filtered (D5) — **ANSWERED 2026-12-04 (as proposed): yes.** The domain-model change itself is still shown to the owner in I4's ask | **Yes, add one** — a small closed set (`no_range_for_world`, `version_unparsable`, …) beside `verdict_state`, not prose in `verdict_reason`. Reason: the state already exists (`open`), but the only place the cause lives today is free text rendered verbatim for a human, and a filter cannot key on prose. The alternative — re-deriving the cause when the Overview is read — would put a second copy of the engine's judgement in a read model, which is the stopgap this repository refuses. It **is** a domain-model change and so needs the owner's approval; asked at I4, with D7's record at I5 |
+| O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) — **ANSWERED 2026-12-04 (as proposed): ship, with the qualification shown; and the limitation is accepted.** The acceptance names its three parts: **accountable owner** — the product owner who gave the answer; **limitation accepted** — while `KN-CLAIM-1` and `GOV-MIRROR-1` are open the Overview cannot vouch that its list is complete or that every row is ranked, and it says so on the page; **review** — when either defect is closed, and at the latest on 2027-03-01, whichever comes first. The acceptance resolves neither defect | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
+| O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) — **ANSWERED 2026-12-04 (as proposed)** | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
 | **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
@@ -2659,6 +2668,196 @@ What this says:
 4. **The log is quiet when it works**: one line at the first success and nothing after, so the
    absence of a failure line is the evidence that the later rounds ran. A count of rounds is
    not exposed (the same gap as `PSIRT-ENRICH-METRIC-1` for the queue).
+
+**The poll interval on the test VM is 6 hours since 2026-12-04** (owner's choice;
+`THEMIS_PSIRT_POLL_INTERVAL=6h`, the default stays 12h). A CVE reaches the index at most about
+6 hours after NVD lists it, plus the minutes the CVE.org queue and the kept answer add. The
+worker logged the interval at start, and its first run after the restart read 183 records
+(3 new, 70 revised).
+
+## 9. Step I3 as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I3 to I9. The step adds two tables and two API routes
+and changes one API answer, so it was asked the same day with its why, alternatives, impact and
+files (CLAUDE.md "must ask"; task 3.1), and the owner answered "ok" on 2026-12-04. Knowledge,
+one line in the dashboard's admin gate, and the card on the Overview.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+What it fixes: until this step the alert tied a CVE to components by comparing names inside the
+page read and stored nothing. So a tie had no strength, no date and no identity, a known false
+alarm came back with every read, and the read itself paid for a walk of every release's
+inventory (`PSIRT-COLD-READ-1`).
+
+### 9.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The ladder: the four rungs, the package identity, the name rule, the lookup index | `internal/knowledge/domain/psirt_ladder.go` |
+| The alias statement, the alias book, the association and the plan of one pass (create, update, retire) | `internal/knowledge/domain/psirt_association.go` |
+| A source's package identity as part of the stored statement | `internal/knowledge/domain/sourcerecord.go` (`SourceStatement.Packages`) |
+| CVE.org's package identity, read from `packageURL` or from `collectionURL` + `packageName` | `internal/knowledge/adapters/feed/cveorg_world.go`, `cveorg_client.go` |
+| The background matching: walk the estate, tie the index to it, store the difference | `internal/knowledge/app/psirt_candidates.go` (`CandidateService`) |
+| The alias list: record a statement, then tie again without a walk | `internal/knowledge/app/psirt_alias.go` (`AliasService`) |
+| The alert reads the stored ties and states the matching | `internal/knowledge/app/psirt.go` |
+| The two tables | migration `000017_psirt_candidates` (up and down) |
+| The store: names of the index, the engine's ties, associations, aliases | `internal/knowledge/adapters/store/psirt_candidates.go` |
+| The wire: match strength, `matching`, `GET` and `POST /psirt/aliases` | `api/knowledge.openapi.yaml`, `internal/knowledge/adapters/http/psirt.go`, `psirt_alias.go` |
+| The loop and the setting | `cmd/knowledge/main.go` (`psirtMatchLoop`), `deploy/node.env.example` |
+| The GUI may not state an alias for a non-admin operator | `internal/dashboard/proxy/gate.go` (`adminWrites`) |
+| The card: a strength label per match, "Confirm" and "Not ours", the releases not checked | `web/dashboard/src/components/psirt-matches.tsx`, `psirt-card.tsx` |
+
+**Two tables, as asked.**
+
+| Table | One row is | Never |
+| --- | --- | --- |
+| `psirt_associations` | a tie between a CVE of the world index and one component of one release: its rung (1 to 4), what matched, the rung before, first associated, on this rung since, retired and why | deleted. `association_id` is given once; the rung moves, the row is retired and comes back, the id stays (D9) |
+| `psirt_aliases` | one statement about a pair of names: state, who, when, why, and how it stopped being in force | rewritten or deleted. A later statement about the same pair ends it; one per pair is in force (partial unique index) |
+
+**The four strengths as the page shows them** (D4):
+
+| Rung | On the wire (`kind`) | On the card | What it rests on |
+| --- | --- | --- | --- |
+| 1 | `match` | Themis | the engine's own live match in `faultline_matches`: exact and version-aware |
+| 2 | `identity` | Same package | the source states the same package identity (purl type, namespace, name) |
+| 3 | `alias` | Confirmed name | a person confirmed that the source's name means this component |
+| 4 | `name` | Name only | the normalized names are alike, and nothing more |
+
+Rungs 2 to 4 say "may be present". The ladder compares no version anywhere; the code has no
+version comparison to get wrong.
+
+### 9.2 The life of one tie
+
+1. Every `THEMIS_PSIRT_MATCH_INTERVAL` (default 10 minutes) a pass reads the estate's releases
+   from Registry and each release's SBOM inventory from Evidence, one after the other.
+2. It reads, from Knowledge's own store, what the live source records of each index line say
+   the CVE affects (names and package identities), the alias statements in force, and the
+   engine's live matches of the CVEs that have an index line.
+3. For each line it looks the names up in an index of the components (no line is compared with
+   every component) and keeps the strongest evidence per component. The engine's match is rung
+   1 whatever the names say.
+4. It compares the result with the stored rows. A tie with no row is created. A tie with a row
+   keeps the row: a new rung records the rung before and the time; a retired row is in force
+   again under its own id. A row with no tie is retired, with the cause, **only where the pass
+   looked**: its release is gone from the estate, or its inventory was read and nothing ties
+   the pair any more.
+5. The page read lists the stored ties in force of the CVEs it shows. One component in several
+   releases of a product reads as one match with the releases beside it.
+
+An alias statement does steps 2 to 4 at once, from the estate the last pass read, so "Confirm"
+and "Not ours" show on the next read. It walks nothing.
+
+### 9.3 Readings made while building
+
+1. **Our side of an alias is a version-free identity**: a component with a purl is its package
+   identity `type/namespace/name` (lower case, no version, no qualifiers; a PyPI name compared
+   the way PyPI compares it), a component without one is `name:` and its normalized name. So
+   one statement covers every version and every release that ships the package, which is what
+   D6 asks ("reused across all releases and products").
+2. **A tie's identity keeps the version**: `(CVE, release, component key)`, where the key is
+   the purl as the SBOM wrote it. A release that moves to a new version of a package holds a
+   new component and gets a new tie; the old one is retired. D9 names the three parts and does
+   not say which spelling of the component; this is the one the engine's match table uses.
+3. **Rung 2 needs a package identity from the source, and until now none was stored.** A stored
+   statement kept only names (`vendor:product[:package]`). The statement gains `Packages`
+   (class 1 of D2: source content, inside the digest; **left out of the canonical form when
+   empty, so no stored digest changes**). CVE.org is the one source that states it: an
+   `affected` entry's own `packageURL`, or its `packageName` in the registry its
+   `collectionURL` names (npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet; a
+   collection outside that list states no identity). NVD states none.
+4. **So rung 2 is rare at first.** Only a CVE.org record read after this step carries an
+   identity, and the queue of I2 asks only about records NVD left open. The records already
+   stored gain it when CVE.org is asked again. Reading every stored CVE.org record once more is
+   backlog `PSIRT-IDENTITY-BACKFILL-1`.
+5. **A tie exists only for a CVE that has an index line** (a foreign key). An engine match of
+   a CVE the index does not hold is not a PSIRT tie; it is on the release's own pages as before.
+6. **The engine's match is rung 1 also for a release the pass could not read.** It is evidence
+   Knowledge already holds, so it needs no inventory. A match of a release the estate no longer
+   has ties nothing.
+7. **"Not checked" is stated and never guessed** (D4: no match is not proof of absence). A
+   release with no SBOM, or one Evidence did not answer for, is listed with its reason
+   (`no_sbom`, `inventory_unreadable`); its stored ties stay exactly as they were. A pass that
+   cannot read the list of releases, the index or the store fails as a whole and changes
+   nothing. A pass that runs out of time changes nothing either.
+8. **The state of the matching is kept in memory, not in a table**: when the last pass
+   completed, its error, which releases were not checked. Two tables were asked and approved,
+   and a third only for this would not be worth an ask. The cost: after a restart the answer
+   says "the first matching run is not complete yet" until the first pass ends (it starts 10
+   seconds after the node), while the stored ties are shown all the time.
+9. **`estate_unavailable` means less than it did.** It was "the inventory could not be read,
+   so no row has matches". It is now "no matching runs on this node, or none has completed
+   since the node started and the last try failed". The rows carry the stored matches either
+   way; the flag says they may be old.
+10. **The name rule did not change.** It is the rule EDR-PSIRT-01 measured on 2026-11-24 (whole
+    name or source package, a leading `lib` aside; a path-shaped name on its last segment when
+    the vendor is one of its other segments; nothing under three characters), moved from the
+    page read into the ladder. `domain.MatchComponents` is gone, and so is the store's
+    `MatchesByCVE`, which only the old read used.
+11. **A rejection is about one pair** (source vendor, source name, our identity). It removes
+    that pair from the name rung and from nothing else: the same component can still be tied by
+    its package identity or by the engine. A tie that rested on the rejected name alone is
+    retired with the cause `alias_rejected`; when a later statement takes the rejection back,
+    the same row is in force again.
+12. **A confirmed alias ties names that are not alike.** It is looked up by the source's pair,
+    so `acme:http-server` can be confirmed for a component named `httpd`.
+13. **`proposed` is a state nobody writes yet.** D6 names it; it is accepted on the API,
+    recorded, and changes nothing. No rule proposes an alias in this step.
+14. **The actor is the key, never the body.** `key:<key id>` from the authenticated principal,
+    or `dev:unauthenticated` on a node with auth off (D6, EDR-SECURITY-01 D10). A field named
+    `actor_id` in the request body is ignored. The write sits behind
+    `RequireScope(ScopeAdmin)`: a product-scoped key, which may write elsewhere, gets a 403.
+15. **Nothing leaves Knowledge.** No event is published (that is I8), no candidate becomes a
+    card (I4), no Finding and no case is opened (I5). An alias joins no source records (D12).
+16. **A pass that changed a tie drops the kept answers**, and so does an alias statement, so
+    the next read shows the ties as they are. The warm-up of 8.7 no longer walks anything: it
+    only keeps the answer of the opening view ready.
+
+### 9.4 Not done, on purpose
+
+- **No page for the alias list.** The card states an alias from a row; the list and its history
+  are read on the API (`GET /psirt/aliases`, `?history=true`). A rejected pair leaves the row,
+  so taking a rejection back is an API call until that page exists (backlog
+  `PSIRT-ALIAS-GUI-1`).
+- **No backfill of package identities** (reading 4): `PSIRT-IDENTITY-BACKFILL-1`.
+- **A pass reads every release every time.** It does not yet skip a release whose SBOM did not
+  change; I4 brings the inventory stamp that makes that possible. Until then the cost is the
+  walk section 8.7 measured, in the background.
+- **No metric** for the pass (ties, not checked, duration): on the log and on the API only, the
+  same gap as `PSIRT-ENRICH-METRIC-1`.
+- **Retired rows are kept for ever**, like every other PSIRT row (`PSIRT-RETAIN-1`).
+- **Fuzzy and AI matching are not in this design** (D4) and not in this step.
+
+### 9.5 What the tests prove
+
+| Claim | Test |
+| --- | --- |
+| The name rule, case by case, as it was before the step | `TestLadder_NameRung` |
+| Package identity from a purl; component identity and key | `TestPackageIdentity`, `TestComponentIdentityAndKey` |
+| Rungs 2 and 3, a rejection, the strongest evidence wins whatever the order | `TestLadder_IdentityAliasAndRejection`, `TestEvidence_StrongerThan`, `TestLadderIndex_OneComponentPerKey` |
+| An alias statement in normal form; what is refused; the book reads only what is in force | `TestNewAliasStatement`, `TestAliasBook` |
+| The plan of a pass: create, keep the id, move the rung, retire only where looked, reactivate | `TestPlanAssociations` |
+| `Packages` is in the digest when stated and leaves old digests alone when not | `TestSourceStatement_Packages` |
+| CVE.org's package identity, registry by registry | `TestCVEOrgPackageIdentity`, `TestCVEOrgSourceStatement_Packages` |
+| A pass stores the ties; the engine is rung 1, also for an unread release; a second pass changes nothing | `TestCandidates_PassStoresTheTies` |
+| Later passes move, retire and reactivate under the same id; a release gone from the estate | `TestCandidates_LaterPassesMoveRetireAndReactivate` |
+| An unreadable release is not checked and keeps its ties | `TestCandidates_UnreadableReleasesAreNotChecked` |
+| A failed pass changes nothing and the status says why | `TestCandidates_FailedPassChangesNothing` |
+| An alias takes effect without a walk; a re-tie never calls a release gone | `TestCandidates_RetieAppliesAliasStatements`, `TestAlias_SetAppliesToTheStoredTies` |
+| The alert reads stored ties: grouping, order, floors, the state of the matching | `TestPSIRT_AlertsReadStoredTies`, `TestPSIRT_FailuresAndMatchingState`, `TestPSIRT_TieOrder` |
+| On real Postgres: the names of the index, the engine's ties, rows applied and read back, one statement in force per pair | `TestPSIRTCandidates_IndexNames`, `TestPSIRTCandidates_IndexEngineTies`, `TestPSIRTAssociations_ApplyAndRead`, `TestPSIRTAliases_ALaterStatementEndsTheOneInForce` |
+| On real Postgres: the whole step, a rejection and its undo on the same row, a confirmed alias, the engine's match | `TestPSIRTCandidates_OverPostgres` |
+| The migration goes down and up | `TestMigration_DownUp` |
+| The wire: strength and pair on a match, `matching`, the warm-up walks nothing, a pass drops the kept answers | `TestGetPSIRTAlerts`, `TestWarmPSIRT`, `TestMatchPSIRT` |
+| The alias routes: admin only (a product key is refused), the actor from the key, history, refusals record nothing | `TestPSIRTAliases_SetAndList`, `TestPSIRTAliases_RefusalsAndFailures` |
+| The GUI gate: a product operator cannot state an alias | `internal/dashboard/proxy/gate_test.go` |
+| The card: a label per strength, the buttons only for an admin and only where a name matched, the form, the releases not checked | `web/dashboard/src/components/psirt-matches.test.tsx` |
+
+### 9.6 VM check (task 3.8) — to run
+
+After the merge: migration 17 applied; the first pass logged with its counts and its time; the
+ties per rung in the table; the 7-day and the 30-day read timed after a restart (section 8.7
+left the 30-day first read at about 10 seconds: this is where the stored ties are expected to
+show, and it is to be measured, not assumed); one "Not ours" and one "Confirm" from the card,
+with the row before and after and the statement in the table. The result is recorded here.
 
 ## Appendix A — Review record
 

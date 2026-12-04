@@ -13,8 +13,9 @@ agreement about shape, never about a table.
 
 **Owner, 2026-12-04: I3 to I9 are taken up in one go.** No step waits for a separate go. The
 paragraph above is unchanged by it: the ask before I3, I4, I5 and I9 is still made, F1–F4 are
-still gates, the open choices are still the owner's, and each step is still its own PR with
-its VM check.
+still gates, and each step is still its own PR with its VM check. **The open choices O3, O7
+(all six dimensions), O8, O9 and O10 were answered the same day, each as proposed** (EDR section
+5); a task below that says a choice "is asked" is answered by that, and is ticked with its step.
 
 ## Group 0 — I0 the record, and the condition on it
 
@@ -139,26 +140,27 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 
 ## Group 3 — I3 the alias list, stored candidates and the ladder (**owner approval required** — new tables + API)
 
-- [ ] 3.1 Ask the owner for I3 with its why, alternatives, impact and files.
-- [ ] 3.2 The **alias list** (D6): a source's name (vendor and product, or package) against our
+- [x] 3.1 Ask the owner for I3 with its why, alternatives, impact and files. (Asked and answered
+  "ok" 2026-12-04.)
+- [x] 3.2 The **alias list** (D6): a source's name (vendor and product, or package) against our
   component identity, with a state `proposed` · `confirmed` · `rejected`; `confirmed` raises every
   present and later match of that pair to rung 3; `rejected` removes the pair from the name rung
   for good; who, when and why recorded, with a history. The list is about names, not about one
   CVE, so it is reused across releases and products.
-- [ ] 3.3 Alias **writes are admin-only**: `RequireScope(ScopeAdmin)` from
+- [x] 3.3 Alias **writes are admin-only**: `RequireScope(ScopeAdmin)` from
   `internal/platform/auth/middleware.go`.
-- [ ] 3.4 **A component alias is not an issue correlation** (D6, D12): two records, two approvals,
+- [x] 3.4 **A component alias is not an issue correlation** (D6, D12): two records, two approvals,
   two histories, and confirming one never does the other. Nothing here joins source records into
   a Security Issue — that is I9.
-- [ ] 3.5 Stored **candidates** and the **ladder** of D4: rung 1 the engine match, rung 2 package
+- [x] 3.5 Stored **candidates** and the **ladder** of D4: rung 1 the engine match, rung 2 package
   identity, rung 3 a person-confirmed alias, rung 4 normalized name only. A lower rung never
   becomes a higher one by itself; rungs 2–4 say "may be present" and never "affected"; the ladder
   never compares version strings — the comparison is the engine's
   (`value.SelectRanges`, `internal/kernel/value/versionrange.go`). Fuzzy and AI matching are not
   in this design.
-- [ ] 3.6 **No match is not proof of absence**: a release with no SBOM, or an inventory that could
+- [x] 3.6 **No match is not proof of absence**: a release with no SBOM, or an inventory that could
   not be read, reads "not checked" and never "not affected".
-- [ ] 3.7 Store migrations (up and down) + integration test; coverage registration; `make check`
+- [x] 3.7 Store migrations (up and down) + integration test; coverage registration; `make check`
   and `make vet-tags` green.
 - [ ] 3.8 VM check: every row says which rung it is and what it matched on, a confirmed alias
   raises the existing matches of that pair, and a rejected one stops coming back. Result recorded

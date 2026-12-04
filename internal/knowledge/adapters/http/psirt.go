@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -56,39 +55,51 @@ func (c *psirtCache) put(key string, res app.PSIRTResult) {
 	c.at[key], c.rows[key] = now(), res
 }
 
+// clear forgets every kept answer: an alias statement changed the ties they show.
+func (c *psirtCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at, c.rows = nil, nil
+}
+
 func psirtKey(floor string, days int) string { return floor + "/" + strconv.Itoa(days) }
 
 // The view the Overview opens with: High and above, the default window.
 const psirtWarmFloor = "high"
 
-// PSIRTEstateRefreshAge is how old the kept product inventory may get before WarmPSIRT walks
-// the estate again. It is about half of app.PSIRTEstateTTL, so one failed refresh still leaves
-// a read a copy inside its time.
-const PSIRTEstateRefreshAge = 8 * time.Minute
-
-// WarmPSIRT does, ahead of any page read, the two things a read with nothing in memory would
-// have to wait for (backlog PSIRT-COLD-READ-1): it walks the product inventory when the kept
-// copy is getting old, and it computes the answer of the view the Overview opens with and
-// keeps it as a read would. The composition root calls it on a period shorter than
-// publishedCacheTTL, so that answer never runs out between two calls. It changes nothing a
-// read would not do itself: the same service, the same memory, only earlier. A failed walk is
-// returned, and the answer is still computed, from the copy kept or with the inventory marked
-// as not read.
+// WarmPSIRT computes, ahead of any page read, the answer of the view the Overview opens with
+// and keeps it as a read would (backlog PSIRT-COLD-READ-1). The composition root calls it on a
+// period shorter than publishedCacheTTL, so that answer never runs out between two calls. It
+// changes nothing a read would not do itself: the same service, the same memory, only earlier.
+// Since EDR-PSIRT-02 I3 a read walks no inventory, so there is no walk to do ahead: the ties
+// are stored by the background matching.
 func (h *Handler) WarmPSIRT(ctx context.Context) error {
 	if h.psirt == nil {
 		return nil
 	}
-	walkErr := h.psirt.RefreshEstate(ctx, PSIRTEstateRefreshAge)
 	res, err := h.psirt.Alerts(ctx, app.PublishedDefaultDays, psirtWarmFloor)
 	if err != nil {
-		return errors.Join(walkErr, err)
+		return err
 	}
 	h.psirtCache.put(psirtKey(psirtWarmFloor, app.PublishedDefaultDays), res)
-	return walkErr
+	return nil
 }
 
-// GetPSIRTAlerts handles GET /psirt/alerts. It reads the stored world index and walks no
-// source (EDR-PSIRT-02 I1). An unwired alert is a 503; an index that cannot be read is a 502. A
+// MatchPSIRT returns one pass of the background matching as the composition root runs it
+// (EDR-PSIRT-02 I3): the pass itself, and then, when it changed a tie, the kept alert answers
+// are dropped so that the next read shows the ties as they are now.
+func (h *Handler) MatchPSIRT(c *app.CandidateService) func(ctx context.Context) (app.CandidatePassReport, error) {
+	return func(ctx context.Context) (app.CandidatePassReport, error) {
+		rep, err := c.RunOnce(ctx)
+		if err == nil && rep.Created+rep.Changed+rep.Retired > 0 {
+			h.psirtCache.clear()
+		}
+		return rep, err
+	}
+}
+
+// GetPSIRTAlerts handles GET /psirt/alerts. It reads the stored world index and the stored
+// ties (EDR-PSIRT-02 I1, I3): it walks no source and no inventory. An unwired alert is a 503; an index that cannot be read is a 502. A
 // node whose ingest worker is off still answers 200, with fed=false: "not fed" is a fact the
 // page states, not an error.
 func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params gen.GetPSIRTAlertsParams) {
@@ -140,6 +151,21 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		out.Enrichment = &gen.PSIRTEnrichment{Source: e.Source, Pending: e.Pending, Failing: e.Failing, LastSuccessAt: timeptr(e.LastSuccessAt)}
 		if e.LastError != "" {
 			out.Enrichment.LastError = strptr(e.LastError)
+		}
+	}
+	if m := res.Matching; m != nil {
+		out.Matching = &gen.PSIRTMatching{
+			LastSuccessAt: timeptr(m.LastSuccessAt), Releases: m.Releases, Checked: m.Checked,
+			NotChecked: make([]gen.PSIRTReleaseNotChecked, 0, len(m.NotChecked)),
+		}
+		if m.LastError != "" {
+			out.Matching.LastError = strptr(m.LastError)
+		}
+		for _, n := range m.NotChecked {
+			out.Matching.NotChecked = append(out.Matching.NotChecked, gen.PSIRTReleaseNotChecked{
+				ReleaseId: n.ReleaseID, ProductId: n.ProductID, ProductName: n.ProductName,
+				Reason: gen.PSIRTReleaseNotCheckedReason(n.Reason),
+			})
 		}
 	}
 	for _, c := range res.Coverage {
@@ -197,7 +223,7 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 			item.AffectedProducts = &aff
 		}
 		for _, m := range a.Matches {
-			item.Matches = append(item.Matches, gen.PSIRTMatch{ProductId: m.ProductID, ProductName: m.ProductName, Component: m.Component, MatchedOn: m.MatchedOn})
+			item.Matches = append(item.Matches, toGenPSIRTMatch(m))
 		}
 		if ref, ok := byCVE[a.CVE]; ok {
 			item.Bulletin = &ref
@@ -205,6 +231,24 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		out.Alerts = append(out.Alerts, item)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func toGenPSIRTMatch(m app.PSIRTMatch) gen.PSIRTMatch {
+	out := gen.PSIRTMatch{
+		ProductId: m.ProductID, ProductName: m.ProductName, Component: m.Component, MatchedOn: m.MatchedOn,
+		Rung: m.Rung, Kind: gen.PSIRTMatchKind(m.Kind), ReleaseIds: append([]string{}, m.ReleaseIDs...),
+		FirstAssociatedAt: timeptr(m.FirstAssociatedAt),
+	}
+	if m.ComponentIdentity != "" {
+		out.ComponentIdentity = strptr(m.ComponentIdentity)
+	}
+	// The source pair is stated only where a name was what matched: it is what an alias
+	// statement about this match would be about.
+	if m.SourceName != "" {
+		out.SourceName = strptr(m.SourceName)
+		out.SourceVendor = strptr(m.SourceVendor)
+	}
+	return out
 }
 
 // timeptr is a time for an optional wire field: nil when the time was never stated.

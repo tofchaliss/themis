@@ -1,0 +1,235 @@
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/themis-project/themis/internal/knowledge/app"
+	"github.com/themis-project/themis/internal/knowledge/domain"
+)
+
+// The alias list and the stored associations of the PSIRT ladder (EDR-PSIRT-02 step I3),
+// migration 000017. An alias statement is never rewritten: a later statement about the same
+// pair ends it. An association is never deleted: it is retired, and reactivated under the id
+// it was born with.
+
+var (
+	_ app.CandidateStore    = (*Store)(nil)
+	_ app.AssociationReader = (*Store)(nil)
+	_ app.AliasStore        = (*Store)(nil)
+)
+
+// IndexNames returns, per CVE of the index, what its live source records say it affects. A
+// record that is rejected or withdrawn names nothing, and a CVE none of whose live records
+// names anything is left out. The canonical content omits an absent list, so both keys are
+// read as optional.
+func (s *Store) IndexNames(ctx context.Context) ([]app.IndexLineNames, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.cve_id,
+		       ARRAY(SELECT jsonb_array_elements_text(st.content::jsonb -> 'affected')),
+		       ARRAY(SELECT jsonb_array_elements_text(st.content::jsonb -> 'packages'))
+		  FROM psirt_statement_cves a
+		  JOIN psirt_source_statements st ON st.statement_id = a.statement_id
+		 WHERE st.superseded_at IS NULL AND st.status = $1
+		   AND (jsonb_exists(st.content::jsonb, 'affected') OR jsonb_exists(st.content::jsonb, 'packages'))
+		 ORDER BY a.cve_id, st.source, st.source_id`, domain.SourceStatusPublished)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []app.IndexLineNames
+	for rows.Next() {
+		var (
+			cve                string
+			affected, packages []string
+		)
+		if err := rows.Scan(&cve, &affected, &packages); err != nil {
+			return nil, err
+		}
+		if n := len(out); n == 0 || out[n-1].CVE != cve {
+			out = append(out, app.IndexLineNames{CVE: cve})
+		}
+		line := &out[len(out)-1]
+		line.Affected = append(line.Affected, affected...)
+		line.Packages = append(line.Packages, packages...)
+	}
+	return out, rows.Err()
+}
+
+// IndexEngineTies returns the engine's live (not retired) matches of the CVEs that have an
+// index line: rung 1 of the ladder, read from Knowledge's own correlation.
+func (s *Store) IndexEngineTies(ctx context.Context) ([]app.EngineTie, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT f.cve, m.release_id, m.component_purl, m.component_name
+		  FROM faultline_matches m
+		  JOIN faultlines f ON f.id = m.faultline_id
+		  JOIN psirt_index_lines l ON l.cve_id = f.cve
+		 WHERE m.retired_at IS NULL
+		 ORDER BY f.cve, m.release_id, m.component_purl`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []app.EngineTie
+	for rows.Next() {
+		var t app.EngineTie
+		if err := rows.Scan(&t.CVE, &t.ReleaseID, &t.ComponentPURL, &t.ComponentName); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+const associationColumns = `association_id, cve_id, release_id, component_key, component_name, component_purl,
+	component_identity, product_id, product_name, rung, previous_rung, matched_on, matched_field,
+	source_vendor, source_name, first_associated_at, rung_since, retired_at, retire_cause`
+
+func scanAssociations(rows pgx.Rows) ([]domain.Association, error) {
+	defer rows.Close()
+	var out []domain.Association
+	for rows.Next() {
+		var (
+			a       domain.Association
+			retired *time.Time
+		)
+		if err := rows.Scan(&a.ID, &a.Key.CVE, &a.Key.ReleaseID, &a.Key.ComponentKey, &a.ComponentName, &a.ComponentPURL,
+			&a.ComponentIdentity, &a.ProductID, &a.ProductName, &a.Evidence.Rung, &a.PreviousRung, &a.Evidence.MatchedOn, &a.Evidence.Field,
+			&a.Evidence.SourceVendor, &a.Evidence.SourceName, &a.FirstAssociatedAt, &a.RungSince, &retired, &a.RetireCause); err != nil {
+			return nil, err
+		}
+		a.FirstAssociatedAt, a.RungSince, a.RetiredAt = a.FirstAssociatedAt.UTC(), a.RungSince.UTC(), timeOrZero(retired)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// Associations returns every stored association, retired ones included.
+func (s *Store) Associations(ctx context.Context) ([]domain.Association, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+` FROM psirt_associations ORDER BY association_id`)
+	if err != nil {
+		return nil, err
+	}
+	return scanAssociations(rows)
+}
+
+// ActiveAssociations returns the associations in force of the given CVEs.
+func (s *Store) ActiveAssociations(ctx context.Context, cves []string) ([]domain.Association, error) {
+	if len(cves) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+associationColumns+`
+		  FROM psirt_associations
+		 WHERE cve_id = ANY($1) AND retired_at IS NULL
+		 ORDER BY cve_id, rung, product_name, component_name, release_id, association_id`, cves)
+	if err != nil {
+		return nil, err
+	}
+	return scanAssociations(rows)
+}
+
+// ApplyAssociationChanges writes the changes of one pass in ONE transaction: a pass is seen
+// whole or not at all. A new row gets its id here, once; an update or a retirement writes the
+// row it names and never another, so an id keeps meaning one association for its whole life.
+func (s *Store) ApplyAssociationChanges(ctx context.Context, changes []domain.AssociationChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	batch := &pgx.Batch{}
+	for _, c := range changes {
+		a := c.Association
+		if c.Kind == domain.ChangeCreate {
+			batch.Queue(`
+				INSERT INTO psirt_associations (cve_id, release_id, component_key, component_name, component_purl,
+				       component_identity, product_id, product_name, rung, previous_rung, matched_on, matched_field,
+				       source_vendor, source_name, first_associated_at, rung_since, retired_at, retire_cause)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+				a.Key.CVE, a.Key.ReleaseID, a.Key.ComponentKey, a.ComponentName, a.ComponentPURL,
+				a.ComponentIdentity, a.ProductID, a.ProductName, a.Evidence.Rung, a.PreviousRung, a.Evidence.MatchedOn, a.Evidence.Field,
+				a.Evidence.SourceVendor, a.Evidence.SourceName, a.FirstAssociatedAt, a.RungSince, zeroAsNull(a.RetiredAt), a.RetireCause)
+			continue
+		}
+		batch.Queue(`
+			UPDATE psirt_associations
+			   SET component_name = $2, component_purl = $3, component_identity = $4, product_id = $5, product_name = $6,
+			       rung = $7, previous_rung = $8, matched_on = $9, matched_field = $10, source_vendor = $11, source_name = $12,
+			       rung_since = $13, retired_at = $14, retire_cause = $15
+			 WHERE association_id = $1`,
+			a.ID, a.ComponentName, a.ComponentPURL, a.ComponentIdentity, a.ProductID, a.ProductName,
+			a.Evidence.Rung, a.PreviousRung, a.Evidence.MatchedOn, a.Evidence.Field, a.Evidence.SourceVendor, a.Evidence.SourceName,
+			a.RungSince, zeroAsNull(a.RetiredAt), a.RetireCause)
+	}
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+const aliasColumns = `alias_id, source_vendor, source_name, component_identity, state, actor_id, set_at, reason, ended_at, ended_by, end_cause`
+
+func scanAlias(row pgx.Row) (domain.Alias, error) {
+	var (
+		a     domain.Alias
+		ended *time.Time
+	)
+	err := row.Scan(&a.ID, &a.Pair.SourceVendor, &a.Pair.SourceName, &a.Pair.ComponentIdentity, &a.State, &a.ActorID, &a.SetAt, &a.Reason,
+		&ended, &a.EndedBy, &a.EndCause)
+	a.SetAt, a.EndedAt = a.SetAt.UTC(), timeOrZero(ended)
+	return a, err
+}
+
+// SetAlias records a statement and ends the one in force for the same pair, in one
+// transaction, so one statement per pair is in force at every moment and the history stays.
+func (s *Store) SetAlias(ctx context.Context, a domain.Alias) (domain.Alias, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return domain.Alias{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `
+		UPDATE psirt_aliases SET ended_at = $4, ended_by = $5, end_cause = $6
+		 WHERE source_vendor = $1 AND source_name = $2 AND component_identity = $3 AND ended_at IS NULL`,
+		a.Pair.SourceVendor, a.Pair.SourceName, a.Pair.ComponentIdentity, a.SetAt, a.ActorID, domain.AliasEndSuperseded); err != nil {
+		return domain.Alias{}, err
+	}
+	saved, err := scanAlias(tx.QueryRow(ctx, `
+		INSERT INTO psirt_aliases (source_vendor, source_name, component_identity, state, actor_id, set_at, reason)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		RETURNING `+aliasColumns,
+		a.Pair.SourceVendor, a.Pair.SourceName, a.Pair.ComponentIdentity, a.State, a.ActorID, a.SetAt, a.Reason))
+	if err != nil {
+		return domain.Alias{}, err
+	}
+	return saved, tx.Commit(ctx)
+}
+
+// Aliases lists the statements in force, newest first; with includeEnded also the ended ones.
+func (s *Store) Aliases(ctx context.Context, includeEnded bool) ([]domain.Alias, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+aliasColumns+` FROM psirt_aliases
+		 WHERE $1 OR ended_at IS NULL ORDER BY set_at DESC, alias_id DESC`, includeEnded)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Alias
+	for rows.Next() {
+		a, err := scanAlias(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AliasesInForce returns the statements that count: what a pass asks the alias book.
+func (s *Store) AliasesInForce(ctx context.Context) ([]domain.Alias, error) {
+	return s.Aliases(ctx, false)
+}

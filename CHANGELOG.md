@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **PSIRT: stored matches that say how strong they are, and a name list** (EDR-PSIRT-02 step
+  I3). A background matching (`THEMIS_PSIRT_MATCH_INTERVAL`, default 10m, `0` disables) reads
+  every release's inventory, ties the stored world index to the components and stores each tie
+  with its strength: 1 the engine's own match, 2 the source names the same package, 3 a person
+  confirmed the name, 4 the names are alike and nothing more. Only strength 1 compared a
+  version; 2 to 4 say "may be present". `GET /psirt/alerts` reads those rows and walks no
+  inventory: a match gains `rung`, `kind`, `component_identity`, `source_vendor`,
+  `source_name`, `release_ids` and `first_associated_at` (one match per product, component and
+  strength, with its releases), and the answer gains `matching` (when the last pass completed,
+  its error, and the releases it could not check, each with a reason: not checked is never "no
+  match"). New `GET /psirt/aliases` and `POST /psirt/aliases` (**admin only**; a product-scoped
+  key gets 403): "this source name means this component" (`confirmed`) or "it does not"
+  (`rejected`), with a required reason, the actor taken from the key, and every statement
+  kept. A statement is about the two names, not one CVE, and takes effect on the stored
+  matches at once. Knowledge migration 000017 (tables `psirt_associations`, `psirt_aliases`).
+  A CVE.org record now keeps the package identity it states (strength 2). On the Overview each
+  match carries its strength, an admin gets "Confirm" and "Not ours" beside a name match, and
+  the card says which releases were not checked. `estate_unavailable` now means that no
+  matching has completed on the node, and the rows still show the stored matches.
 - **PSIRT: CVE.org is asked in the background, not when the page opens** (EDR-PSIRT-02 step
   I2). A stored NVD record without a score or without affected names waits in a queue; a
   second worker (same switch, `THEMIS_PSIRT_INGEST_ENABLED=1`) asks CVE.org about it and stores

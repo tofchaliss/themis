@@ -14,22 +14,95 @@ import (
 	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
+// psirtEstate is an estate of one product with two releases; only r1 has an SBOM.
 type psirtEstate struct{}
 
 func (psirtEstate) ReleaseProducts(context.Context) (map[string]app.ProductRef, error) {
-	return map[string]app.ProductRef{"r1": {ID: "p1", Name: "product-a"}}, nil
+	return map[string]app.ProductRef{"r1": {ID: "p1", Name: "product-a"}, "r2": {ID: "p1", Name: "product-a"}}, nil
 }
 
 type psirtSBOMs struct{}
 
-func (psirtSBOMs) SBOMForRelease(context.Context, string) (string, bool, error) {
-	return "e1", true, nil
+func (psirtSBOMs) SBOMForRelease(_ context.Context, releaseID string) (string, bool, error) {
+	return "e1", releaseID == "r1", nil
 }
 
 type psirtInv struct{}
 
 func (psirtInv) GetInventory(context.Context, string) (app.Inventory, error) {
 	return app.Inventory{Components: []app.InventoryComponent{{Name: "libfoo"}}}, nil
+}
+
+// psirtMem is Knowledge's own store as the matching, the alias list and the alert see it
+// (EDR-PSIRT-02 I3), in memory.
+type psirtMem struct {
+	lines   []app.IndexLineNames
+	aliases []domain.Alias
+	rows    []domain.Association
+	err     error
+}
+
+func (m *psirtMem) IndexNames(context.Context) ([]app.IndexLineNames, error) { return m.lines, m.err }
+
+func (m *psirtMem) IndexEngineTies(context.Context) ([]app.EngineTie, error) { return nil, nil }
+
+func (m *psirtMem) AliasesInForce(ctx context.Context) ([]domain.Alias, error) {
+	return m.Aliases(ctx, false)
+}
+
+func (m *psirtMem) Associations(context.Context) ([]domain.Association, error) {
+	return append([]domain.Association(nil), m.rows...), nil
+}
+
+func (m *psirtMem) ActiveAssociations(context.Context, []string) ([]domain.Association, error) {
+	var out []domain.Association
+	for _, a := range m.rows {
+		if a.Active() {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (m *psirtMem) ApplyAssociationChanges(_ context.Context, changes []domain.AssociationChange) error {
+	for _, c := range changes {
+		if c.Kind == domain.ChangeCreate {
+			c.Association.ID = int64(len(m.rows) + 1)
+			m.rows = append(m.rows, c.Association)
+			continue
+		}
+		m.rows[c.Association.ID-1] = c.Association
+	}
+	return nil
+}
+
+func (m *psirtMem) SetAlias(_ context.Context, a domain.Alias) (domain.Alias, error) {
+	if m.err != nil {
+		return domain.Alias{}, m.err
+	}
+	for i := range m.aliases {
+		if m.aliases[i].Pair == a.Pair && m.aliases[i].InForce() {
+			m.aliases[i].EndedAt, m.aliases[i].EndedBy, m.aliases[i].EndCause = a.SetAt, a.ActorID, domain.AliasEndSuperseded
+		}
+	}
+	a.ID = int64(len(m.aliases) + 1)
+	m.aliases = append(m.aliases, a)
+	return a, nil
+}
+
+func (m *psirtMem) Aliases(_ context.Context, includeEnded bool) ([]domain.Alias, error) {
+	var out []domain.Alias
+	for _, a := range m.aliases {
+		if includeEnded || a.InForce() {
+			out = append(out, a)
+		}
+	}
+	return out, m.err
+}
+
+// libfooLines is an index that says CVE-2026-1 affects "libfoo", which the estate ships.
+func libfooLines() []app.IndexLineNames {
+	return []app.IndexLineNames{{CVE: "CVE-2026-1", Affected: []string{"acme:libfoo"}}}
 }
 
 // fakeWorldIndex is the stored world index, served from a fakePublishedSrc's rows as NVD
@@ -86,10 +159,21 @@ func (f fakeWorldIndex) IngestHealthRows(context.Context) ([]app.IngestHealth, e
 	return f.health, nil
 }
 
-// psirtFromIndex wires the alert over a stored index.
+// psirtFromIndex wires the alert over a stored index and the ties one matching pass stored.
 func psirtFromIndex(index app.WorldIndexStore, fed bool) *app.PSIRTService {
+	svc, _, _ := psirtWithMatching(index, fed)
+	return svc
+}
+
+// psirtWithMatching is psirtFromIndex with the matching and its store handed out too.
+func psirtWithMatching(index app.WorldIndexStore, fed bool) (*app.PSIRTService, *app.CandidateService, *psirtMem) {
+	mem := &psirtMem{lines: libfooLines()}
+	matching := app.NewCandidateService(psirtEstate{}, psirtSBOMs{}, psirtInv{}, mem, feedClock{})
+	if _, err := matching.RunOnce(context.Background()); err != nil {
+		panic(err)
+	}
 	world := app.NewWorldIndexService(index, feedClock{}, fed, time.Hour).WithEnrichment("cveorg")
-	return app.NewPSIRTService(world, psirtEstate{}, psirtSBOMs{}, psirtInv{}, feedClock{})
+	return app.NewPSIRTService(world, mem).WithMatching(matching), matching, mem
 }
 
 func psirtServer(t *testing.T, src *fakePublishedSrc, wirePSIRT bool) *httptest.Server {
@@ -130,14 +214,33 @@ func TestGetPSIRTAlerts(t *testing.T) {
 			Summary          *string    `json:"summary"`
 			Affected         []string   `json:"affected_products"`
 			Matches          []struct {
-				ProductName string `json:"product_name"`
-				Component   string `json:"component"`
+				ProductName       string     `json:"product_name"`
+				Component         string     `json:"component"`
+				MatchedOn         string     `json:"matched_on"`
+				Rung              int        `json:"rung"`
+				Kind              string     `json:"kind"`
+				ComponentIdentity *string    `json:"component_identity"`
+				SourceVendor      *string    `json:"source_vendor"`
+				SourceName        *string    `json:"source_name"`
+				ReleaseIDs        []string   `json:"release_ids"`
+				FirstAssociatedAt *time.Time `json:"first_associated_at"`
 			} `json:"matches"`
 			ExpertScore *float64 `json:"expert_score"`
 		} `json:"alerts"`
 		EstateUnavailable bool   `json:"estate_unavailable"`
 		Table             string `json:"issue_type_table"`
 		Fed               *bool  `json:"fed"`
+		Matching          *struct {
+			LastSuccessAt *time.Time `json:"last_success_at"`
+			LastError     *string    `json:"last_error"`
+			Releases      int        `json:"releases"`
+			Checked       int        `json:"checked"`
+			NotChecked    []struct {
+				ReleaseID   string `json:"release_id"`
+				ProductName string `json:"product_name"`
+				Reason      string `json:"reason"`
+			} `json:"not_checked"`
+		} `json:"matching"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatal(err)
@@ -150,6 +253,17 @@ func TestGetPSIRTAlerts(t *testing.T) {
 		a.IssueType == nil || *a.IssueType != "Code execution" || a.Modified == nil || a.Summary == nil ||
 		len(a.Affected) != 1 || len(a.Matches) != 1 || a.Matches[0].Component != "libfoo" || a.ExpertScore != nil {
 		t.Errorf("first = %+v", a)
+	}
+	// EDR-PSIRT-02 I3: the match says how strong it is and which pair an alias statement about
+	// it would name; the matching says what it could not check.
+	if m := a.Matches[0]; m.Rung != 4 || m.Kind != "name" || m.MatchedOn != "libfoo" || m.ComponentIdentity == nil || *m.ComponentIdentity != "name:libfoo" ||
+		m.SourceVendor == nil || *m.SourceVendor != "acme" || m.SourceName == nil || *m.SourceName != "libfoo" ||
+		len(m.ReleaseIDs) != 1 || m.ReleaseIDs[0] != "r1" || m.FirstAssociatedAt == nil {
+		t.Errorf("match = %+v", m)
+	}
+	if m := out.Matching; m == nil || m.LastSuccessAt == nil || m.LastError != nil || m.Releases != 2 || m.Checked != 1 ||
+		len(m.NotChecked) != 1 || m.NotChecked[0].ReleaseID != "r2" || m.NotChecked[0].Reason != "no_sbom" || m.NotChecked[0].ProductName != "product-a" {
+		t.Errorf("matching = %+v: %s", m, body)
 	}
 	if b := out.Alerts[1]; b.IssueType != nil || b.Modified != nil || b.Matches == nil || len(b.Matches) != 0 {
 		t.Errorf("a row stating nothing carries nothing, and matches is [] not null: %+v", b)
@@ -307,10 +421,11 @@ func (downEstate) ReleaseProducts(context.Context) (map[string]app.ProductRef, e
 	return nil, errors.New("registry down")
 }
 
-// The warm-up (PSIRT-COLD-READ-1) does ahead of time what the first reader would wait for: after
-// it, the Overview's opening view is answered from memory, and another view is not. A walk that
-// fails is reported, and the answer is still kept, saying the inventory could not be read. An
-// index that cannot be read keeps nothing.
+// The warm-up (PSIRT-COLD-READ-1) computes ahead of time the answer the first reader would wait
+// for: after it, the Overview's opening view is answered from memory, and another view is not.
+// It walks no inventory (EDR-PSIRT-02 I3): a matching that could not read the estate is stated
+// in the kept answer and is no failure of the warm-up. An index that cannot be read keeps
+// nothing.
 func TestWarmPSIRT(t *testing.T) {
 	ctx := context.Background()
 	newHandler := func() *knhttp.Handler {
@@ -326,6 +441,9 @@ func TestWarmPSIRT(t *testing.T) {
 			Matches []struct{} `json:"matches"`
 		} `json:"alerts"`
 		EstateUnavailable bool `json:"estate_unavailable"`
+		Matching          *struct {
+			LastError *string `json:"last_error"`
+		} `json:"matching"`
 	}
 
 	src := &fakePublishedSrc{rows: rows}
@@ -350,18 +468,24 @@ func TestWarmPSIRT(t *testing.T) {
 		t.Errorf("second warm: %v, index reads %d", err, src.calls)
 	}
 
-	// The inventory cannot be read: reported, and the kept answer says so.
+	// The matching never read the estate: the kept answer says so, with the error.
 	src = &fakePublishedSrc{rows: rows}
+	mem := &psirtMem{lines: libfooLines()}
+	matching := app.NewCandidateService(downEstate{}, psirtSBOMs{}, psirtInv{}, mem, feedClock{})
+	if _, err := matching.RunOnce(ctx); err == nil {
+		t.Fatal("a pass with Registry down is an error")
+	}
 	world := app.NewWorldIndexService(fakeWorldIndex{src: src}, feedClock{}, true, time.Hour)
-	h = newHandler().WithPSIRT(app.NewPSIRTService(world, downEstate{}, psirtSBOMs{}, psirtInv{}, feedClock{}))
+	h = newHandler().WithPSIRT(app.NewPSIRTService(world, mem).WithMatching(matching))
 	down := httptest.NewServer(h.Router())
 	defer down.Close()
-	if err := h.WarmPSIRT(ctx); err == nil {
-		t.Error("a failed inventory walk is reported")
+	if err := h.WarmPSIRT(ctx); err != nil {
+		t.Errorf("the warm-up reads rows and walks nothing: %v", err)
 	}
 	_, body = get(t, down.URL+"/psirt/alerts")
-	if err := json.Unmarshal(body, &out); err != nil || !out.EstateUnavailable || len(out.Alerts) != 1 || src.calls != 1 {
-		t.Errorf("kept answer with the inventory marked unread: %+v, %v, index reads %d", out, err, src.calls)
+	if err := json.Unmarshal(body, &out); err != nil || !out.EstateUnavailable || len(out.Alerts) != 1 || src.calls != 1 ||
+		out.Matching == nil || out.Matching.LastError == nil || *out.Matching.LastError != "registry down" {
+		t.Errorf("kept answer with the estate marked unread: %+v, %v, index reads %d", out, err, src.calls)
 	}
 
 	// The index cannot be read: an error, and nothing kept.
@@ -369,5 +493,39 @@ func TestWarmPSIRT(t *testing.T) {
 	h = newHandler().WithPSIRT(psirtFromIndex(fakeWorldIndex{src: src}, true))
 	if err := h.WarmPSIRT(ctx); err == nil {
 		t.Error("an unreadable index is an error")
+	}
+}
+
+// EDR-PSIRT-02 I3: a matching pass that changed a tie drops the kept alert answers, so that
+// the next read shows the ties as they are; a pass that changed nothing, or failed, keeps them.
+func TestMatchPSIRT(t *testing.T) {
+	ctx := context.Background()
+	src := &fakePublishedSrc{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: time.Unix(1_700_000_000, 0).UTC(), Severity: "critical", Score: 9.8}}}
+	svc, matching, mem := psirtWithMatching(fakeWorldIndex{src: src}, true)
+	repo := fakeRepo{card: sampleCard(t), found: true}
+	h := knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).WithPSIRT(svc)
+	srv := httptest.NewServer(h.Router())
+	defer srv.Close()
+	match := h.MatchPSIRT(matching)
+	reads := func() int {
+		if s, _ := get(t, srv.URL+"/psirt/alerts"); s != http.StatusOK {
+			t.Fatalf("status %d", s)
+		}
+		return src.calls
+	}
+
+	if reads() != 1 {
+		t.Fatalf("first read: %d index reads", src.calls)
+	}
+	if rep, err := match(ctx); err != nil || rep.Created+rep.Changed+rep.Retired != 0 || reads() != 1 {
+		t.Errorf("a pass that changed nothing keeps the answer: %+v, %v, index reads %d", rep, err, src.calls)
+	}
+	mem.lines = nil
+	if rep, err := match(ctx); err != nil || rep.Retired != 1 || reads() != 2 {
+		t.Errorf("a pass that retired a tie drops the answer: %+v, %v, index reads %d", rep, err, src.calls)
+	}
+	mem.err = errors.New("db down")
+	if _, err := match(ctx); err == nil || reads() != 2 {
+		t.Errorf("a failed pass keeps the answer: %v, index reads %d", err, src.calls)
 	}
 }

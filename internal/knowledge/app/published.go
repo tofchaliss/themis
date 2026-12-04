@@ -41,7 +41,7 @@ type PublishedCVE struct {
 	Affected   []string
 	// AffectedRefs are the same names as the source pairs them, "vendor:product" (NVD's CPE
 	// vendor and product). The alert needs the vendor to match a path-shaped component on its
-	// last segment (domain.MatchComponents); the wire keeps showing Affected.
+	// last segment (the ladder's name rung, domain.LadderIndex); the wire keeps showing Affected.
 	AffectedRefs []string
 }
 
