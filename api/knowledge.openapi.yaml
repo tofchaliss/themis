@@ -129,7 +129,14 @@ paths:
         is never complete beyond its coverage. The read asks no source anything: what NVD left
         without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and
         `enrichment` says how many stored records still wait for that answer. No Themis score:
-        the team assesses after the alert and the engine decides. Unscored CVEs are not listed.
+        the team assesses after the alert and the engine decides. Unscored CVEs are listed only
+        with `min_severity=unscored`, which lists the CVEs no source has scored yet and the ones
+        whose record still waits for its second source (`incomplete`). `window` says which date
+        the `days` count: `published` (the default; when the world published the CVE), `updated`
+        (a source changed its record after publishing it) or `associated` (the CVE was first
+        tied to one of the estate's components, whenever it was published). `known_exploited` is
+        stated only for a CVE the estate holds a card for: for any other CVE it is absent, which
+        is "not stated", never "no" (EDR-PSIRT-02 D8).
         503 when the alert is not wired; 502 when the index cannot be read.
       parameters:
         - name: days
@@ -142,6 +149,13 @@ paths:
           required: false
           schema:
             type: string
+          description: critical, high (the default), medium, low or unscored.
+        - name: window
+          in: query
+          required: false
+          schema:
+            type: string
+          description: published (the default), updated or associated.
       responses:
         '200':
           description: OK.
@@ -791,6 +805,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PSIRTAlert'
+        window:
+          type: string
+          enum: [published, updated, associated]
+          description: Which date the days of this answer count (EDR-PSIRT-02 D8).
         estate_unavailable:
           type: boolean
           description: >-
@@ -1099,6 +1117,17 @@ components:
         carded:
           type: boolean
           description: Whether the estate already holds a card for this CVE (it is already in the engine).
+        known_exploited:
+          type: boolean
+          description: >-
+            Whether the card's reconciled exploit signals say the CVE is known exploited. Stated
+            only when `carded` is true: Themis gathers exploit signals for carded CVEs only, so
+            for any other CVE the field is absent, which is "not stated", never "no".
+        incomplete:
+          type: boolean
+          description: >-
+            True when the stored record of this CVE still waits for its second source: a score
+            or the affected names may still arrive. Absent when nothing is waited for.
         bulletin:
           $ref: '#/components/schemas/BulletinRef'
     BulletinInput:

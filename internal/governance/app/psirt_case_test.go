@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -31,6 +32,34 @@ type memCases struct {
 	triageErr     error
 	saveTriageErr error
 	listed        []string
+	// What the Overview's reads answer, and the read that fails ("counters", "cases", "findings").
+	ovCases    []app.OverviewCase
+	ovFindings []app.OverviewFinding
+	ovCounters app.OverviewCounters
+	ovFail     string
+	ovAsked    []string
+}
+
+var errOverview = errors.New("overview store down")
+
+func (m *memCases) ovErr(op string) error {
+	if m.ovFail == op {
+		return errOverview
+	}
+	return nil
+}
+
+func (m *memCases) OverviewCases(_ context.Context, cves []string) ([]app.OverviewCase, error) {
+	m.ovAsked = cves
+	return m.ovCases, m.ovErr("cases")
+}
+
+func (m *memCases) OverviewFindings(context.Context, []string) ([]app.OverviewFinding, error) {
+	return m.ovFindings, m.ovErr("findings")
+}
+
+func (m *memCases) OverviewCounters(context.Context) (app.OverviewCounters, error) {
+	return m.ovCounters, m.ovErr("counters")
 }
 
 func newMemCases() *memCases { return &memCases{byID: map[domain.CaseID]domain.Case{}} }
@@ -759,5 +788,75 @@ func TestCase_Triage(t *testing.T) {
 	}
 	if _, err := w.svc.Triage(ctx, nil); !errors.Is(err, errCaseDB) {
 		t.Fatalf("Triages fails: %v", err)
+	}
+}
+
+// EDR-PSIRT-02 D8 (step I6): what Governance holds about the CVEs of the Overview. One row for
+// each CVE asked, in the order asked, a CVE named twice answered once: its triage state, its
+// case when it has one, and its Findings with the stance of the Position, "" while undecided.
+func TestCase_Overview(t *testing.T) {
+	ctx := context.Background()
+	w := newCaseWorld(t)
+	if _, err := w.svc.SetTriage(ctx, caseCVE, domain.TriageTriaged, "", "key:k1"); err != nil {
+		t.Fatal(err)
+	}
+	w.store.ovCounters = app.OverviewCounters{OpenCases: 2, IssuesWithOpenCase: 2, InRemediationCoordination: 1}
+	w.store.ovCases = []app.OverviewCase{{CVE: caseCVE, ID: "case-1", State: domain.CaseInvestigation}}
+	w.store.ovFindings = []app.OverviewFinding{
+		{CVE: caseCVE, FindingID: "f1", ReleaseID: "rel-a", Stage: domain.StageIdentified},
+		{CVE: caseCVE, FindingID: "f2", ReleaseID: "rel-b", Stage: domain.StagePositionEstablished, Stance: "not_affected"},
+	}
+
+	ov, err := w.svc.Overview(ctx, []string{"CVE-2026-0009", " cve-2026-0001 ", caseCVE})
+	if err != nil || len(ov.Issues) != 2 || ov.Counters.OpenCases != 2 || ov.Counters.InRemediationCoordination != 1 {
+		t.Fatalf("Overview: %+v, %v", ov, err)
+	}
+	if fmt.Sprint(w.store.ovAsked) != "[CVE-2026-0009 CVE-2026-0001]" {
+		t.Errorf("asked the store for %v", w.store.ovAsked)
+	}
+	bare, held := ov.Issues[0], ov.Issues[1]
+	if bare.CVE != "CVE-2026-0009" || bare.Triage.State != domain.TriageAwaiting || bare.Case != nil || len(bare.Findings) != 0 {
+		t.Errorf("a CVE Governance holds nothing about: %+v", bare)
+	}
+	if held.CVE != caseCVE || held.Triage.State != domain.TriageTriaged || held.Case == nil || held.Case.ID != "case-1" || held.Case.State != domain.CaseInvestigation {
+		t.Errorf("a CVE with a case: %+v", held)
+	}
+	if len(held.Findings) != 2 || held.Findings[0].Stance != "" || held.Findings[1].Stance != "not_affected" {
+		t.Errorf("findings = %+v", held.Findings)
+	}
+
+	// No CVE asked: the counters only, and nothing else is read.
+	w.store.ovAsked = nil
+	ov, err = w.svc.Overview(ctx, nil)
+	if err != nil || len(ov.Issues) != 0 || ov.Issues == nil || ov.Counters.OpenCases != 2 || w.store.ovAsked != nil {
+		t.Errorf("counters only: %+v, %v", ov, err)
+	}
+
+	// Refused: an id that is no CVE, and more CVEs than one read takes.
+	if _, err := w.svc.Overview(ctx, []string{"nope"}); !errors.Is(err, domain.ErrCaseIssue) {
+		t.Errorf("invalid CVE: %v", err)
+	}
+	many := make([]string, app.OverviewMaxCVEs+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("CVE-2026-%04d", i+1)
+	}
+	if _, err := w.svc.Overview(ctx, many); !errors.Is(err, domain.ErrCaseInvalid) {
+		t.Errorf("too many CVEs: %v", err)
+	}
+	if _, err := w.svc.Overview(ctx, many[:app.OverviewMaxCVEs]); err != nil {
+		t.Errorf("the most one read takes: %v", err)
+	}
+
+	// A read that fails is an error, never a row that says "nothing".
+	for _, op := range []string{"counters", "cases", "findings"} {
+		w.store.ovFail = op
+		if _, err := w.svc.Overview(ctx, []string{caseCVE}); !errors.Is(err, errOverview) {
+			t.Errorf("%s down: %v", op, err)
+		}
+	}
+	w.store.ovFail = ""
+	w.store.triageErr = errOverview
+	if _, err := w.svc.Overview(ctx, []string{caseCVE}); !errors.Is(err, errOverview) {
+		t.Errorf("triage down: %v", err)
 	}
 }

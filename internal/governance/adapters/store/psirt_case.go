@@ -325,3 +325,54 @@ func (s *Store) Triages(ctx context.Context, cves []string) ([]domain.Triage, er
 		return t, err
 	})
 }
+
+// OverviewCases returns the case of each of the given CVEs that has one (EDR-PSIRT-02 D8).
+func (s *Store) OverviewCases(ctx context.Context, cves []string) ([]app.OverviewCase, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT issue_key, id, state FROM psirt_cases
+		 WHERE issue_kind = 'cve' AND issue_key = ANY($1) ORDER BY issue_key`, cves)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (app.OverviewCase, error) {
+		var (
+			c         app.OverviewCase
+			id, state string
+		)
+		err := row.Scan(&c.CVE, &id, &state)
+		c.ID, c.State = domain.CaseID(id), domain.CaseState(state)
+		return c, err
+	})
+}
+
+// OverviewFindings returns every Finding of the given CVEs with the stance of its Position in
+// force: "" while the Finding is undecided, which the materialized row stores as NULL.
+func (s *Store) OverviewFindings(ctx context.Context, cves []string) ([]app.OverviewFinding, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT cve, id, release_id, stage, COALESCE(current_stance, '') FROM findings
+		 WHERE cve = ANY($1) ORDER BY cve, release_id, id`, cves)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (app.OverviewFinding, error) {
+		var (
+			f         app.OverviewFinding
+			id, stage string
+		)
+		err := row.Scan(&f.CVE, &id, &f.ReleaseID, &stage, &f.Stance)
+		f.FindingID, f.Stage = domain.FindingID(id), domain.Stage(stage)
+		return f, err
+	})
+}
+
+// OverviewCounters counts the cases, each measure on its own (D8): the open case records, the
+// distinct issues that have one, and the cases in remediation coordination.
+func (s *Store) OverviewCounters(ctx context.Context) (app.OverviewCounters, error) {
+	var c app.OverviewCounters
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE state <> 'closed'),
+		       count(DISTINCT (issue_kind, issue_key)) FILTER (WHERE state <> 'closed'),
+		       count(*) FILTER (WHERE state = 'remediation_coordination')
+		  FROM psirt_cases`).Scan(&c.OpenCases, &c.IssuesWithOpenCase, &c.InRemediationCoordination)
+	return c, err
+}

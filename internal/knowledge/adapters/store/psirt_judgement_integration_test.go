@@ -437,7 +437,10 @@ func TestPSIRTJudgement_OverPostgres(t *testing.T) {
 	}
 	inv := inventories{"ev-a": {lib("1.0")}, "ev-b": {lib("1.5")}, "ev-c": {lib("3.0")}}
 	var changes []domain.AssociationChange
-	for release, evidence := range map[string]string{"rel-a": "ev-a", "rel-b": "ev-b", "rel-c": "ev-c"} {
+	// The not-affected tie comes first: it is answered before the first occurrence advances the
+	// card, which is the order that must still settle in one pass.
+	for _, tie := range [][2]string{{"rel-c", "ev-c"}, {"rel-a", "ev-a"}, {"rel-b", "ev-b"}} {
+		release, evidence := tie[0], tie[1]
 		if _, err := st.AdvanceInventory(ctx, release, evidence, now); err != nil {
 			t.Fatal(err)
 		}

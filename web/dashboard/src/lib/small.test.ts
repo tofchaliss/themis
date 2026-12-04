@@ -52,6 +52,8 @@ describe("router", () => {
     expect(parseHash("#/release/r%2F1")).toEqual({ view: "release", id: "r/1", version: "" });
     expect(parseHash("#/watches")).toEqual({ view: "watches" });
     expect(parseHash("#/watches/w%201")).toEqual({ view: "watch", id: "w 1" });
+    expect(parseHash("#/psirt/cases")).toEqual({ view: "psirt-cases" });
+    expect(parseHash("#/psirt/cases/c%201")).toEqual({ view: "psirt-case", id: "c 1" });
     expect(parseHash("#/reports")).toEqual({ view: "reports" });
     expect(parseHash("#/feeds")).toEqual({ view: "feeds" });
     expect(parseHash("#/admin")).toEqual({ view: "admin" });

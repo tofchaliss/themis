@@ -33,7 +33,18 @@ type WorldRecord struct {
 	// identifier, and when Themis saw that.
 	FirstNamedBy string
 	FirstNamedAt time.Time
+	// Waiting reports that this record still waits for an answer of the enrichment queue
+	// (D3.7): what it states may be completed later.
+	Waiting bool
 }
+
+// The windows a listing is asked for (EDR-PSIRT-02 D8). "Newly associated" is not "newly
+// published": a CVE of last year tied to a component today is new to the estate today.
+const (
+	WindowPublished  = "published"  // published in the window; the default
+	WindowUpdated    = "updated"    // a source changed its record in the window, after publishing it
+	WindowAssociated = "associated" // tied to a component of the estate in the window
+)
 
 // SourceCoverage is what one source's worker has stored, and how it is doing.
 type SourceCoverage struct {
@@ -67,8 +78,16 @@ type WorldIndexStore interface {
 	// WorldRecordsPublishedSince returns every current link of every CVE that some current
 	// source record published at or after since.
 	WorldRecordsPublishedSince(ctx context.Context, since time.Time) ([]WorldRecord, error)
+	// WorldRecordsModifiedSince is the same for the CVEs some current source record changed
+	// at or after since.
+	WorldRecordsModifiedSince(ctx context.Context, since time.Time) ([]WorldRecord, error)
+	// WorldRecordsOf is the same for the given CVEs, whatever their dates.
+	WorldRecordsOf(ctx context.Context, cves []string) ([]WorldRecord, error)
 	// CardedCVEs returns which of the given CVEs the estate holds a card for.
 	CardedCVEs(ctx context.Context, cves []string) (map[string]struct{}, error)
+	// KnownExploitedCVEs returns which of the given CVEs the estate's card says are known
+	// exploited. A CVE with no card is never in the answer: nothing was reconciled for it.
+	KnownExploitedCVEs(ctx context.Context, cves []string) (map[string]struct{}, error)
 	IngestCheckpoints(ctx context.Context) ([]IngestCheckpoint, error)
 	IngestHealthRows(ctx context.Context) ([]IngestHealth, error)
 	EnrichCounts(ctx context.Context) (EnrichCounts, error)
@@ -96,6 +115,12 @@ type WorldLine struct {
 	Sources      []LineSource
 	FirstNamedBy string
 	FirstNamedAt time.Time
+	// Incomplete reports that a live record of the line still waits for the enrichment
+	// queue's answer, so its score or its names may yet be completed.
+	Incomplete bool
+	// KnownExploited is the card's reconciled signal. It is stated only for a carded CVE:
+	// for a CVE with no card nobody has looked, which is not "not exploited".
+	KnownExploited bool
 }
 
 // WorldListing is the lines of a window plus what the reader must be told beside them.
@@ -137,24 +162,57 @@ func (s *WorldIndexService) WithEnrichment(source string) *WorldIndexService {
 	return s
 }
 
-// Listing returns the lines of the CVEs published in the last `days` days (default 7, clamped
-// to 30), newest first. A line whose every source says rejected or withdrawn is left out:
-// there is nothing to alert on. The stored record stays.
-func (s *WorldIndexService) Listing(ctx context.Context, days int) (WorldListing, error) {
+// Since is the start of a window of `days` days (default 7, clamped to 30) ending now.
+func (s *WorldIndexService) Since(days int) time.Time {
 	if days <= 0 {
 		days = PublishedDefaultDays
 	}
 	if days > PublishedMaxDays {
 		days = PublishedMaxDays
 	}
-	now := s.clock.Now().UTC()
-	since := now.Add(-time.Duration(days) * 24 * time.Hour)
+	return s.clock.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+}
+
+// Listing returns the lines of the CVEs published in the last `days` days (default 7, clamped
+// to 30), newest first. A line whose every source says rejected or withdrawn is left out:
+// there is nothing to alert on. The stored record stays.
+func (s *WorldIndexService) Listing(ctx context.Context, days int) (WorldListing, error) {
+	since := s.Since(days)
+	return s.listing(ctx,
+		func() ([]WorldRecord, error) { return s.store.WorldRecordsPublishedSince(ctx, since) },
+		func(l WorldLine) bool { return !l.Published.Before(since) },
+		func(a, b WorldLine) bool { return a.Published.After(b.Published) })
+}
+
+// ListingUpdated returns the lines a source changed in the last `days` days after it had
+// published them, the latest change first. A CVE published in the window and not changed
+// since is not "updated": it is new, and Listing has it.
+func (s *WorldIndexService) ListingUpdated(ctx context.Context, days int) (WorldListing, error) {
+	since := s.Since(days)
+	return s.listing(ctx,
+		func() ([]WorldRecord, error) { return s.store.WorldRecordsModifiedSince(ctx, since) },
+		func(l WorldLine) bool { return !l.Modified.Before(since) && l.Modified.After(l.Published) },
+		func(a, b WorldLine) bool { return a.Modified.After(b.Modified) })
+}
+
+// ListingOf returns the lines of the given CVEs, whatever their dates, newest first.
+func (s *WorldIndexService) ListingOf(ctx context.Context, cves []string) (WorldListing, error) {
+	return s.listing(ctx,
+		func() ([]WorldRecord, error) { return s.store.WorldRecordsOf(ctx, cves) },
+		func(WorldLine) bool { return true },
+		func(a, b WorldLine) bool { return a.Published.After(b.Published) })
+}
+
+// listing builds the lines of the records read, keeps those the window wants, and states
+// beside them what the reader must be told. before orders two lines; a tie is by CVE id.
+func (s *WorldIndexService) listing(ctx context.Context, read func() ([]WorldRecord, error),
+	keep func(WorldLine) bool, before func(a, b WorldLine) bool) (WorldListing, error) {
 	out := WorldListing{Fed: s.fed}
 	var err error
 	if out.Coverage, out.Enrichment, err = s.state(ctx); err != nil {
 		return WorldListing{}, err
 	}
-	records, err := s.store.WorldRecordsPublishedSince(ctx, since)
+	records, err := read()
 	if err != nil {
 		return WorldListing{}, err
 	}
@@ -165,7 +223,7 @@ func (s *WorldIndexService) Listing(ctx context.Context, days int) (WorldListing
 	cves := make([]string, 0, len(byCVE))
 	for cve, recs := range byCVE {
 		line, ok := buildLine(cve, recs)
-		if !ok || line.Published.Before(since) {
+		if !ok || !keep(line) {
 			continue
 		}
 		out.Lines = append(out.Lines, line)
@@ -175,12 +233,18 @@ func (s *WorldIndexService) Listing(ctx context.Context, days int) (WorldListing
 	if err != nil {
 		return WorldListing{}, err
 	}
+	exploited, err := s.store.KnownExploitedCVEs(ctx, cves)
+	if err != nil {
+		return WorldListing{}, err
+	}
 	for i := range out.Lines {
 		_, out.Lines[i].Carded = carded[out.Lines[i].CVE]
+		_, known := exploited[out.Lines[i].CVE]
+		out.Lines[i].KnownExploited = out.Lines[i].Carded && known
 	}
 	sort.Slice(out.Lines, func(i, j int) bool {
-		if !out.Lines[i].Published.Equal(out.Lines[j].Published) {
-			return out.Lines[i].Published.After(out.Lines[j].Published)
+		if before(out.Lines[i], out.Lines[j]) != before(out.Lines[j], out.Lines[i]) {
+			return before(out.Lines[i], out.Lines[j])
 		}
 		return out.Lines[i].CVE < out.Lines[j].CVE
 	})
@@ -211,6 +275,7 @@ func buildLine(cve string, recs []WorldRecord) (WorldLine, bool) {
 			continue
 		}
 		live = true
+		line.Incomplete = line.Incomplete || r.Waiting
 		if st.Published.Ordered && (line.Published.IsZero() || src.Published.Before(line.Published)) {
 			line.Published = src.Published
 		}

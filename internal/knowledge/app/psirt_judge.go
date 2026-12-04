@@ -172,6 +172,18 @@ type cardState struct {
 	card    domain.Faultline
 	found   bool
 	pending string
+	// quiet are the ties of this CVE the run answered without opening an occurrence, as stored.
+	quiet []quietAnswer
+	// advanced is set by the recording that advanced the card by a version of its own; left is
+	// the version it left behind.
+	advanced bool
+	left     int
+}
+
+// quietAnswer is one stored answer that opened no occurrence.
+type quietAnswer struct {
+	id int64
+	j  domain.AssociationJudgement
 }
 
 // releaseState is one release's judging context: the inventory Knowledge judges it from, read
@@ -227,6 +239,9 @@ func (s *CandidateJudgeService) judge(ctx context.Context, rows []domain.Associa
 		if err := s.store.SaveJudgement(ctx, a.ID, j, now); err != nil {
 			return rep, err
 		}
+		if err := s.carryAdvance(ctx, cs, a.ID, j, now); err != nil {
+			return rep, err
+		}
 		if j.Code != a.Judgement.Code || j.Pending != a.Judgement.Pending {
 			rep.Changed++
 		}
@@ -244,6 +259,33 @@ func (s *CandidateJudgeService) judge(ctx context.Context, rows []domain.Associa
 		}
 	}
 	return rep, nil
+}
+
+// carryAdvance keeps the answers of one run in step with the card's own advance. The first
+// occurrence of a card advances it by one version, and that is the recording's doing, not a
+// change to what the card says. A tie of the same CVE answered earlier in the run without
+// opening an occurrence was stamped with the version just left behind: it carries the new one
+// too, or the next pass would ask about it again with nothing moved. An answer stamped with any
+// other version is left alone, and so is every answer of an earlier run.
+func (s *CandidateJudgeService) carryAdvance(ctx context.Context, cs *cardState, id int64, j domain.AssociationJudgement, now time.Time) error {
+	if cs.advanced {
+		cs.advanced = false
+		for _, q := range cs.quiet {
+			if q.j.CardVersion != cs.left {
+				continue
+			}
+			q.j.CardVersion = cs.left + 1
+			if err := s.store.SaveJudgement(ctx, q.id, q.j, now); err != nil {
+				return err
+			}
+		}
+		cs.quiet = nil
+		return nil
+	}
+	if !j.JudgedAt.IsZero() && !j.OpensOccurrence() {
+		cs.quiet = append(cs.quiet, quietAnswer{id: id, j: j})
+	}
+	return nil
 }
 
 // cardFor finds one CVE's card, fetching it when the run may. A source that fails or has
@@ -377,6 +419,7 @@ func (s *CandidateJudgeService) answer(ctx context.Context, a domain.Association
 				cs.card = fresh
 				if fresh.Version() == card.Version()+1 {
 					j.CardVersion = fresh.Version()
+					cs.advanced, cs.left = true, card.Version()
 				}
 			}
 			return j, nil

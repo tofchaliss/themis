@@ -12,6 +12,11 @@
 //
 // Since step I3 the matches are stored too, each with its strength (psirt-matches.tsx), and
 // the card says which releases the background matching could not check.
+//
+// Since step I6 the card is the Overview of EDR-PSIRT-02 D8, a projection of stored rows: the
+// counters, the filters (which window, what is not complete, what is known exploited), the
+// triage state and the case of a row, and what the list cannot vouch for. The engine's version
+// verdict and the authorised Position are two filters and never one (psirt-overview.tsx).
 import { useMemo, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,12 +30,60 @@ import { Empty, ErrorPanel } from "@/components/states";
 import { ago, when } from "@/components/when";
 import { BulletinForm, BulletinTable, canEditBulletins, type BulletinDraft } from "@/components/bulletins";
 import { AliasForm, MatchList, matchingGaps, sourcePair, type AliasAsk } from "@/components/psirt-matches";
-import { useBulletins, usePSIRTAlerts, useWhoAmI, type Bulletin, type FeedHealth, type PSIRTAlert, type PSIRTAlerts } from "@/lib/queries";
+import {
+  CaseCell,
+  CompletenessNote,
+  Counters,
+  ENGINE_VERDICTS,
+  hasEngineVerdict,
+  indexIssues,
+  NO_FINDING,
+  positionChoices,
+  positionsOf,
+  positionSummary,
+  TriageCell,
+  UNDECIDED,
+  type IssueIndex,
+} from "@/components/psirt-overview";
+import { usePSIRTOverview, words } from "@/lib/psirt-cases";
+import {
+  useBulletins,
+  usePSIRTAlerts,
+  useWhoAmI,
+  type Bulletin,
+  type FeedHealth,
+  type PSIRTAlert,
+  type PSIRTAlerts,
+  type PSIRTWindow,
+} from "@/lib/queries";
 import { asArray } from "@/lib/utils";
 
 export const PSIRT_WINDOWS = [1, 7, 30] as const;
 type Floor = "critical" | "high";
-type Tab = "products" | "world" | "bulletins";
+// What the card shows. The first two and the bulletins are the tabs it always had; the rest
+// are the filters of D8. Three of them ask Knowledge a different question (VIEW_ASKS).
+type View = "products" | "world" | "awaiting" | "exploited" | "unscored" | "updated" | "associated" | "bulletins";
+
+const VIEWS: { view: View; label: string; title: string }[] = [
+  { view: "awaiting", label: "Awaiting investigation", title: "tied to our products and not picked up by anybody yet" },
+  { view: "exploited", label: "Known exploited", title: "stated only for a CVE that is in Themis" },
+  { view: "unscored", label: "Unscored or incomplete", title: "no source has scored it yet, or its record still waits for a second source" },
+  { view: "updated", label: "Recently updated", title: "a source changed its record in the window, after publishing it" },
+  { view: "associated", label: "Newly associated", title: "first tied to one of our components in the window, whenever it was published" },
+];
+
+const windowOf = (view: View): PSIRTWindow => (view === "updated" ? "updated" : view === "associated" ? "associated" : "published");
+const WINDOW_WORD: Record<PSIRTWindow, string> = { published: "Published within", updated: "Updated within", associated: "Associated within" };
+
+/** The line that says which of the two applicability filters is on, and what it means. */
+export function filterNote(engine: string, position: string): string {
+  const out: string[] = [];
+  if (engine) out.push(`Showing rows the engine's version check calls ${words(engine)}. That is the engine's answer, not a decision.`);
+  if (position === UNDECIDED) out.push("Showing rows with a Finding nobody has decided.");
+  else if (position === NO_FINDING) out.push("Showing rows Governance holds no Finding for. That is not the same as not affected.");
+  else if (position) out.push(`Showing rows with the Position ${words(position)}: what a person or a policy decided.`);
+  return out.join(" ");
+}
 
 const cveHash = (cve: string) => `#/cve/${encodeURIComponent(cve)}`;
 const nvdURL = (cve: string) => `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(cve)}`;
@@ -109,6 +162,7 @@ function Table({
   onAdd,
   onAlias,
   canCheck,
+  index,
 }: {
   rows: PSIRTAlert[];
   product: string;
@@ -116,6 +170,8 @@ function Table({
   onAdd?: (cve: string) => void;
   onAlias?: (ask: AliasAsk) => void;
   canCheck?: boolean;
+  // What Governance holds per CVE; undefined when it was not read (an older node, or down).
+  index?: IssueIndex;
 }) {
   return (
     <Paged rows={rows} size={25}>
@@ -129,20 +185,37 @@ function Table({
               <th className="py-2 pr-3 font-medium">Published / updated</th>
               <th className="py-2 pr-3 font-medium">Product · component</th>
               <th className="py-2 pr-3 font-medium">In Themis</th>
+              {index && <th className="py-2 pr-3 font-medium">Triage · case</th>}
               <th className="py-2 pr-3 font-medium">Bulletin</th>
             </tr>
           </thead>
           <tbody>
             {page.map((a) => (
               <tr key={a.cve} className="border-b border-line align-top last:border-0">
-                <td className="py-2 pr-3 pl-4" title={`from ${sourceName(a.score_source)}`}>
-                  <SeverityCell severity={a.original_severity} score={a.original_score} />
-                  <span className="block text-[11px] text-muted">{sourceName(a.score_source)}</span>
-                </td>
+                {a.original_score ? (
+                  <td className="py-2 pr-3 pl-4" title={`from ${sourceName(a.score_source)}`}>
+                    <SeverityCell severity={a.original_severity} score={a.original_score} />
+                    <span className="block text-[11px] text-muted">{sourceName(a.score_source)}</span>
+                  </td>
+                ) : (
+                  <td className="py-2 pr-3 pl-4 text-xs text-muted" title="no source has stated a score for this CVE yet">
+                    not scored yet
+                  </td>
+                )}
                 <td className="py-2 pr-3">
                   <a className="font-mono text-xs font-medium text-accent" href={nvdURL(a.cve)} target="_blank" rel="noreferrer" title={a.summary}>
                     {a.cve}
                   </a>
+                  {a.known_exploited === true && (
+                    <Badge tone="crit" className="mt-1 block w-fit">
+                      known exploited
+                    </Badge>
+                  )}
+                  {a.incomplete && (
+                    <Badge tone="warn" className="mt-1 block w-fit" title="its record still waits for a second source; the score or the names may change">
+                      incomplete
+                    </Badge>
+                  )}
                 </td>
                 <td className="py-2 pr-3">
                   <IssueType a={a} />
@@ -168,7 +241,26 @@ function Table({
                   ) : (
                     <span className="text-xs text-muted">not yet</span>
                   )}
+                  {index?.has(a.cve) && a.carded && (
+                    <span className="block text-[11px] text-muted" title="the Findings of this CVE by Position; a Position is a decision, never the engine's verdict">
+                      {positionSummary(index.get(a.cve)) || "no Finding"}
+                    </span>
+                  )}
                 </td>
+                {index && (
+                  <td className="py-2 pr-3">
+                    {index.has(a.cve) ? (
+                      <span className="flex flex-col items-start gap-1">
+                        <TriageCell cve={a.cve} issue={index.get(a.cve)} canEdit={!!canCheck} />
+                        <CaseCell cve={a.cve} issue={index.get(a.cve)} canEdit={!!canCheck} />
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted" title="triage and cases are read for CVEs tied to our products">
+                        not tied
+                      </span>
+                    )}
+                  </td>
+                )}
                 <td className="py-2 pr-3">
                   <BulletinCell a={a} onAdd={onAdd} />
                 </td>
@@ -257,11 +349,15 @@ function IndexStrip({ data, gaps }: { data: PSIRTAlerts | null | undefined; gaps
 export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | undefined; feedsError: boolean }) {
   const [days, setDays] = useState<number>(7);
   const [floor, setFloor] = useState<Floor>("high");
-  const [tab, setTab] = useState<Tab>("products");
+  const [tab, setTab] = useState<View>("products");
   const [product, setProduct] = useState("");
+  const [engine, setEngine] = useState("");
+  const [position, setPosition] = useState("");
   const [draft, setDraft] = useState<BulletinDraft | null>(null);
   const [aliasAsk, setAliasAsk] = useState<AliasAsk | null>(null);
-  const q = usePSIRTAlerts(days, floor);
+  const win = windowOf(tab);
+  const unscored = tab === "unscored";
+  const q = usePSIRTAlerts(days, unscored ? "unscored" : floor, win);
   const bq = useBulletins();
   const canEdit = canEditBulletins(useWhoAmI().data);
   const bulletins = useMemo(() => asArray<Bulletin>(bq.data), [bq.data]);
@@ -273,7 +369,26 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [matched]);
   const pick = products.some(([id]) => id === product) ? product : "";
-  const rows = tab === "world" ? alerts : matched.filter((a) => !pick || a.matches.some((m) => m.product_id === pick));
+  // Governance is asked about the CVEs tied to our products: the investigation queue.
+  const queueCVEs = useMemo(() => matched.map((a) => a.cve).sort(), [matched]);
+  const oq = usePSIRTOverview(queueCVEs);
+  const index = useMemo(() => indexIssues(oq.data), [oq.data]);
+  const choices = useMemo(() => positionChoices(index), [index]);
+  const ours = matched.filter((a) => !pick || a.matches.some((m) => m.product_id === pick));
+  const viewed =
+    tab === "world" || unscored || tab === "updated"
+      ? alerts
+      : tab === "awaiting"
+        ? matched.filter((a) => index.get(a.cve)?.triage.state === "awaiting_triage")
+        : tab === "exploited"
+          ? alerts.filter((a) => a.known_exploited === true)
+          : tab === "associated"
+            ? matched
+            : ours;
+  const rows = viewed.filter((a) => (!engine || hasEngineVerdict(a, engine)) && (!position || positionsOf(index.get(a.cve)).includes(position)));
+  // The counts on the two old tabs are of the default question; another window has its own rows.
+  const counted = !!q.data && win === "published" && !unscored;
+  const note = filterNote(engine, position);
   const estateUnavailable = !!q.data?.estate_unavailable;
   const behind = sourcesBehind(feeds);
   const gaps = indexGaps(q.data, days);
@@ -281,6 +396,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
   const unmatched = matchingGaps(q.data);
   const stored = q.data?.fed !== undefined;
   const floorWord = floor === "critical" ? "critical" : "critical or high";
+  const span = `the last ${days === 1 ? "day" : `${days} days`}`;
 
   return (
     <Card>
@@ -304,29 +420,48 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           <label className="sr-only" htmlFor="psirt-floor">
             Severity
           </label>
-          <Select id="psirt-floor" className="w-auto" value={floor} onChange={(e) => setFloor(e.target.value as Floor)}>
+          <Select
+            id="psirt-floor"
+            className="w-auto"
+            value={floor}
+            disabled={unscored}
+            title={unscored ? "the unscored rows have no severity to filter by" : undefined}
+            onChange={(e) => setFloor(e.target.value as Floor)}
+          >
             <option value="high">Critical and High</option>
             <option value="critical">Critical only</option>
           </Select>
-          <span className="inline-flex gap-1" role="group" aria-label="Published within">
+          <span className="inline-flex gap-1" role="group" aria-label={WINDOW_WORD[win]}>
             {PSIRT_WINDOWS.map((d) => (
               <Button key={d} size="sm" variant={d === days ? "default" : "outline"} aria-pressed={d === days} onClick={() => setDays(d)}>
                 {d === 1 ? "1 day" : `${d} days`}
               </Button>
             ))}
           </span>
-          <span className="inline-flex gap-1" role="group" aria-label="Show">
+          <span className="inline-flex flex-wrap gap-1" role="group" aria-label="Show">
             <Button
               size="sm"
               variant={tab === "products" ? "default" : "outline"}
               aria-pressed={tab === "products"}
               onClick={() => setTab("products")}
             >
-              Our products{q.data ? ` (${matched.length})` : ""}
+              Our products{counted ? ` (${matched.length})` : ""}
             </Button>
             <Button size="sm" variant={tab === "world" ? "default" : "outline"} aria-pressed={tab === "world"} onClick={() => setTab("world")}>
-              All world{q.data ? ` (${alerts.length})` : ""}
+              All world{counted ? ` (${alerts.length})` : ""}
             </Button>
+            {VIEWS.map((v) => (
+              <Button
+                key={v.view}
+                size="sm"
+                variant={tab === v.view ? "default" : "outline"}
+                aria-pressed={tab === v.view}
+                title={v.title}
+                onClick={() => setTab(v.view)}
+              >
+                {v.label}
+              </Button>
+            ))}
             <Button
               size="sm"
               variant={tab === "bulletins" ? "default" : "outline"}
@@ -351,6 +486,39 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
               </Select>
             </>
           )}
+          {tab !== "bulletins" && (
+            <>
+              <label className="sr-only" htmlFor="psirt-engine">
+                Engine verdict
+              </label>
+              <Select id="psirt-engine" className="w-auto" value={engine} onChange={(e) => setEngine(e.target.value)}>
+                <option value="">Engine verdict: any</option>
+                {ENGINE_VERDICTS.map((v) => (
+                  <option key={v} value={v}>
+                    Engine verdict: {v === "unknown" ? "not judged yet" : words(v)}
+                  </option>
+                ))}
+              </Select>
+              <label className="sr-only" htmlFor="psirt-position">
+                Position
+              </label>
+              <Select
+                id="psirt-position"
+                className="w-auto"
+                value={choices.includes(position) ? position : ""}
+                disabled={!oq.data}
+                title={oq.data ? undefined : "Governance was not read, so no Position is known"}
+                onChange={(e) => setPosition(e.target.value)}
+              >
+                <option value="">Position: any</option>
+                {choices.map((p) => (
+                  <option key={p} value={p}>
+                    Position: {words(p)}
+                  </option>
+                ))}
+              </Select>
+            </>
+          )}
           {tab === "bulletins" && canEdit && bq.data !== null && (
             <Button size="sm" variant="outline" className="ml-auto" onClick={() => setDraft({})}>
               Add a bulletin
@@ -358,7 +526,22 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           )}
         </div>
 
+        {q.data && (
+          <Counters rows={matched} index={index} overview={oq.data} floorWord={unscored ? "unscored or incomplete" : floorWord} />
+        )}
+        {oq.isError && (
+          <div role="status" aria-label="Governance" className="flex items-center gap-2 text-xs">
+            <AlertTriangle className="size-3.5 text-warn" aria-hidden />
+            Triage states, cases and Positions could not be read from Governance, so they are not shown.
+          </div>
+        )}
+        {note && tab !== "bulletins" && (
+          <div role="status" aria-label="Filter" className="text-xs text-ink-2">
+            {note}
+          </div>
+        )}
         <HealthStrip feeds={feeds} feedsError={feedsError} />
+        <CompletenessNote />
         {estateUnavailable && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs">
             <AlertTriangle className="size-3.5 text-warn" aria-hidden />
@@ -414,12 +597,28 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             </Empty>
           ) : tab === "products" && estateUnavailable ? (
             <Empty title="Products could not be checked">See All world for every {floorWord} CVE.</Empty>
+          ) : note ? (
+            <Empty title="No row passes the filter">{note} Set the filter back to any to see every row.</Empty>
           ) : tab === "products" ? (
-            <Empty title={`No ${floorWord} CVE in the last ${days === 1 ? "day" : `${days} days`} names one of our components`}>
+            <Empty title={`No ${floorWord} CVE in ${span} names one of our components`}>
               All world lists {alerts.length} {alerts.length === 1 ? "CVE" : "CVEs"} from the same window.
             </Empty>
+          ) : tab === "awaiting" ? (
+            <Empty title="Nothing awaits investigation">
+              {oq.data ? `Every ${floorWord} CVE of ${span} that is tied to our products has been picked up.` : "Governance was not read, so the triage states are not known."}
+            </Empty>
+          ) : tab === "exploited" ? (
+            <Empty title={`No ${floorWord} CVE of ${span} is known exploited`}>
+              Known exploited is stated only for a CVE that is in Themis. For any other CVE nobody has looked, which is not "no".
+            </Empty>
+          ) : unscored ? (
+            <Empty title={`No unscored or incomplete CVE in ${span}`} />
+          ) : tab === "updated" ? (
+            <Empty title={`No ${floorWord} CVE was updated by a source in ${span}`} />
+          ) : tab === "associated" ? (
+            <Empty title={`No ${floorWord} CVE was newly tied to our components in ${span}`} />
           ) : (
-            <Empty title={`No ${floorWord} CVE published in the last ${days === 1 ? "day" : `${days} days`}`} />
+            <Empty title={`No ${floorWord} CVE published in ${span}`} />
           )
         ) : (
           <Table
@@ -429,6 +628,7 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             onAdd={canEdit && bq.data ? (cve) => setDraft({ cve }) : undefined}
             onAlias={canEdit ? setAliasAsk : undefined}
             canCheck={canEdit}
+            index={oq.data ? index : undefined}
           />
         )}
         {draft && <BulletinForm key={draft.bulletin?.id ?? draft.cve ?? "new"} draft={draft} onClose={() => setDraft(null)} />}

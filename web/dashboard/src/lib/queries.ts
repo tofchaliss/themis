@@ -211,11 +211,18 @@ export type PSIRTAlert = Knowledge["schemas"]["PSIRTAlert"];
  * days at or above `floor`, each with the product components it may hit. Live at Knowledge
  * (cached there 5 minutes), so it is not re-asked more often than that. null = the node has
  * no alert read (an older Knowledge). */
-export const usePSIRTAlerts = (days: number, floor: "critical" | "high") =>
+export type PSIRTFloor = "critical" | "high" | "unscored";
+export type PSIRTWindow = "published" | "updated" | "associated";
+
+/** `window` says which date the days count (EDR-PSIRT-02 D8): published (the default),
+ * updated by a source, or first tied to one of our components. `unscored` as the floor lists
+ * the rows no source has scored and the ones still waiting for their second source. */
+export const usePSIRTAlerts = (days: number, floor: PSIRTFloor, window: PSIRTWindow = "published") =>
   useQuery({
-    queryKey: ["psirt-alerts", days, floor],
+    queryKey: ["psirt-alerts", days, floor, window],
     staleTime: 5 * 60_000,
-    queryFn: () => apiGet<PSIRTAlerts>("knowledge", `/psirt/alerts?days=${days}&min_severity=${floor}`),
+    queryFn: () =>
+      apiGet<PSIRTAlerts>("knowledge", `/psirt/alerts?days=${days}&min_severity=${floor}${window === "published" ? "" : `&window=${window}`}`),
   });
 
 export type Bulletin = Knowledge["schemas"]["Bulletin"];

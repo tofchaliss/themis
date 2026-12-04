@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **GUI: the PSIRT Overview** (EDR-PSIRT-02 step I6, part 2). The PSIRT card on the Overview
+  page now shows eight counters (candidates and matches, awaiting triage, known exploited,
+  cases in remediation coordination, open cases, issues with an open case, and two that are
+  counted from step I9 and say so). New filters: awaiting investigation, known exploited,
+  unscored or incomplete, recently updated, newly associated. The engine's version verdict and
+  the Position are two separate filters, and a line says which one is on. Each row tied to
+  our products shows its triage state and its case; an admin sets the triage state and opens
+  a case from the row. A note says what the list cannot vouch for while `KN-CLAIM-1` and
+  `GOV-MIRROR-1` are open.
+- **Knowledge: `GET /psirt/alerts` gains `window`** (`published`, `updated`, `associated`),
+  the value `unscored` of `min_severity`, and per alert `known_exploited` (stated only for a
+  CVE that has a card) and `incomplete`. Older callers are answered as before.
+- **Governance: `GET /psirt/overview?cves=`**. One read of stored rows: per CVE its triage
+  state, its case, and its Findings with the Position in force (absent while undecided), and
+  the case counters. Read scope; at most 200 CVEs in one read. No new table.
+- **GUI: the PSIRT case pages** (EDR-PSIRT-02 step I6, part 1). A new entry "PSIRT cases" in
+  the left rail. The list shows every case with its state, owner and counts. The page of one
+  case shows what opened it, a card per product with its owner, progress, ticket and
+  exposures (the engine's matches first, each with the engine's answer and a link to its
+  Finding), the accounts of a close, and the history grouped by act. An admin opens a case,
+  sets the owner, moves the state, refreshes, works a workstream, closes (a refusal lists
+  everything that stands in the way) and reopens. The same page shows the case rule, lets an
+  admin set it, and lists the signals with what came of each. No API change.
 - **Governance: a rule may open a PSIRT case, and cases keep themselves up to date**
   (EDR-PSIRT-02 step I5, part 2). The case rule is a stored setting, **off until an admin
   switches it on** over `PUT /psirt/case-rule`, with two triggers: the severity is High or
@@ -169,6 +192,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   product/project/release facts, "Open in Themis" button). `json` (default) is unchanged, so
   Slack and generic receivers see no difference. The signature covers the bytes sent.
 ### Fixed
+- **Knowledge: a "not affected" PSIRT match is no longer asked about twice.** When the engine
+  answered "not affected" for one match of a CVE and, later in the same pass, recorded the
+  first occurrence of that CVE, the earlier answer was left one card version behind and the
+  next pass asked about it again. The second answer was the same and nothing was announced
+  twice. The pass now carries the card's own advance to such an answer (EDR-PSIRT-02 section
+  11.3, reading 19). No table, no API change.
 - **The PSIRT card no longer waits for the product inventory walk** (PSIRT-COLD-READ-1). The
   first reader after a quiet quarter of an hour waited about 40 seconds on the test VM while
   Knowledge read every release's SBOM from Evidence. Knowledge now does that walk in the

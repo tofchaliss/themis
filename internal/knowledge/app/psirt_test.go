@@ -19,14 +19,49 @@ type psirtWorld struct {
 	scoreSource map[string]string
 	enrichment  *app.EnrichStatus
 	err         error
+	// updated are the rows the "updated" window serves; incomplete and exploited mark rows by
+	// CVE; now is the end of every window; ofAsked what ListingOf was asked for.
+	updated    []app.PublishedCVE
+	incomplete map[string]bool
+	exploited  map[string]bool
+	now        time.Time
+	ofAsked    []string
+}
+
+func (w *psirtWorld) ListingUpdated(context.Context, int) (app.WorldListing, error) {
+	return w.lines(w.updated), w.err
+}
+
+func (w *psirtWorld) ListingOf(_ context.Context, cves []string) (app.WorldListing, error) {
+	w.ofAsked = cves
+	want := map[string]bool{}
+	for _, c := range cves {
+		want[c] = true
+	}
+	var rows []app.PublishedCVE
+	for _, r := range w.rows {
+		if want[r.CVE] {
+			rows = append(rows, r)
+		}
+	}
+	return w.lines(rows), w.err
+}
+
+func (w *psirtWorld) Since(days int) time.Time {
+	return w.now.Add(-time.Duration(days) * 24 * time.Hour)
 }
 
 // Listing serves the rows as index lines: a scored row is one NVD stated, as the stored index
 // would name it, unless scoreSource names another source for it.
 func (w *psirtWorld) Listing(context.Context, int) (app.WorldListing, error) {
+	return w.lines(w.rows), w.err
+}
+
+func (w *psirtWorld) lines(rows []app.PublishedCVE) app.WorldListing {
 	out := app.WorldListing{Fed: w.fed, Coverage: w.coverage, Enrichment: w.enrichment}
-	for _, r := range w.rows {
-		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: []app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}}}
+	for _, r := range rows {
+		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: []app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}},
+			Incomplete: w.incomplete[r.CVE], KnownExploited: w.exploited[r.CVE]}
 		if r.Score > 0 {
 			l.ScoreSource = "nvd"
 			if src, ok := w.scoreSource[r.CVE]; ok {
@@ -35,7 +70,7 @@ func (w *psirtWorld) Listing(context.Context, int) (app.WorldListing, error) {
 		}
 		out.Lines = append(out.Lines, l)
 	}
-	return out, w.err
+	return out
 }
 
 // psirtTies is the stored ties as the alert reads them.
@@ -43,6 +78,15 @@ type psirtTies struct {
 	rows []domain.Association
 	err  error
 	got  []string
+	// tied are the CVEs AssociatedSince answers; tiedErr makes it fail; since what it was asked.
+	tied    []string
+	tiedErr error
+	since   time.Time
+}
+
+func (t *psirtTies) AssociatedSince(_ context.Context, since time.Time) ([]string, error) {
+	t.since = since
+	return t.tied, t.tiedErr
 }
 
 func (t *psirtTies) ActiveAssociations(_ context.Context, cves []string) ([]domain.Association, error) {
@@ -405,5 +449,66 @@ func TestPSIRT_TiesOfOneCVE(t *testing.T) {
 	ties.err = errors.New("db down")
 	if _, err := svc.Ties(context.Background(), "CVE-2026-8"); err == nil {
 		t.Fatal("a store that cannot be read is an error")
+	}
+}
+
+// EDR-PSIRT-02 D8: the window says which date the days count. "Updated" reads the lines a
+// source changed; "associated" reads the CVEs first tied to the estate in the window, whatever
+// their publish date. An unknown window is the default one, and the answer says which it was.
+func TestPSIRT_Windows(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	world := &psirtWorld{
+		now:     now,
+		rows:    []app.PublishedCVE{{CVE: "CVE-2026-1", Score: 9.8, Published: now}, {CVE: "CVE-2024-7", Score: 8.1, Published: now.AddDate(-2, 0, 0)}},
+		updated: []app.PublishedCVE{{CVE: "CVE-2025-3", Score: 7.5, Published: now.AddDate(-1, 0, 0), Modified: now}},
+	}
+	ties := &psirtTies{tied: []string{"CVE-2024-7"}}
+	svc := app.NewPSIRTService(world, ties)
+
+	res, err := svc.AlertsIn(ctx, app.AlertQuery{Days: 7, Window: app.WindowUpdated})
+	if err != nil || res.Window != app.WindowUpdated || len(res.Alerts) != 1 || res.Alerts[0].CVE != "CVE-2025-3" {
+		t.Errorf("updated: %+v, %v", res, err)
+	}
+	res, err = svc.AlertsIn(ctx, app.AlertQuery{Days: 7, Window: app.WindowAssociated})
+	if err != nil || res.Window != app.WindowAssociated || len(res.Alerts) != 1 || res.Alerts[0].CVE != "CVE-2024-7" {
+		t.Errorf("associated: %+v, %v", res, err)
+	}
+	if !ties.since.Equal(now.AddDate(0, 0, -7)) || fmt.Sprint(world.ofAsked) != "[CVE-2024-7]" {
+		t.Errorf("associated asked since %v for %v", ties.since, world.ofAsked)
+	}
+	res, err = svc.AlertsIn(ctx, app.AlertQuery{Days: 7, Window: "bogus"})
+	if err != nil || res.Window != app.WindowPublished || len(res.Alerts) != 2 {
+		t.Errorf("default window: %+v, %v", res, err)
+	}
+	// The ties cannot be read: an error, never "nothing newly associated".
+	down := errors.New("db down")
+	if _, err := app.NewPSIRTService(world, &psirtTies{tiedErr: down}).AlertsIn(ctx, app.AlertQuery{Window: app.WindowAssociated}); !errors.Is(err, down) {
+		t.Errorf("associated with the ties down: %v", err)
+	}
+}
+
+// EDR-PSIRT-02 D8, the filter "unscored or incomplete": instead of a floor, the rows no source
+// has scored and the rows whose record still waits. A scored, complete row is left out. What
+// the line knows about completeness and exploitation is carried onto the alert.
+func TestPSIRT_UnscoredListsWhatIsNotComplete(t *testing.T) {
+	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	world := &psirtWorld{
+		rows: []app.PublishedCVE{
+			{CVE: "CVE-2026-1", Score: 9.8, Published: now},
+			{CVE: "CVE-2026-2", Published: now},
+			{CVE: "CVE-2026-3", Score: 5.0, Published: now},
+		},
+		incomplete: map[string]bool{"CVE-2026-3": true},
+		exploited:  map[string]bool{"CVE-2026-1": true},
+	}
+	svc := app.NewPSIRTService(world, &psirtTies{})
+	res, err := svc.AlertsIn(context.Background(), app.AlertQuery{MinSeverity: " Unscored "})
+	if err != nil || len(res.Alerts) != 2 || res.Alerts[0].CVE != "CVE-2026-3" || res.Alerts[1].CVE != "CVE-2026-2" || !res.Alerts[0].Incomplete || res.Alerts[1].Incomplete {
+		t.Errorf("unscored: %+v, %v", res.Alerts, err)
+	}
+	res, err = svc.Alerts(context.Background(), 7, "high")
+	if err != nil || len(res.Alerts) != 1 || !res.Alerts[0].KnownExploited {
+		t.Errorf("high: %+v, %v", res.Alerts, err)
 	}
 }

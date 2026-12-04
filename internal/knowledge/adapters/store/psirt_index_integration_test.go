@@ -263,6 +263,93 @@ func TestWorldIndex_LinesAndLinks(t *testing.T) {
 	}
 }
 
+// EDR-PSIRT-02 D8 (step I6): the lines of the two other windows, the record that still waits
+// for its second source, and what the card says about exploitation, over the real database.
+func TestWorldIndex_WindowsAndWhatTheCardSays(t *testing.T) {
+	pool := newPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	nvd := func(cve string) domain.SourceStatement {
+		return domain.SourceStatement{Source: "nvd", SourceID: cve, CVEs: []string{cve}}
+	}
+	// Published long ago and changed in the window; it still waits for its second source.
+	if _, err := st.ApplyStatements(ctx, []app.StatementWrite{
+		{Statement: sourceStatement(t, nvd("CVE-2026-9201"), "2026-10-01T00:00:00Z", "2026-12-02T00:00:00Z"), Enrich: true},
+		// Published in the window.
+		{Statement: sourceStatement(t, nvd("CVE-2026-9202"), "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")},
+		// Old, and not changed since.
+		{Statement: sourceStatement(t, nvd("CVE-2026-9203"), "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z")},
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	changed, err := st.WorldRecordsModifiedSince(ctx, since)
+	if err != nil || len(changed) != 2 || changed[0].CVE != "CVE-2026-9201" || !changed[0].Waiting || changed[1].CVE != "CVE-2026-9202" || changed[1].Waiting {
+		t.Fatalf("changed since = %+v, %v", changed, err)
+	}
+	of, err := st.WorldRecordsOf(ctx, []string{"CVE-2026-9203", "CVE-2026-9201", "CVE-2026-0000"})
+	if err != nil || len(of) != 2 || of[0].CVE != "CVE-2026-9201" || of[1].CVE != "CVE-2026-9203" {
+		t.Fatalf("records of = %+v, %v", of, err)
+	}
+	if none, err := st.WorldRecordsOf(ctx, nil); err != nil || none != nil {
+		t.Errorf("no CVEs asked = %v, %v", none, err)
+	}
+
+	// Two cards; the exploit signals of one say known exploited.
+	svc := service(pool)
+	for _, cve := range []string{"CVE-2026-9201", "CVE-2026-9202"} {
+		if _, _, err := svc.FoldProposal(ctx, cveID(t, cve), vulnFacts(t, "nvd", value.SeverityHigh)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signal, err := domain.NewExploitSignalProposal("epsskev", at, domain.ExploitSignal{KEV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.FoldProposal(ctx, cveID(t, "CVE-2026-9201"), signal); err != nil {
+		t.Fatal(err)
+	}
+	known, err := st.KnownExploitedCVEs(ctx, []string{"CVE-2026-9201", "CVE-2026-9202", "CVE-2026-9203"})
+	if err != nil || len(known) != 1 {
+		t.Fatalf("known exploited = %v, %v", known, err)
+	}
+	if _, ok := known["CVE-2026-9201"]; !ok {
+		t.Errorf("known exploited = %v", known)
+	}
+	if none, err := st.KnownExploitedCVEs(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no CVEs asked = %v, %v", none, err)
+	}
+
+	// The two windows over the real store: "updated" has only the changed old CVE, and the
+	// lines of named CVEs carry what the card says.
+	world := app.NewWorldIndexService(st, fixedClock{at}, true, time.Hour)
+	updated, err := world.ListingUpdated(ctx, 7)
+	if err != nil || len(updated.Lines) != 1 || updated.Lines[0].CVE != "CVE-2026-9201" || !updated.Lines[0].Incomplete || !updated.Lines[0].KnownExploited {
+		t.Errorf("updated = %+v, %v", updated.Lines, err)
+	}
+	named, err := world.ListingOf(ctx, []string{"CVE-2026-9202", "CVE-2026-9203"})
+	if err != nil || len(named.Lines) != 2 || named.Lines[0].CVE != "CVE-2026-9202" || !named.Lines[0].Carded || named.Lines[0].KnownExploited || named.Lines[1].Carded {
+		t.Errorf("named = %+v, %v", named.Lines, err)
+	}
+
+	for name, call := range map[string]func(context.Context) error{
+		"WorldRecordsModifiedSince": func(c context.Context) error { _, err := st.WorldRecordsModifiedSince(c, since); return err },
+		"WorldRecordsOf": func(c context.Context) error {
+			_, err := st.WorldRecordsOf(c, []string{"CVE-2026-9201"})
+			return err
+		},
+		"KnownExploitedCVEs": func(c context.Context) error {
+			_, err := st.KnownExploitedCVEs(c, []string{"CVE-2026-9201"})
+			return err
+		},
+	} {
+		if err := call(cancelledCtx()); err == nil {
+			t.Errorf("%s: a failed query must surface", name)
+		}
+	}
+}
+
 type fixedClock struct{ now time.Time }
 
 func (c fixedClock) Now() time.Time { return c.now }

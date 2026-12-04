@@ -14,6 +14,7 @@ import (
 	"github.com/themis-project/themis/internal/governance/adapters/store"
 	"github.com/themis-project/themis/internal/governance/app"
 	"github.com/themis-project/themis/internal/governance/domain"
+	"github.com/themis-project/themis/internal/kernel/value"
 )
 
 var caseDay = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
@@ -353,6 +354,86 @@ func TestFindingsByCVE(t *testing.T) {
 	}
 	if ids, err := st.FindingsByCVE(ctx, "CVE-2026-0009"); err != nil || len(ids) != 0 {
 		t.Errorf("a CVE with no Finding: %v, %v", ids, err)
+	}
+}
+
+// EDR-PSIRT-02 D8 (step I6): the three reads of the Overview. The case of each CVE asked, the
+// Findings with the stance of the Position ("" while undecided), and the case counters, each
+// its own measure over every case.
+func TestPSIRTOverview_Reads(t *testing.T) {
+	pool := newPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+
+	if c, err := st.OverviewCounters(ctx); err != nil || c != (app.OverviewCounters{}) {
+		t.Fatalf("no cases: %+v, %v", c, err)
+	}
+	mustSaveCase(t, st, twoProductCase(t, "case-1", "CVE-2026-0001"))
+	moved := twoProductCase(t, "case-2", "CVE-2026-0002")
+	if err := moved.Move(domain.CaseRemediationCoordination, "", "key:k-1", caseMinute(5)); err != nil {
+		t.Fatal(err)
+	}
+	mustSaveCase(t, st, moved)
+	closing := twoProductCase(t, "case-3", "CVE-2026-0003")
+	done := domain.WorkstreamDone
+	if err := closing.ChangeWorkstream("p2", domain.WorkstreamChange{State: &done}, "key:k-1", caseMinute(61)); err != nil {
+		t.Fatal(err)
+	}
+	if err := closing.Close(domain.CaseCloseInput{Reason: domain.ClosureAllNotAffected, Evidence: "x", Actor: "key:k-1", At: caseMinute(62),
+		Dispositions: []domain.DispositionInput{{ProductID: "p1", Reason: "x"}}},
+		map[domain.FindingID]domain.FindingDecision{"f1": {Decided: true, Stance: domain.StanceNotAffected}}); err != nil {
+		t.Fatal(err)
+	}
+	mustSaveCase(t, st, closing)
+
+	counters, err := st.OverviewCounters(ctx)
+	if err != nil || counters != (app.OverviewCounters{OpenCases: 2, IssuesWithOpenCase: 2, InRemediationCoordination: 1}) {
+		t.Errorf("counters = %+v, %v", counters, err)
+	}
+	cases, err := st.OverviewCases(ctx, []string{"CVE-2026-0003", "CVE-2026-0002", "CVE-2026-0009"})
+	if err != nil || len(cases) != 2 || cases[0] != (app.OverviewCase{CVE: "CVE-2026-0002", ID: "case-2", State: domain.CaseRemediationCoordination}) ||
+		cases[1] != (app.OverviewCase{CVE: "CVE-2026-0003", ID: "case-3", State: domain.CaseClosed}) {
+		t.Errorf("cases = %+v, %v", cases, err)
+	}
+	if none, err := st.OverviewCases(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no CVEs asked: %+v, %v", none, err)
+	}
+
+	// Two Findings of one CVE, one decided; a third of another CVE that is not asked for.
+	decided := newFinding(t, "fnd-b", "rel-2", "fl-1", "CVE-2026-0001")
+	p, _ := domain.NewGovernanceProposal("p1", human, domain.StanceNotAffected, "x", epoch, value.TrustAsserted)
+	if err := decided.RaiseProposal(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decided.AcceptProposal("p1", human, epoch); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []domain.Finding{decided, newFinding(t, "fnd-a", "rel-1", "fl-1", "CVE-2026-0001"), newFinding(t, "fnd-c", "rel-1", "fl-2", "CVE-2026-0002")} {
+		if err := st.Save(ctx, f, true, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findings, err := st.OverviewFindings(ctx, []string{"CVE-2026-0001", "CVE-2026-0009"})
+	if err != nil || len(findings) != 2 {
+		t.Fatalf("findings = %+v, %v", findings, err)
+	}
+	if open := findings[0]; open != (app.OverviewFinding{CVE: "CVE-2026-0001", FindingID: "fnd-a", ReleaseID: "rel-1", Stage: domain.StageIdentified}) {
+		t.Errorf("an undecided Finding = %+v", open)
+	}
+	if ruled := findings[1]; ruled.FindingID != "fnd-b" || ruled.ReleaseID != "rel-2" || ruled.Stage != domain.StagePositionEstablished || ruled.Stance != string(domain.StanceNotAffected) {
+		t.Errorf("a decided Finding = %+v", ruled)
+	}
+
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.OverviewCases(gone, []string{"CVE-2026-0001"}); err == nil {
+		t.Error("OverviewCases: a failed query must surface")
+	}
+	if _, err := st.OverviewFindings(gone, []string{"CVE-2026-0001"}); err == nil {
+		t.Error("OverviewFindings: a failed query must surface")
+	}
+	if _, err := st.OverviewCounters(gone); err == nil {
+		t.Error("OverviewCounters: a failed query must surface")
 	}
 }
 

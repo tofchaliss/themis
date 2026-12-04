@@ -56,6 +56,11 @@ type CaseStore interface {
 	// every CVE that has one).
 	SaveTriage(ctx context.Context, t domain.Triage) error
 	Triages(ctx context.Context, cves []string) ([]domain.Triage, error)
+	// The reads of the Overview (psirt_overview.go): the case and the Findings of each of the
+	// given CVEs, and the case counters over every case.
+	OverviewCases(ctx context.Context, cves []string) ([]OverviewCase, error)
+	OverviewFindings(ctx context.Context, cves []string) ([]OverviewFinding, error)
+	OverviewCounters(ctx context.Context) (OverviewCounters, error)
 }
 
 // CaseFindings is the slice of the Finding repository a case reads.

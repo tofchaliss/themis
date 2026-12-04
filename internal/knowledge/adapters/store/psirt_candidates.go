@@ -144,6 +144,18 @@ func (s *Store) ActiveAssociations(ctx context.Context, cves []string) ([]domain
 	return scanAssociations(rows)
 }
 
+// AssociatedSince returns the CVEs that have a tie in force first found at or after since:
+// what is new to the estate in a window, whatever the publish date (EDR-PSIRT-02 D8).
+func (s *Store) AssociatedSince(ctx context.Context, since time.Time) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT cve_id FROM psirt_associations
+		 WHERE retired_at IS NULL AND first_associated_at >= $1 ORDER BY cve_id`, since.UTC())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // ApplyAssociationChanges writes the changes of one pass in ONE transaction: a pass is seen
 // whole or not at all. A new row gets its id here, once; an update or a retirement writes the
 // row it names and never another, so an id keeps meaning one association for its whole life.

@@ -47,6 +47,19 @@ func (m *psirtMem) IndexNames(context.Context) ([]app.IndexLineNames, error) { r
 
 func (m *psirtMem) IndexEngineTies(context.Context) ([]app.EngineTie, error) { return nil, nil }
 
+// AssociatedSince answers every CVE with a tie in force first found at or after since.
+func (m *psirtMem) AssociatedSince(_ context.Context, since time.Time) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range m.rows {
+		if a.Active() && !a.FirstAssociatedAt.Before(since) && !seen[a.Key.CVE] {
+			seen[a.Key.CVE] = true
+			out = append(out, a.Key.CVE)
+		}
+	}
+	return out, m.err
+}
+
 func (m *psirtMem) AliasesInForce(ctx context.Context) ([]domain.Alias, error) {
 	return m.Aliases(ctx, false)
 }
@@ -113,6 +126,11 @@ type fakeWorldIndex struct {
 	checkpoints []app.IngestCheckpoint
 	health      []app.IngestHealth
 	enrich      app.EnrichCounts
+	// carded and exploited are what the cards say; waiting marks the records that still wait
+	// for their second source.
+	carded    map[string]struct{}
+	exploited map[string]struct{}
+	waiting   map[string]bool
 }
 
 func (f fakeWorldIndex) EnrichCounts(context.Context) (app.EnrichCounts, error) {
@@ -120,6 +138,31 @@ func (f fakeWorldIndex) EnrichCounts(context.Context) (app.EnrichCounts, error) 
 }
 
 func (f fakeWorldIndex) WorldRecordsPublishedSince(context.Context, time.Time) ([]app.WorldRecord, error) {
+	return f.records()
+}
+
+func (f fakeWorldIndex) WorldRecordsModifiedSince(context.Context, time.Time) ([]app.WorldRecord, error) {
+	return f.records()
+}
+
+func (f fakeWorldIndex) WorldRecordsOf(_ context.Context, cves []string) ([]app.WorldRecord, error) {
+	all, err := f.records()
+	var out []app.WorldRecord
+	for _, r := range all {
+		for _, c := range cves {
+			if r.CVE == c {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, err
+}
+
+func (f fakeWorldIndex) KnownExploitedCVEs(context.Context, []string) (map[string]struct{}, error) {
+	return f.exploited, nil
+}
+
+func (f fakeWorldIndex) records() ([]app.WorldRecord, error) {
 	f.src.calls++
 	if f.src.err != nil {
 		return nil, f.src.err
@@ -143,13 +186,17 @@ func (f fakeWorldIndex) WorldRecordsPublishedSince(context.Context, time.Time) (
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, app.WorldRecord{CVE: r.CVE, Statement: st, FirstSeenAt: seen, LastSeenAt: seen, FirstNamedBy: "nvd", FirstNamedAt: seen})
+		out = append(out, app.WorldRecord{CVE: r.CVE, Statement: st, FirstSeenAt: seen, LastSeenAt: seen, FirstNamedBy: "nvd", FirstNamedAt: seen,
+			Waiting: f.waiting[r.CVE]})
 	}
 	return out, nil
 }
 
-func (fakeWorldIndex) CardedCVEs(context.Context, []string) (map[string]struct{}, error) {
-	return map[string]struct{}{}, nil
+func (f fakeWorldIndex) CardedCVEs(context.Context, []string) (map[string]struct{}, error) {
+	if f.carded == nil {
+		return map[string]struct{}{}, nil
+	}
+	return f.carded, nil
 }
 
 func (f fakeWorldIndex) IngestCheckpoints(context.Context) ([]app.IngestCheckpoint, error) {
@@ -541,6 +588,8 @@ func (t tiesOnly) ActiveAssociations(context.Context, []string) ([]domain.Associ
 	return t.rows, t.err
 }
 
+func (t tiesOnly) AssociatedSince(context.Context, time.Time) ([]string, error) { return nil, t.err }
+
 // EDR-PSIRT-02 step I5: the ties of one CVE, one row per component of a release, as a PSIRT
 // case in Governance reads them. Optional fields are absent when there is nothing to state.
 func TestGetPSIRTAssociations(t *testing.T) {
@@ -621,5 +670,83 @@ func TestGetPSIRTAssociations(t *testing.T) {
 	}
 	if s, _ := get(t, psirtServer(t, nil, false).URL+"/psirt/associations?cve=CVE-2026-1"); s != http.StatusServiceUnavailable {
 		t.Errorf("not wired = %d, want 503", s)
+	}
+}
+
+// EDR-PSIRT-02 D8 (step I6): the window the days count, the rows that are not complete, and
+// what the card says about exploitation. Known exploited is stated for a carded CVE only: for
+// any other it is absent, which is "not stated", never "no".
+func TestGetPSIRTAlerts_WindowsAndWhatIsKnown(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0).UTC()
+	src := &fakePublishedSrc{rows: []app.PublishedCVE{
+		{CVE: "CVE-2026-1", Published: at, Severity: "critical", Score: 9.8, Modified: at.Add(time.Hour), Affected: []string{"libfoo"}},
+		{CVE: "CVE-2026-2", Published: at, Severity: "high", Score: 7.5},
+		{CVE: "CVE-2026-4", Published: at},
+		{CVE: "CVE-2026-5", Published: at, Severity: "medium", Score: 5.0},
+	}}
+	index := fakeWorldIndex{
+		src:       src,
+		carded:    map[string]struct{}{"CVE-2026-1": {}, "CVE-2026-2": {}},
+		exploited: map[string]struct{}{"CVE-2026-1": {}},
+		waiting:   map[string]bool{"CVE-2026-5": true},
+	}
+	repo := fakeRepo{card: sampleCard(t), found: true}
+	h := knhttp.NewHandler(app.NewReadService(repo, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).
+		WithPSIRT(psirtFromIndex(index, true))
+	srv := httptest.NewServer(h.Router())
+	defer srv.Close()
+
+	type answer struct {
+		Window string `json:"window"`
+		Alerts []struct {
+			Cve            string `json:"cve"`
+			KnownExploited *bool  `json:"known_exploited"`
+			Incomplete     *bool  `json:"incomplete"`
+		} `json:"alerts"`
+	}
+	read := func(query string) answer {
+		t.Helper()
+		status, body := get(t, srv.URL+"/psirt/alerts"+query)
+		var out answer
+		if err := json.Unmarshal(body, &out); err != nil || status != http.StatusOK {
+			t.Fatalf("%s: status %d, %v: %s", query, status, err, body)
+		}
+		return out
+	}
+
+	out := read("?window=")
+	if out.Window != "published" || len(out.Alerts) != 2 {
+		t.Fatalf("the default window: %+v", out)
+	}
+	if a := out.Alerts[0]; a.Cve != "CVE-2026-1" || a.KnownExploited == nil || !*a.KnownExploited || a.Incomplete != nil {
+		t.Errorf("a carded, known exploited CVE: %+v", a)
+	}
+	if a := out.Alerts[1]; a.Cve != "CVE-2026-2" || a.KnownExploited == nil || *a.KnownExploited {
+		t.Errorf("a carded CVE the card does not call exploited states false: %+v", a)
+	}
+
+	out = read("?min_severity=unscored")
+	if len(out.Alerts) != 2 || out.Alerts[0].Cve != "CVE-2026-5" || out.Alerts[1].Cve != "CVE-2026-4" {
+		t.Fatalf("unscored or incomplete: %+v", out)
+	}
+	if a := out.Alerts[0]; a.Incomplete == nil || !*a.Incomplete || a.KnownExploited != nil {
+		t.Errorf("a waiting CVE with no card states incomplete and nothing about exploitation: %+v", a)
+	}
+
+	// Only the first CVE was changed after it was published; only it is tied to the estate.
+	for _, window := range []string{"updated", "associated"} {
+		out = read("?window=" + window)
+		if out.Window != window || len(out.Alerts) != 1 || out.Alerts[0].Cve != "CVE-2026-1" {
+			t.Errorf("window %s: %+v", window, out)
+		}
+	}
+	// Each window is kept apart in the memory of answers.
+	calls := src.calls
+	read("?window=updated")
+	if src.calls != calls {
+		t.Errorf("a repeat of a window is answered from memory: index reads %d, want %d", src.calls, calls)
+	}
+	if s, _ := get(t, srv.URL+"/psirt/alerts?window=soon"); s != http.StatusBadRequest {
+		t.Errorf("an unknown window: status %d", s)
 	}
 }

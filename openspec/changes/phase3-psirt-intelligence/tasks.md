@@ -442,7 +442,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   stamps, the occurrence, the events once and a second "Check" announcing nothing are seen.
   After the second pass the three answers are seen: 71 affected, 8 not affected, 103 cannot
   tell. **Still open:** the new-SBOM row waits for a real upload. About half of the fetched
-  cards state no range (`PSIRT-GATHER-RANGE-1`).)*
+  cards state no range (`PSIRT-GATHER-RANGE-1`; measured 2026-12-04, CVE.org fills 52 of 53,
+  and the owner chose CVE.org only, as a gap filler: EDR section 11.6).)*
 - [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
   same thing about every one of the 24 cases, the pinned-startup order of 4.9, the isolation level
   and failure paths of 4.7a and the two bounds of 4.7b included — the gate is the agreement of
@@ -487,29 +488,40 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   `make clean-arch` and `make arch-test` green. *(Part 1: migration 000033 up and down with its test; domain and app 100%; the checks green. Part 2: migration 000034 up and down with its test; domain and app 100%; the checks green.)*
 - [ ] 5.8 VM check: one issue, one case across two products, a workstream per associated product
   with its owner, an automatic opening with its recorded trigger, a refused close and a close with
-  its reason. Result recorded in the EDR as "Step I5 as built". *(**Part 1's half passed 2026-12-04** (EDR 12.6): a case with its workstream and owners, a refused close with its lists, a close with its reason. The VM has one product, so "one case across two products" was not shown there and rests on the tests. **Part 2's half is not run yet:** the automatic opening with its recorded trigger, a signal with its outcome, a refresh without a person (EDR 13.6).)*
+  its reason. Result recorded in the EDR as "Step I5 as built". *(**Part 1's half passed 2026-12-04** (EDR 12.6): a case with its workstream and owners, a refused close with its lists, a close with its reason. The VM has one product, so "one case across two products" was not shown there and rests on the tests. **Part 2's first look passed 2026-12-04** (EDR 13.6): migration 34, the worker on, the rule off and then on for known exploited, a rule with no trigger refused. **Still to be seen on the VM, because each needs time:** the automatic opening with its recorded trigger, a signal with its outcome, a refresh without a person.)*
 
 ## Group 6 — I6 the Overview as a projection (**O9 is asked here**)
 
-- [ ] 6.1 The view reads **stored rows only** and triggers no source call (D8), in the React GUI
-  (`web/dashboard/`).
-- [ ] 6.2 Counters, the investigation queue (each row saying **what it is** — match or which
+*(2026-12-04: I6 is built in two parts. **Part 1, built:** the pages of the PSIRT Case
+(`#/psirt/cases`, one case, the case rule, the signals), GUI only; EDR-PSIRT-02 section 14.
+It is not one of the tasks below, which are all part 2, the Overview itself. O9 was answered
+2026-12-04: ship with the qualification shown, the limitation accepted with its owner and its
+review date; 6.4 is closed by that answer. **Part 2, built:** the Overview; EDR-PSIRT-02
+section 15. Only the look on the VM (6.6) is open.)*
+
+- [x] 6.1 The view reads **stored rows only** and triggers no source call (D8), in the React GUI
+  (`web/dashboard/`). *(Two reads: Knowledge `GET /psirt/alerts` and the new Governance
+  `GET /psirt/overview`; both read stored rows. EDR 15.2 reading 1.)*
+- [x] 6.2 Counters, the investigation queue (each row saying **what it is** — match or which
   candidate rung — what it matched on, and the version status), the filters including **newly
   associated**, which is not newly published, and per-source **intelligence health** with the
   enrichment queue length. An empty list with a source behind reads "**not covered**", never "no
   matching issues". The default list stays Critical and High; every other row is one filter away.
   The bulletin register of EDR-PSIRT-01 is unchanged and joins the rows as today.
-- [ ] 6.3 The **completeness qualification** of §2/D8 is shown: a clean Overview is not proof that
+  *(Built. The two counters that need issue consolidation read "not counted yet" until I9;
+  known exploited is stated for carded CVEs only (`PSIRT-KEV-WORLD-1`). EDR 15.2, 15.3.)*
+- [x] 6.3 The **completeness qualification** of §2/D8 is shown: a clean Overview is not proof that
   every relevant component was classified correctly or that the Governance mirror is current
   (`KN-CLAIM-1`, `GOV-MIRROR-1` in `docs/BACKLOG.md`). Neither is fixed here.
-- [ ] 6.4 **O9 asked — and it is two decisions, not one**: shipping a qualified Overview is a
+- [x] 6.4 **O9 asked — and it is two decisions, not one**: shipping a qualified Overview is a
   product-release decision; accepting the limitation the two defects carry is a governance
   decision. If an acceptance is given it is recorded and **names the accountable owner, the
   limitation accepted, and a review or expiry condition** — without the third, "explicit
   acceptance" becomes an indefinite disclaimer.
-- [ ] 6.5 Component tests, `npm run check`, bundle rebuilt.
+- [x] 6.5 Component tests, `npm run check`, bundle rebuilt.
 - [ ] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
-  cannot vouch for. Result recorded in the EDR as "Step I6 as built".
+  cannot vouch for. Result recorded in the EDR as "Step I6 as built". *(Not done yet: EDR 14.5
+  for the case pages, 15.5 for the Overview.)*
 
 ## Group 7 — I7 vendor advisories as a discovery source
 

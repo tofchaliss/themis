@@ -615,6 +615,36 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/overview:
+    get:
+      operationId: getPSIRTOverview
+      summary: >-
+        What Governance holds about the CVEs of the PSIRT Overview (EDR-PSIRT-02 D8), in one
+        read of stored rows: for each CVE asked, its triage state, its case when it has one, and
+        its Findings, each with the release and the authorised Position (absent while nobody
+        has decided). Beside them the case counters, which count every case and not only the
+        CVEs asked. The Position is Governance's own word and is never the engine's version
+        verdict: the two are kept apart. Read scope. `cves` is comma-separated, at most 200;
+        without it only the counters are answered.
+      parameters:
+        - name: cves
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTOverview'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/case-rule:
     get:
       operationId: getPSIRTCaseRule
@@ -4229,6 +4259,76 @@ components:
           format: date-time
         note:
           type: string
+    PSIRTOverview:
+      type: object
+      required: [issues, counters]
+      properties:
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTOverviewIssue'
+          description: One row for each CVE asked, in the order asked.
+        counters:
+          $ref: '#/components/schemas/PSIRTOverviewCounters'
+    PSIRTOverviewIssue:
+      type: object
+      required: [cve, triage, findings]
+      properties:
+        cve:
+          type: string
+        triage:
+          $ref: '#/components/schemas/PSIRTTriage'
+        case:
+          $ref: '#/components/schemas/PSIRTOverviewCase'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTOverviewFinding'
+          description: >-
+            The Findings of the CVE, one per release that carries it. Empty means Governance
+            holds no Finding for it, which is "no Finding" and never "not affected".
+    PSIRTOverviewCase:
+      type: object
+      required: [id, state]
+      description: The case of the issue. Absent when the issue has none.
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum: [intake, investigation, assessment, remediation_coordination, closed]
+    PSIRTOverviewFinding:
+      type: object
+      required: [finding_id, release_id, stage]
+      properties:
+        finding_id:
+          type: string
+        release_id:
+          type: string
+        stage:
+          type: string
+          description: The lifecycle stage of the Finding (identified, under_investigation, position_established, monitoring, resolved, archived).
+        position:
+          type: string
+          description: >-
+            The stance of the authorised Position in force (not_affected, accepted_risk, and so
+            on). Absent while the Finding is undecided.
+    PSIRTOverviewCounters:
+      type: object
+      required: [open_cases, issues_with_open_case, in_remediation_coordination]
+      description: >-
+        The case counters of the Overview, each its own measure (EDR-PSIRT-02 D8). Until issue
+        consolidation (step I9) one issue has one case, so the first two agree.
+      properties:
+        open_cases:
+          type: integer
+          description: The case records that are not closed.
+        issues_with_open_case:
+          type: integer
+          description: The distinct issues that have at least one case that is not closed.
+        in_remediation_coordination:
+          type: integer
+          description: The cases in the state remediation_coordination.
     PSIRTTriageSet:
       type: object
       required: [state]

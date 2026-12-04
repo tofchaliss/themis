@@ -318,6 +318,45 @@ func (h *Handler) ListPSIRTTriage(w http.ResponseWriter, r *http.Request, params
 	writeJSON(w, http.StatusOK, out)
 }
 
+// GetPSIRTOverview handles GET /psirt/overview: what Governance holds about the CVEs a page
+// of the Overview shows (EDR-PSIRT-02 D8). Stored rows only.
+func (h *Handler) GetPSIRTOverview(w http.ResponseWriter, r *http.Request, params gen.GetPSIRTOverviewParams) {
+	if !h.casesReady(w) {
+		return
+	}
+	var cves []string
+	for _, c := range strings.Split(derefStr(params.Cves), ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			cves = append(cves, c)
+		}
+	}
+	ov, err := h.cases.Overview(r.Context(), cves)
+	if err != nil {
+		writeCaseErr(w, "cannot read the PSIRT overview", err)
+		return
+	}
+	out := gen.PSIRTOverview{
+		Issues: make([]gen.PSIRTOverviewIssue, 0, len(ov.Issues)),
+		Counters: gen.PSIRTOverviewCounters{
+			OpenCases: ov.Counters.OpenCases, IssuesWithOpenCase: ov.Counters.IssuesWithOpenCase,
+			InRemediationCoordination: ov.Counters.InRemediationCoordination,
+		},
+	}
+	for _, i := range ov.Issues {
+		item := gen.PSIRTOverviewIssue{Cve: i.CVE, Triage: toTriageView(i.Triage), Findings: make([]gen.PSIRTOverviewFinding, 0, len(i.Findings))}
+		if i.Case != nil {
+			item.Case = &gen.PSIRTOverviewCase{Id: string(i.Case.ID), State: gen.PSIRTOverviewCaseState(i.Case.State)}
+		}
+		for _, f := range i.Findings {
+			// The Position is absent while nobody has decided: "undecided" is not a stance.
+			item.Findings = append(item.Findings, gen.PSIRTOverviewFinding{
+				FindingId: string(f.FindingID), ReleaseId: f.ReleaseID, Stage: string(f.Stage), Position: optStr(f.Stance)})
+		}
+		out.Issues = append(out.Issues, item)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // SetPSIRTTriage handles PUT /psirt/triage/{cve}.
 func (h *Handler) SetPSIRTTriage(w http.ResponseWriter, r *http.Request, cve string) {
 	var body gen.PSIRTTriageSet

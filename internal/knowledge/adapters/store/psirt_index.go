@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -164,19 +165,19 @@ func instantOrNull(t domain.StatedTime) *time.Time {
 	return &v
 }
 
-// WorldRecordsPublishedSince returns every current link of every CVE that some current source
-// record published at or after since: the lines of a window, each with all its sources.
-func (s *Store) WorldRecordsPublishedSince(ctx context.Context, since time.Time) ([]app.WorldRecord, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT a.cve_id, st.statement_id, st.content, st.first_seen_at, st.last_seen_at, l.first_named_source, l.first_named_at
-		  FROM psirt_statement_cves a
-		  JOIN psirt_source_statements st ON st.statement_id = a.statement_id AND st.superseded_at IS NULL
-		  JOIN psirt_index_lines l ON l.cve_id = a.cve_id
-		 WHERE a.cve_id IN (
-		       SELECT a2.cve_id FROM psirt_statement_cves a2
-		         JOIN psirt_source_statements s2 ON s2.statement_id = a2.statement_id
-		        WHERE s2.superseded_at IS NULL AND s2.published_at >= $1)
-		 ORDER BY a.cve_id, st.source, st.source_id`, since)
+// worldRecordsSQL selects every current link of the CVEs a sub-select names: the lines of a
+// window, each with all its sources.
+const worldRecordsSQL = `
+	SELECT a.cve_id, st.statement_id, st.content, st.first_seen_at, st.last_seen_at, l.first_named_source, l.first_named_at,
+	       st.enrichment_state IN ('pending', 'recheck')
+	  FROM psirt_statement_cves a
+	  JOIN psirt_source_statements st ON st.statement_id = a.statement_id AND st.superseded_at IS NULL
+	  JOIN psirt_index_lines l ON l.cve_id = a.cve_id
+	 WHERE a.cve_id IN (%s)
+	 ORDER BY a.cve_id, st.source, st.source_id`
+
+func (s *Store) worldRecords(ctx context.Context, which string, arg any) ([]app.WorldRecord, error) {
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(worldRecordsSQL, which), arg)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +188,7 @@ func (s *Store) WorldRecordsPublishedSince(ctx context.Context, since time.Time)
 			r       app.WorldRecord
 			content string
 		)
-		if err := rows.Scan(&r.CVE, &r.StatementID, &content, &r.FirstSeenAt, &r.LastSeenAt, &r.FirstNamedBy, &r.FirstNamedAt); err != nil {
+		if err := rows.Scan(&r.CVE, &r.StatementID, &content, &r.FirstSeenAt, &r.LastSeenAt, &r.FirstNamedBy, &r.FirstNamedAt, &r.Waiting); err != nil {
 			return nil, err
 		}
 		if r.Statement, err = domain.ParseSourceStatement([]byte(content)); err != nil {
@@ -199,6 +200,32 @@ func (s *Store) WorldRecordsPublishedSince(ctx context.Context, since time.Time)
 	return out, rows.Err()
 }
 
+// WorldRecordsPublishedSince returns every current link of every CVE that some current source
+// record published at or after since: the lines of a window, each with all its sources.
+func (s *Store) WorldRecordsPublishedSince(ctx context.Context, since time.Time) ([]app.WorldRecord, error) {
+	return s.worldRecords(ctx, `
+		SELECT a2.cve_id FROM psirt_statement_cves a2
+		  JOIN psirt_source_statements s2 ON s2.statement_id = a2.statement_id
+		 WHERE s2.superseded_at IS NULL AND s2.published_at >= $1`, since)
+}
+
+// WorldRecordsModifiedSince is the same for every CVE that some current source record changed
+// at or after since.
+func (s *Store) WorldRecordsModifiedSince(ctx context.Context, since time.Time) ([]app.WorldRecord, error) {
+	return s.worldRecords(ctx, `
+		SELECT a2.cve_id FROM psirt_statement_cves a2
+		  JOIN psirt_source_statements s2 ON s2.statement_id = a2.statement_id
+		 WHERE s2.superseded_at IS NULL AND s2.modified_at >= $1`, since)
+}
+
+// WorldRecordsOf is the same for the given CVEs, whatever their dates.
+func (s *Store) WorldRecordsOf(ctx context.Context, cves []string) ([]app.WorldRecord, error) {
+	if len(cves) == 0 {
+		return nil, nil
+	}
+	return s.worldRecords(ctx, `SELECT unnest($1::text[])`, cves)
+}
+
 // CardedCVEs returns which of the given CVEs the estate holds a card for, in one query.
 func (s *Store) CardedCVEs(ctx context.Context, cves []string) (map[string]struct{}, error) {
 	out := map[string]struct{}{}
@@ -206,6 +233,28 @@ func (s *Store) CardedCVEs(ctx context.Context, cves []string) (map[string]struc
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT cve FROM faultlines WHERE cve = ANY($1)`, cves)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cve string
+		if err := rows.Scan(&cve); err != nil {
+			return nil, err
+		}
+		out[cve] = struct{}{}
+	}
+	return out, rows.Err()
+}
+
+// KnownExploitedCVEs returns which of the given CVEs the estate's card says are known
+// exploited (the reconciled view's KEV signal), in one query.
+func (s *Store) KnownExploitedCVEs(ctx context.Context, cves []string) (map[string]struct{}, error) {
+	out := map[string]struct{}{}
+	if len(cves) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT cve FROM faultlines WHERE cve = ANY($1) AND COALESCE((view->>'kev')::boolean, false)`, cves)
 	if err != nil {
 		return nil, err
 	}

@@ -76,7 +76,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit. Read from the STORED world index (EDR-PSIRT-02 I1) and the STORED ties to the estate's components (I3): the read walks no source and no inventory and compares no name. Each match states its strength (`rung` 1 to 4, EDR-PSIRT-02 D4): only rung 1 is the engine's own, version-aware match; rungs 2 to 4 say "may be present" and compare no version. `matching` says when the background matching last completed and which releases it could not check — a release not checked is never "nothing found". `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. The read asks no source anything: what NVD left without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and `enrichment` says how many stored records still wait for that answer. No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are not listed. 503 when the alert is not wired; 502 when the index cannot be read. */
+        /** The PSIRT early alert (EDR-PSIRT-01 P2): CVEs the world published in the last `days` days (default 7, clamped at 30) with an original (source) score at or above `min_severity` (critical | high | medium | low; default high), each with the product components it MAY hit. Read from the STORED world index (EDR-PSIRT-02 I1) and the STORED ties to the estate's components (I3): the read walks no source and no inventory and compares no name. Each match states its strength (`rung` 1 to 4, EDR-PSIRT-02 D4): only rung 1 is the engine's own, version-aware match; rungs 2 to 4 say "may be present" and compare no version. `matching` says when the background matching last completed and which releases it could not check — a release not checked is never "nothing found". `fed` says whether this node's ingest worker is on, and `coverage` what each source's worker has stored — a list is never complete beyond its coverage. The read asks no source anything: what NVD left without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and `enrichment` says how many stored records still wait for that answer. No Themis score: the team assesses after the alert and the engine decides. Unscored CVEs are listed only with `min_severity=unscored`, which lists the CVEs no source has scored yet and the ones whose record still waits for its second source (`incomplete`). `window` says which date the `days` count: `published` (the default; when the world published the CVE), `updated` (a source changed its record after publishing it) or `associated` (the CVE was first tied to one of the estate's components, whenever it was published). `known_exploited` is stated only for a CVE the estate holds a card for: for any other CVE it is absent, which is "not stated", never "no" (EDR-PSIRT-02 D8). 503 when the alert is not wired; 502 when the index cannot be read. */
         get: operations["getPSIRTAlerts"];
         put?: never;
         post?: never;
@@ -424,6 +424,11 @@ export interface components {
         };
         PSIRTAlerts: {
             alerts: components["schemas"]["PSIRTAlert"][];
+            /**
+             * @description Which date the days of this answer count (EDR-PSIRT-02 D8).
+             * @enum {string}
+             */
+            window?: "published" | "updated" | "associated";
             /** @description No matching runs on this node, or it has not completed since the node started and its last try failed (Registry or Evidence unreachable). Rows are still listed, with the matches that are stored, but the page must not read "no product hit". */
             estate_unavailable: boolean;
             /** @description Whether the PSIRT ingest worker is switched on for this node (THEMIS_PSIRT_INGEST_ENABLED). False means the list is only what an earlier run stored, possibly nothing: the page must say it is not fed, never "no alerts". */
@@ -611,6 +616,10 @@ export interface components {
             matches: components["schemas"]["PSIRTMatch"][];
             /** @description Whether the estate already holds a card for this CVE (it is already in the engine). */
             carded: boolean;
+            /** @description Whether the card's reconciled exploit signals say the CVE is known exploited. Stated only when `carded` is true: Themis gathers exploit signals for carded CVEs only, so for any other CVE the field is absent, which is "not stated", never "no". */
+            known_exploited?: boolean;
+            /** @description True when the stored record of this CVE still waits for its second source: a score or the affected names may still arrive. Absent when nothing is waited for. */
+            incomplete?: boolean;
             bulletin?: components["schemas"]["BulletinRef"];
         };
         BulletinInput: {
@@ -1167,7 +1176,10 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                /** @description critical, high (the default), medium, low or unscored. */
                 min_severity?: string;
+                /** @description published (the default), updated or associated. */
+                window?: string;
             };
             header?: never;
             path?: never;

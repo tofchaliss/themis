@@ -62,7 +62,25 @@ match, a CVE becoming known exploited and a severity changing are recorded as **
 and settled by a worker: the rule opens a case, an open case is brought in line, a closed case
 is reopened on a new exposure or shows the change and stays closed. Open cases are also
 refreshed on a period. What it adds was listed for the owner with part 1. What was built and
-every reading made while building it are in **section 13**. **Its VM check is not run yet.**
+every reading made while building it are in **section 13**. **The first look of its VM check
+passed 2026-12-04** (section 13.6); what needs time to show is open.
+
+**Step I6, part 1, is built (2026-12-04), on the same go** — the case pages in the React GUI:
+the list of cases, one case whole with its workstreams, exposures and history, the acts an
+admin does on a case, the case rule and the signals. GUI only: no API and no table changes.
+What the step adds, in its two parts, was shown to the owner the same day. Part 2 is the
+Overview as a projection (D8). What was built is in **section 14**. **Its look on the VM is
+not done yet.**
+
+**Step I6, part 2, is built (2026-12-04), on the same go** — the Overview as a projection
+(D8). The alert read of Knowledge gains the window the days count (published, updated, newly
+associated), the rows that are unscored or incomplete, and "known exploited" for the CVEs
+Themis holds a card for. Governance gains one read, `GET /psirt/overview`, that answers the
+triage state, the case and the Findings with their Position for the CVEs a page shows, and
+the case counters. The PSIRT card shows the counters, the filters, the triage state and the
+case of a row, the engine's verdict and the Position as two separate filters, and the
+completeness note of O9. No new table. What was built and every reading made while building
+it are in **section 15**. **Its look on the VM is not done yet.**
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -3551,6 +3569,19 @@ judge. From this step the card is fetched and the engine answers.
     the same CVE was discarded once. Found by the test over PostgreSQL, not on the VM. A version
     further on than that one step is somebody else's change: the answer keeps the version it
     was computed from and the next pass asks again.
+19. **The advance reaches the earlier answers of the same pass** (added 2026-12-04, with step
+    I6). Reading 18 covered the answer that records the first occurrence and every answer after
+    it. It did not cover a "not affected" answer given **before** it in the same pass: that
+    answer opens no occurrence, so it was stamped with the version the first occurrence then
+    left behind, and the next pass asked about it once more with nothing moved. The second
+    answer was the same and nothing was announced, so no data was wrong; it was one wasted
+    question per such match. The pass now keeps the answers of a CVE that opened no occurrence,
+    and when a recording advances the card by its own one version, it stores them again with
+    the new version. Only an answer stamped with exactly the version left behind is carried
+    along; an answer from before somebody else's change is not, and neither is an answer of an
+    earlier pass. Found by CI and not on the VM: the test over PostgreSQL built its three
+    matches from a Go map, whose order is random, and failed in the one order in which the
+    not-affected match came first. The test now fixes that order.
 
 ### 11.4 Not done, on purpose
 
@@ -3584,6 +3615,11 @@ engine over fakes of the store, the sources and the inventory):
 version, the next match of the CVE is recorded against it without a discard, and a version
 further on is not taken over.
 
+`TestJudge_TheAdvanceReachesEarlierAnswers` proves reading 19: a not-affected answer given
+before the first occurrence carries the advanced version afterwards and is otherwise unchanged;
+it is left alone when the card moved by more than the recording's own step, or moved between
+the two answers; and a store that cannot keep it ends the pass with the error.
+
 `TestPSIRT_MatchesCarryTheEngineAnswer` proves what the alert states per match: one match per
 answer, the engine's own code on strength 1, "waits for a person" on an unasked name match.
 
@@ -3596,7 +3632,7 @@ a rollback); migration 19 down and up with the match kept. And the whole step in
 (`TestPSIRTJudgement_OverPostgres`, the real store, the real gather and the real engine): a
 match with no card has it fetched, two affected matches are recorded with the origin `psirt`
 and announced once each, the not-affected match records nothing, no match is given to a pass
-again while nothing moved, and after the card moved every match is asked again and nothing is
+again while nothing moved (with the not-affected match answered first, reading 19), and after the card moved every match is asked again and nothing is
 announced for the unchanged answers.
 
 The API (`psirt_check_test.go`): 200 with the counts, the actor from the key and never the
@@ -3647,6 +3683,25 @@ to pause the automatic fetch on the VM and, the same day, chose to let it run**
 (`THEMIS_PSIRT_GATHER_LIMIT` is not set to 0): the waiting matches are fetched and judged, and
 those whose card states no range read "cannot tell" until a source that states a range is
 asked.
+
+**Measured 2026-12-04, read-only, on the same VM** (the first step `PSIRT-GATHER-RANGE-1` asks
+for). A script listed the fetched cards that state no range and asked CVE.org and OSV about
+each CVE; it wrote nothing.
+
+| Measured | Count |
+| --- | --- |
+| Cards fetched and found | 174 |
+| Of those, cards that state a version range | 121 |
+| Cards that state no range | 53 |
+| Of the 53, CVE.org states a range | 52 |
+| Of the 53, CVE.org states single versions and no range | 1 |
+| Of the 53, OSV states a range | 6, and CVE.org states a range for every one of the 6 |
+| Of the 53, OSV does not know the CVE | 47 |
+
+So CVE.org alone fills the gap on this estate, and OSV adds nothing to it. **The owner's
+choice (2026-12-04): CVE.org only, as a gap filler.** The card fetch also reads the CVE.org
+record of the CVE and takes its range only when NVD and Red Hat state none; it never overrides
+them. It is built as its own change with its own VM check, before step I7.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 
@@ -4025,11 +4080,247 @@ retired components left out; migration 34 down and up with the cases left alone.
 
 Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.5%.
 
-### 13.6 VM check (task 5.8, the part-2 half) — not run yet
+### 13.6 VM check (task 5.8, the part-2 half) — first look passed 2026-12-04, second look open
 
-To be recorded here: migration 34, the rule read as off, switched on for known exploited, a
-signal with its outcome, a case opened by rule with its recorded trigger, and an open case
-refreshed without a person.
+Run by the owner on the test VM right after the merge, with one block of commands.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Governance migration | 34, not dirty | 34, not dirty |
+| The case worker at start | one log line with its two periods | "psirt case worker enabled", poll 30s, refresh 1h |
+| The rule before any setting | off, no setting kept | version 0, off, no setting kept |
+| The rule switched on for "known exploited" only | version 1, on, severity off, known exploited on, set by the key that sent it | as expected |
+| A rule that is on with no trigger | refused, 400 | 400 |
+| The signals | a list; it may be empty right after the switch-on | empty |
+
+**Not shown yet, because each needs time to pass:** a signal with its outcome, a case the rule
+opened with its recorded trigger, and an open case refreshed without a person (the first
+refresh runs one period after the start). They rest on the tests of section 13.5 until a
+second, read-only look on the VM, to be recorded here. The rule stays on for "known exploited"
+on the VM after this check.
+
+## 14. Step I6 (part 1) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7. I6 is in two parts, shown to the owner the
+same day. **Part 1 (this section)** is the pages of the PSIRT Case, so that what I5 built can
+be used without `curl`. **Part 2** is the Overview as a projection (D8): the counters, the
+filters, the triage state on a row and the completeness note of O9. Part 1 changes no API and
+no table: every read and write it uses exists since I5.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+### 14.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The reads, the one write helper that keeps a refusal's whole body, the grouping of the history, the order of the exposures | `web/dashboard/src/lib/psirt-cases.ts` |
+| The page "PSIRT cases" (`#/psirt/cases`): the list with a state filter, the form that opens a case, the case rule, the signals | `web/dashboard/src/routes/psirt-cases.tsx` |
+| The page of one case (`#/psirt/cases/<id>`): opening, closure, a card per workstream with its exposures, the accounts, the history, and the acts | `web/dashboard/src/routes/psirt-case.tsx` |
+| The state badge | `web/dashboard/src/components/case-state.tsx` |
+| The two routes, their breadcrumbs, and the entry in the left rail | `web/dashboard/src/lib/router.ts`, `src/app/app.tsx`, `src/app/rail.tsx` |
+| The built bundle | `cmd/dashboard/static/next` |
+
+What a person sees and does:
+
+| Who | Where | What |
+| --- | --- | --- |
+| Everyone signed in | The list | Each case with its CVE, state, owner, how and when it was opened, its counts, and the closing reason. Open cases by default |
+| Everyone | One case | What opened it (a person with the note, or the rule with its version, trigger, value and where it was read from); the closure; per product the owner, progress, ticket and exposures; the accounts of a close; the history |
+| Everyone | The list page | The case rule in force with its last settings, and the last 50 signals with what came of each |
+| Admin | The list page | Open a case (CVE, optional owner, what prompted it). Set the rule |
+| Admin | An open case | Set the owner, move the state, refresh, change a workstream's owner, progress and ticket, close |
+| Admin | A closed case | Reopen with the reason |
+
+### 14.2 Readings made while building
+
+1. **The case pages come before the Overview.** The Overview's rows will link to a case, so
+   the page they link to is built first. It also lets I5 be used on the VM by eye.
+2. **The page decides nothing and checks nothing.** Every rule is Governance's. A refusal is
+   shown as it came: the 409 of a close lists, all at once, a missing owner, the Findings with
+   no decision, the products with no ticket and the workstreams with no account; the 409 of an
+   opening links to the case the CVE already has.
+3. **Who sees the write controls.** A session with the admin scope (or, with auth off, a
+   session that can write). It is a convenience only: the dashboard's gate and the node refuse
+   the write of anybody else (section 12.1).
+4. **The history is grouped by act.** Lines with the same time and the same actor are one
+   entry. Inside it, the lines about exposures, linked Findings and added workstreams are
+   counted ("62 × exposure added"), never listed one by one; every other line is shown whole,
+   with the product by name. This is the answer to what the part-1 VM check saw (section
+   12.6): a case that opens on sixty components is one act.
+5. **An exposure row shows the engine's answer and never a Position.** The columns are the
+   release, the component, how it came in (the engine's match, or which kind of candidate) and
+   the engine's word about the version. The decision lives on the Finding, and the row links
+   to its decision page. A candidate has no Finding and says so.
+6. **Ended ties are one click away.** The table lists the exposures in force, the engine's
+   matches first. A button shows the ended ones, each with when it ended.
+7. **A release is shown by project and version**, read from Registry once per release. Where
+   Registry cannot say, the release id is shown.
+8. **The close form asks for an account only where one is needed:** per workstream that is
+   not done. A workstream left without an account is sent without one, so that Governance's
+   refusal names it; the page does not pre-empt the guard.
+9. **What a refresh could not read is said on the page** (Knowledge not answering, Findings on
+   a release whose product nobody can name), in Governance's own words.
+10. **The rule card states the rule's limits** next to the switch: it acts only on what
+    happens after the switch-on and never closes a case.
+
+### 14.3 Not done, on purpose
+
+1. **No Overview change.** Counters, filters, the triage state and the completeness note are
+   part 2.
+2. **No Position on an exposure row** (reading 5). The row links to the Finding. Whether a
+   decided / undecided mark belongs on the row is looked at with part 2, which adds the read
+   that would supply it.
+3. **No form to correct an account on a closed case**, and no field for who supplied an
+   account's reason. Both exist in the API (`PSIRT-CASE-GUI-ACCOUNT-1`).
+4. **No filter of the signals by CVE** on the page; the API has it.
+5. **No product-confined view** (`PSIRT-CASE-READ-SCOPE-1` stands).
+
+### 14.4 What the tests prove
+
+`web/dashboard/src/routes/psirt-cases.test.tsx`: the list with its default and each filter;
+no case, an older node, a node that does not answer; opening a case and the link to an
+existing one; the rule read by a reader and set by an admin, with a refusal shown; the
+signals with each outcome; the history grouping and the exposure order as pure functions; one
+case whole for a reader with no write control; a case opened by rule and a closed case with
+its accounts; each admin act with the exact body sent; what a refresh could not read; a
+refused close with its four lists, then a close as a duplicate with an account; a refusal
+that is not the guard's; a reopen. The routes and breadcrumbs are in `small.test.ts` and
+`app.test.tsx`. `npm run check` is green: the two new pages are at 100% and 98% of lines.
+
+The pages were also opened in a browser against the built bundle with made-up data (list,
+one case with 62 exposures in its history, a refused close): no console error.
+
+### 14.5 Look on the VM (task 6.6, the part-1 half) — not done yet
+
+To be recorded here: the list shows the two cases of the I5 check, the open case shows its
+product, its exposures and a grouped history, and a close is refused on the page with its
+lists.
+
+## 15. Step I6 (part 2) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7, after what the step adds was shown the same
+day. This is the Overview of D8: the PSIRT card on the Overview page becomes a projection of
+stored rows from two nodes. It adds two read surfaces and no table.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+### 15.1 What exists
+
+| Part | Where |
+| --- | --- |
+| Knowledge: the window of a listing (`published`, `updated`, `associated`), the lines of named CVEs, the "waits for its second source" flag of a record, and which carded CVEs are known exploited | `internal/knowledge/app/psirt_index.go`, `internal/knowledge/adapters/store/psirt_index.go` |
+| Knowledge: `AlertsIn` (the alert for any window, and for the unscored or incomplete rows), and the CVEs first tied to the estate in a window | `internal/knowledge/app/psirt.go`, `internal/knowledge/adapters/store/psirt_candidates.go` |
+| Knowledge API: `GET /psirt/alerts` gains `window`, the value `unscored` of `min_severity`, and per alert `known_exploited` and `incomplete` | `api/knowledge.openapi.yaml`, `internal/knowledge/adapters/http/psirt.go` |
+| Governance: `Overview`, the read of what Governance holds about the CVEs asked | `internal/governance/app/psirt_overview.go` |
+| Governance: the three stored reads behind it (the case per CVE, the Findings with the stance of the Position, the case counters) | `internal/governance/adapters/store/psirt_case.go` |
+| Governance API: `GET /psirt/overview?cves=` | `api/governance.openapi.yaml`, `internal/governance/adapters/http/psirt_case.go` |
+| GUI: the counters, the completeness note, the triage cell, the case cell, and the two filter families as pure functions | `web/dashboard/src/components/psirt-overview.tsx` |
+| GUI: the card itself, with the filters and the new column | `web/dashboard/src/components/psirt-card.tsx` |
+| GUI: the two reads | `web/dashboard/src/lib/queries.ts` (`usePSIRTAlerts`), `web/dashboard/src/lib/psirt-cases.ts` (`usePSIRTOverview`) |
+
+What a person sees on the card:
+
+| What | How it reads |
+| --- | --- |
+| Counters | Candidates and matches at the floor shown; of those, awaiting triage; known exploited; cases in remediation coordination; open cases; issues with an open case; consolidations outstanding; issues awaiting a case. Eight tiles, each its own measure |
+| Filters | Our products (the default) · All world · Awaiting investigation · Known exploited · Unscored or incomplete · Recently updated · Newly associated · Bulletins |
+| Two more filters, kept apart | "Engine verdict" (affected, not affected, cannot tell, not judged yet) and "Position" (each stance in force, undecided, no Finding). A line under them says which one is filtering and what it means |
+| On a row | A "known exploited" mark, an "incomplete" mark, "not scored yet" where no source has a score, the Findings by Position under "in Themis", and a column with the triage state and the case |
+| Admin, on a row | Sets the triage state; opens a case, which goes to the case page |
+| Always | The note of what the list cannot vouch for, naming `KN-CLAIM-1` and `GOV-MIRROR-1`, the acceptance and its review date |
+
+### 15.2 Readings made while building
+
+1. **The Overview reads two nodes and joins them in the page.** Knowledge answers the rows;
+   Governance answers what it holds about them. No node calls the other for this view, and
+   nothing is stored for it: it is a projection (D8).
+2. **Governance is asked about the rows tied to our products.** Those are the investigation
+   queue ("candidates and matches"). A world row tied to nothing of ours shows "not tied" in
+   the triage column. One read takes at most 200 CVEs; the page asks in parts.
+3. **The engine's verdict and the Position are two filters and two vocabularies** (D8). The
+   engine filter reads the version status Knowledge states on each match. The Position filter
+   reads the stance of the authorised Position on each Finding, from Governance. They can be
+   set together, and a line says which is on. `undecided` (a Finding nobody decided) and
+   `no Finding` are their own choices, and "no Finding" says it is not "not affected".
+4. **"Not checked" is not a choice of the engine filter.** A release that could not be
+   checked has no row to filter. It is said where it always was: the matching strip names the
+   releases not checked and why.
+5. **Known exploited is stated only for a CVE Themis holds a card for.** Exploit signals are
+   gathered for cards (EDR-KNOWLEDGE-01 D5). For any other CVE the field is absent in the API
+   and the page shows no mark: "not stated", never "no". The counter and the filter say so in
+   their hint (`PSIRT-KEV-WORLD-1`).
+6. **"Recently updated" means changed after publishing.** A CVE published in the window and
+   not changed since is new, and the default list has it. The date is the source's own
+   (EDR-PSIRT-01 P1), never the time Themis read it.
+7. **"Newly associated" counts the first tie.** A CVE is listed when a tie in force to one of
+   our components was first found in the window, whatever its publish date. A tie that was
+   retired does not count.
+8. **"Unscored or incomplete" replaces the floor.** It lists the rows no source has scored and
+   the rows whose record still waits for its second source. The severity picker is switched
+   off in that view, because there is nothing to filter by.
+9. **"Awaiting investigation" is the triage state `awaiting_triage`** of a row tied to our
+   products. Triage stays its own state (D7): setting it from the row changes no case and no
+   decision.
+10. **A counter nobody can count yet says so.** "Consolidations outstanding" and "issues
+    awaiting a case" need issue consolidation (step I9). They read "not counted yet", never 0.
+    Until I9 one issue has one case, so "open cases" and "issues with an open case" agree;
+    both are shown because D8 makes them two measures.
+11. **The counters of the list count the list.** "Candidates and matches", "awaiting triage"
+    and "known exploited" count the rows of the window and floor shown. The case counters
+    count every case.
+12. **When Governance does not answer, the card says so** and shows no triage column; its
+    counters read "not available". An older Governance node (no overview read) shows the
+    card as before, without the column.
+13. **Opening a case from a row sends the CVE only.** A CVE tied to nothing needs a note,
+    and such a row has no button: the button is on rows tied to our products.
+14. **The memory of answers at Knowledge keeps each window apart.** The warm-up still
+    prepares the opening view only (High, 7 days, published).
+
+### 15.3 Not done, on purpose
+
+1. **No count on the five new filters.** Three of them are another question to Knowledge; a
+   count on each would ask every question on every page load (`PSIRT-OVERVIEW-COUNTS-1`).
+2. **No triage of a world row from the Overview** (reading 2). The API takes it
+   (`PSIRT-OVERVIEW-TRIAGE-WORLD-1`).
+3. **Known exploited for a CVE without a card** (reading 5, `PSIRT-KEV-WORLD-1`).
+4. **The Position filter is per CVE, not per product.** It reads every Finding of the CVE,
+   also when one product is picked.
+5. **`KN-CLAIM-1` and `GOV-MIRROR-1` are not fixed here.** The note states the limitation;
+   the fixes stay on their own workstreams (O9).
+6. **The two I9 counters** (reading 10).
+
+### 15.4 What the tests prove
+
+- **Knowledge app** (`psirt_index_test.go`, `psirt_test.go`, 100%): the updated window keeps
+  only lines changed in it after publishing, latest change first; the lines of named CVEs
+  state known exploited only where there is a card, and incomplete where a record waits; each
+  window reads its own source of rows; an unreadable tie store is an error, never "nothing
+  newly associated"; the unscored view lists what is not complete and leaves a scored,
+  complete row out.
+- **Knowledge store** (integration, real Postgres): the changed-since and named-CVE reads,
+  the waiting flag, the known-exploited read over real cards, the first-tie read with a
+  retired tie left out, and each failed query surfacing.
+- **Knowledge HTTP**: the windows, a repeat answered from memory per window, an unknown
+  window refused, `known_exploited` present for a carded CVE (true and false) and absent
+  otherwise, `incomplete` only when true.
+- **Governance app** (100%): one row per CVE asked in the order asked, a CVE named twice
+  answered once, the counters alone when no CVE is asked, the bound of 200, an id that is no
+  CVE, each failing read.
+- **Governance store** (integration): the counters over open, moved and closed cases, the
+  case per CVE, the Findings with an empty stance while undecided.
+- **Governance HTTP**: the Position absent while undecided, the case absent while there is
+  none, `[]` and never null, 400, 503 and 500.
+- **GUI** (`psirt-overview.test.tsx`, `psirt-card.test.tsx`): the two filter families as pure
+  functions; each counter, "not available" and "not counted yet"; the note; the triage cell
+  and the case cell for a reader and an admin, with a refusal shown as it came; the card with
+  both nodes answering, each filter, both applicability filters together, the three views
+  that ask another question, Governance failing, and an older node. `npm run check` is green.
+
+The card was also opened in a browser against the built bundle with made-up data (the
+default view, all world, unscored, newly associated, a Position filter): no console error.
+
+### 15.5 Look on the VM (task 6.6) — not done yet
+
+To be recorded here: the counters, each filter, the triage state set from a row, the case
+link of the open case of the I5 check, and the note of what the list cannot vouch for.
 
 ## Appendix A — Review record
 
