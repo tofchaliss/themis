@@ -635,3 +635,63 @@ func TestJudge_Check(t *testing.T) {
 		t.Errorf("request fails: %v", err)
 	}
 }
+
+// The first occurrence recorded for a card advances it to Correlated, which is a card version
+// of the recording's own. The answer carries that version, so it is not stale by one the
+// moment it is stored, and the next tie of the CVE is judged against the card as it now is
+// instead of being discarded once.
+func TestJudge_TheCardsOwnAdvance(t *testing.T) {
+	advance := func(w *judgeWorld, by int) func(int) {
+		return func(call int) {
+			if call != 0 {
+				return
+			}
+			c := w.repo.cards[judgeCVE]
+			w.repo.cards[judgeCVE] = domain.Reconstitute(c.ID(), c.CVE(), c.Proposals(), c.View(), domain.StageCorrelated, c.Version()+by)
+		}
+	}
+	rows := func() []domain.Association {
+		return []domain.Association{
+			judgeTie(1, judgeCVE, "rel-a", "pkg:pypi/lib-old@1.0", domain.RungIdentity),
+			judgeTie(2, judgeCVE, "rel-b", "pkg:pypi/lib-old@1.5", domain.RungIdentity),
+		}
+	}
+
+	w := newJudgeWorld(0)
+	card := w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.before = rows(), advance(w, 1)
+	rep, err := w.svc.RunOnce(context.Background())
+	if err != nil || rep.Affected != 2 || rep.Discarded != 0 || len(w.matches.asked) != 2 {
+		t.Fatalf("report = %+v, %v (%d recordings)", rep, err, len(w.matches.asked))
+	}
+	if got := w.store.rows[0].Judgement.CardVersion; got != card.Version()+1 {
+		t.Errorf("the first answer carries card version %d, want the advanced %d", got, card.Version()+1)
+	}
+	if first, second := w.matches.asked[0].CardVersion, w.matches.asked[1].CardVersion; first != card.Version() || second != card.Version()+1 {
+		t.Errorf("recorded against versions %d then %d, want %d then %d", first, second, card.Version(), card.Version()+1)
+	}
+	if got := w.store.rows[1].Judgement.CardVersion; got != card.Version()+1 {
+		t.Errorf("the second answer carries card version %d", got)
+	}
+
+	// A version further on is somebody else's change: the answer keeps the version it was
+	// computed from, and the next pass asks again.
+	w = newJudgeWorld(0)
+	card = w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.before = rows()[:1], advance(w, 2)
+	if _, err := w.svc.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.store.rows[0].Judgement.CardVersion; got != card.Version() {
+		t.Errorf("an answer took over a version it was not computed from: %d, want %d", got, card.Version())
+	}
+
+	// The card cannot be read after the recording: the pass ends, and the tie has no answer.
+	w = newJudgeWorld(0)
+	w.card(t, judgeCVE, "<2.0")
+	w.store.rows = rows()[:1]
+	w.matches.before = func(int) { delete(w.repo.cards, judgeCVE) }
+	if _, err := w.svc.RunOnce(context.Background()); err == nil || w.store.rows[0].Judgement != (domain.AssociationJudgement{}) {
+		t.Errorf("a card that cannot be read again: %v, answer %+v", err, w.store.rows[0].Judgement)
+	}
+}

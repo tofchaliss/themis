@@ -364,6 +364,21 @@ func (s *CandidateJudgeService) answer(ctx context.Context, a domain.Association
 			OccurredAt:      now,
 		})
 		if err == nil {
+			// The first occurrence of a card advances it to Correlated, which is a card version
+			// of the recording's own: the row is stamped with the version it leaves behind. The
+			// answer carries that version too, or it would be stale by one the moment it was
+			// stored, and the next tie of this CVE would be judged against a version that is gone.
+			// A version further on is somebody else's change, and the next pass asks again.
+			if stage := card.Stage(); stage == domain.StageCreated || stage == domain.StageEnriched {
+				fresh, lerr := s.cards.GetByID(ctx, card.ID())
+				if lerr != nil {
+					return domain.AssociationJudgement{}, lerr
+				}
+				cs.card = fresh
+				if fresh.Version() == card.Version()+1 {
+					j.CardVersion = fresh.Version()
+				}
+			}
 			return j, nil
 		}
 		if !discarded(err) {

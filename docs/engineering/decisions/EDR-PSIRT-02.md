@@ -3524,6 +3524,14 @@ judge. From this step the card is fetched and the engine answers.
     states another answer or another reason to wait than before; a check always drops it.
 17. **The gather shares the NVD pace with the ingest** (`KN-NVD-PACE-1`, open). 20 fetches per
     pass is small beside the ingest's own calls; the item stays as it is.
+18. **The answer carries the card version the recording leaves behind.** The first occurrence
+    recorded for a card advances it to Correlated, which is one card version of the recording's
+    own (section 10: the occurrence row is stamped the same way). The pass reads the card again
+    after such a recording and stores that version on the match. Without it every first answer
+    on a freshly fetched card was stale by one the moment it was stored, and the next match of
+    the same CVE was discarded once. Found by the test over PostgreSQL, not on the VM. A version
+    further on than that one step is somebody else's change: the answer keeps the version it
+    was computed from and the next pass asks again.
 
 ### 11.4 Not done, on purpose
 
@@ -3553,6 +3561,10 @@ engine over fakes of the store, the sources and the inventory):
 | `TestJudge_Failures` | a store fault, a fenced-out binary and a fold that could not be stored end the pass with the error; what was judged before it is stored and counted |
 | `TestJudge_Check` | a check records the request, fetches whatever the limit and the wait say, and refuses an empty input and a match that does not exist |
 
+`TestJudge_TheCardsOwnAdvance` proves reading 18: the stored answer carries the advanced card
+version, the next match of the CVE is recorded against it without a discard, and a version
+further on is not taken over.
+
 `TestPSIRT_MatchesCarryTheEngineAnswer` proves what the alert states per match: one match per
 answer, the engine's own code on strength 1, "waits for a person" on an unasked name match.
 
@@ -3561,7 +3573,12 @@ given and in which order; that an answer is asked again exactly when the generat
 or the inventory moved; the request kept from the first asker; the fetch record with its first
 attempt kept; the strength-1 reason code read from the live occurrence and not from a retired
 one; the inbox's after-commit call (once per applied envelope, not for a redelivery, not after
-a rollback); migration 19 down and up with the match kept.
+a rollback); migration 19 down and up with the match kept. And the whole step in one test
+(`TestPSIRTJudgement_OverPostgres`, the real store, the real gather and the real engine): a
+match with no card has it fetched, two affected matches are recorded with the origin `psirt`
+and announced once each, the not-affected match records nothing, no match is given to a pass
+again while nothing moved, and after the card moved every match is asked again and nothing is
+announced for the unchanged answers.
 
 The API (`psirt_check_test.go`): 200 with the counts, the actor from the key and never the
 body, 400, 403 for a read key, 404, 409 for a held-out process and for a fence that moved, 500,

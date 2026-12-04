@@ -404,3 +404,120 @@ func TestMigration_PSIRTJudgement(t *testing.T) {
 		t.Errorf("the gather record comes back with %d rows", n)
 	}
 }
+
+// oneCVESource answers the gather for one CVE with a proposal, and counts how often it is asked.
+type oneCVESource struct {
+	cve   string
+	facts domain.Proposal
+	asked int
+}
+
+func (s *oneCVESource) VulnsForCVE(_ context.Context, id value.CVEID) (app.CVEFacts, error) {
+	s.asked++
+	if id.String() != s.cve {
+		return app.CVEFacts{}, nil
+	}
+	return app.CVEFacts{Found: true, Proposal: app.ProposalFor{CVE: id, Proposal: s.facts}}, nil
+}
+
+// The whole step over Postgres: a match with no card has the card fetched, the engine answers,
+// affected is recorded as an occurrence under the assessment contract and announced once, not
+// affected is kept on the match, and nothing is asked again while nothing moved — also not
+// because the first occurrence advanced the card it was recorded against.
+func TestPSIRTJudgement_OverPostgres(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	st := store.New(pool)
+	now := time.Date(2026, 12, 4, 6, 0, 0, 0, time.UTC)
+	const cve = "CVE-2026-0001"
+	indexLine(t, st, "cveorg", cve, []string{"acme:lib"}, []string{"pypi/lib"}, now)
+
+	lib := func(version string) app.InventoryComponent {
+		return app.InventoryComponent{PURL: "pkg:pypi/lib@" + version, Name: "lib", Version: version, Ecosystem: "pypi"}
+	}
+	inv := inventories{"ev-a": {lib("1.0")}, "ev-b": {lib("1.5")}, "ev-c": {lib("3.0")}}
+	var changes []domain.AssociationChange
+	for release, evidence := range map[string]string{"rel-a": "ev-a", "rel-b": "ev-b", "rel-c": "ev-c"} {
+		if _, err := st.AdvanceInventory(ctx, release, evidence, now); err != nil {
+			t.Fatal(err)
+		}
+		c := inv[evidence][0]
+		changes = append(changes, domain.AssociationChange{Kind: domain.ChangeCreate, Association: domain.Association{
+			Key:           domain.AssociationKey{CVE: cve, ReleaseID: release, ComponentKey: domain.ComponentKey(c.PURL, c.Name)},
+			ComponentName: c.Name, ComponentPURL: c.PURL, ComponentIdentity: "pypi/lib", ProductID: "p1", ProductName: "P1",
+			Evidence:          domain.Evidence{Rung: domain.RungIdentity, MatchedOn: "pypi/lib", Field: domain.FieldName},
+			FirstAssociatedAt: now, RungSince: now,
+		}})
+	}
+	if err := st.ApplyAssociationChanges(ctx, changes); err != nil {
+		t.Fatal(err)
+	}
+
+	src := &oneCVESource{cve: cve, facts: vulnFacts(t, "nvd", value.SeverityHigh, "<2.0")}
+	gather := app.NewGatherService(service(pool), app.GatherSource{Name: "nvd", Src: src})
+	judge := app.NewCandidateJudgeService(st, st, gather, st, inv, st, &movingClock{now: now}, 5)
+
+	rep, err := judge.RunOnce(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep != (app.JudgeReport{Ties: 3, Fetched: 1, Affected: 2, NotAffected: 1, Changed: 3}) || src.asked != 1 {
+		t.Errorf("first pass = %+v, source asked %d times", rep, src.asked)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE detection_origin = 'psirt' AND verdict_state = 'open'
+		AND verdict_reason_code = 'in_range' AND release_id IN ('rel-a', 'rel-b')`); n != 2 {
+		t.Errorf("%d occurrences of the affected matches, want 2", n)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM faultline_matches"); n != 2 {
+		t.Errorf("%d occurrences in all: the not-affected match must record none", n)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM knowledge_outbox WHERE event_type = $1", app.EventComponentMatched); n != 2 {
+		t.Errorf("%d component_matched notes, want 2", n)
+	}
+	g, err := st.CardGathers(ctx, []string{cve})
+	if err != nil || g[cve].State != domain.GatherFound || g[cve].Attempts != 1 || g[cve].LastRequester != domain.GatherActorPass {
+		t.Errorf("the fetch on record = %+v, %v", g[cve], err)
+	}
+	active, err := st.ActiveAssociations(ctx, []string{cve})
+	if err != nil || len(active) != 3 {
+		t.Fatalf("ActiveAssociations = %d, %v", len(active), err)
+	}
+	answers := map[string]domain.VerdictReasonCode{}
+	for _, a := range active {
+		code, pending := a.Answer()
+		if pending != "" {
+			t.Errorf("%s still waits for %q", a.Key.ReleaseID, pending)
+		}
+		answers[a.Key.ReleaseID] = code
+	}
+	if answers["rel-a"] != domain.ReasonInRange || answers["rel-b"] != domain.ReasonInRange || answers["rel-c"] != domain.ReasonOutOfRange {
+		t.Errorf("answers = %v", answers)
+	}
+
+	// Nothing moved: no match is given to a pass again, and nothing is announced again.
+	if rows, err := st.AssociationsToJudge(ctx, domain.VerdictGeneration, "", 10); err != nil || len(rows) != 0 {
+		t.Errorf("matches asked again with nothing moved: %v, %v", ids(rows), err)
+	}
+	if rep, err := judge.RunOnce(ctx); err != nil || rep != (app.JudgeReport{}) || src.asked != 1 {
+		t.Errorf("second pass = %+v, %v, source asked %d times", rep, err, src.asked)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM knowledge_outbox WHERE event_type = $1", app.EventComponentMatched); n != 2 {
+		t.Errorf("%d component_matched notes after the second pass, want 2", n)
+	}
+
+	// The card moves: every match is asked again, the answers are the same, and an unchanged
+	// recalculation announces nothing.
+	if _, _, err := service(pool).FoldProposal(ctx, cveID(t, cve), vulnFacts(t, "osv", value.SeverityHigh, "<2.0")); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = judge.RunOnce(ctx)
+	if err != nil || rep != (app.JudgeReport{Ties: 3, Affected: 2, NotAffected: 1}) {
+		t.Errorf("after the card moved = %+v, %v", rep, err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM knowledge_outbox WHERE event_type = $1", app.EventComponentMatched); n != 2 {
+		t.Errorf("%d component_matched notes after a recalculation, want 2", n)
+	}
+	if rows, _ := st.AssociationsToJudge(ctx, domain.VerdictGeneration, "", 10); len(rows) != 0 {
+		t.Errorf("matches still stale after the recalculation: %v", ids(rows))
+	}
+}
