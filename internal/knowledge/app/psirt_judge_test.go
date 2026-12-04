@@ -779,3 +779,53 @@ func TestJudge_TheAdvanceReachesEarlierAnswers(t *testing.T) {
 		t.Errorf("an earlier answer that cannot be stored again: %v", err)
 	}
 }
+
+// A fetched card that states no range reads "cannot tell" for every match. With a gap source
+// wired into the gather (EDR-PSIRT-02 section 16), the same fetch brings the CNA's range, and the
+// engine gives its answer in the same pass: the range speaks about the component it names, and
+// about no other.
+func TestJudge_AGapSourceGivesTheRange(t *testing.T) {
+	ctx := context.Background()
+	rows := func() []domain.Association {
+		return []domain.Association{
+			judgeTie(1, judgeCVE, "rel-a", "pkg:pypi/lib-old@1.0", domain.RungAlias),
+			judgeTie(2, judgeCVE, "rel-b", "pkg:pypi/lib-old@1.5", domain.RungAlias),
+			judgeTie(3, judgeCVE, "rel-a", "pkg:pypi/lib-new@3.0", domain.RungAlias),
+		}
+	}
+	scored := app.CVEFacts{Found: true, Proposal: app.ProposalFor{CVE: cve(t, judgeCVE), Proposal: vulnFacts(t, "nvd", value.SeverityHigh)}}
+
+	// Without a gap source: three times "cannot tell", each an occurrence a person must judge.
+	w := newJudgeWorld(5)
+	w.store.rows, w.src.facts[judgeCVE] = rows(), scored
+	rep, err := w.svc.RunOnce(ctx)
+	if err != nil || rep != (app.JudgeReport{Ties: 3, Fetched: 1, CannotTell: 3, Changed: 3}) {
+		t.Fatalf("without a gap source: %+v, %v", rep, err)
+	}
+
+	// With it: the CNA's range names "lib-old", so the two lib-old matches are answered and the
+	// lib-new match still reads "cannot tell", now because no range speaks about it.
+	w = newJudgeWorld(5)
+	w.store.rows, w.src.facts[judgeCVE] = rows(), scored
+	gap := &cveSources{facts: map[string]app.CVEFacts{judgeCVE: rangeOnly(t, judgeCVE, "cveorg", "lib-old", "< 1.2")}, errs: map[string]error{}}
+	gather := app.NewGatherService(foldSvc(w.repo), app.GatherSource{Name: "nvd", Src: w.src}).
+		WithRangeGapSources(app.GatherSource{Name: "cveorg", Src: gap})
+	svc := app.NewCandidateJudgeService(w.store, w.repo, gather, w.stamps, w.inv, w.matches, w.clock, 5)
+	rep, err = svc.RunOnce(ctx)
+	if err != nil || rep != (app.JudgeReport{Ties: 3, Fetched: 1, Affected: 1, NotAffected: 1, CannotTell: 1, Changed: 3}) {
+		t.Fatalf("with a gap source: %+v, %v", rep, err)
+	}
+	codes := []domain.VerdictReasonCode{}
+	for _, row := range w.store.rows {
+		codes = append(codes, row.Judgement.Code)
+	}
+	if codes[0] != domain.ReasonInRange || codes[1] != domain.ReasonOutOfRange || codes[2] != domain.ReasonNoRangeForWorld {
+		t.Errorf("answers = %v", codes)
+	}
+	if len(gap.asked) != 1 || len(w.matches.asked) != 2 {
+		t.Errorf("gap source asked %d times, %d occurrences recorded (want 1 and 2)", len(gap.asked), len(w.matches.asked))
+	}
+	if g := w.store.gathers[judgeCVE]; g.State != domain.GatherFound || g.Attempts != 1 {
+		t.Errorf("the fetch on record = %+v", g)
+	}
+}

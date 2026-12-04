@@ -443,7 +443,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   After the second pass the three answers are seen: 71 affected, 8 not affected, 103 cannot
   tell. **Still open:** the new-SBOM row waits for a real upload. About half of the fetched
   cards state no range (`PSIRT-GATHER-RANGE-1`; measured 2026-12-04, CVE.org fills 52 of 53,
-  and the owner chose CVE.org only, as a gap filler: EDR section 11.6).)*
+  and the owner chose CVE.org only, as a gap filler: EDR section 11.6; built as group 6a).)*
 - [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
   same thing about every one of the 24 cases, the pinned-startup order of 4.9, the isolation level
   and failure paths of 4.7a and the two bounds of 4.7b included — the gate is the agreement of
@@ -520,8 +520,21 @@ section 15. Only the look on the VM (6.6) is open.)*
   acceptance" becomes an indefinite disclaimer.
 - [x] 6.5 Component tests, `npm run check`, bundle rebuilt.
 - [ ] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
-  cannot vouch for. Result recorded in the EDR as "Step I6 as built". *(Not done yet: EDR 14.5
-  for the case pages, 15.5 for the Overview.)*
+  cannot vouch for. Result recorded in the EDR as "Step I6 as built". *(The API half passed
+  2026-12-04, EDR 15.5. The look by eye is not done yet: EDR 14.5 for the case pages, 15.5 for
+  the Overview.)*
+
+## Group 6a — the CVE.org range gap filler (`PSIRT-GATHER-RANGE-1`; owner choice 2026-12-04: CVE.org only, as a gap filler)
+
+- [x] 6a.1 Measure, read-only, what CVE.org and OSV state for the fetched cards with no range,
+  and the shape of each bound (EDR 11.6 and 16.1).
+- [x] 6a.2 The CNA's affected versions of a CVE JSON 5 record as range statements, on the safe
+  side: an entry that cannot be expressed gives nothing and spoils its product (EDR 16.3).
+- [x] 6a.3 The gather asks its gap sources last, and only about a card that is not retired and
+  states no range; CVE.org is the one gap source; its trust class is Asserted.
+- [x] 6a.4 `make check` and `make vet-tags` green; coverage of the new code 100%.
+- [ ] 6a.5 VM check: after one gather of the cards with no range, how many state a range and
+  how the answers of their matches changed. Result recorded in EDR 16.7.
 
 ## Group 7 — I7 vendor advisories as a discovery source
 

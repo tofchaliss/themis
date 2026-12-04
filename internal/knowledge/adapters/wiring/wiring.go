@@ -406,7 +406,13 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	// THEMIS_REDHAT_POLL_INTERVAL. Same client, same fold, same "gathered, not obeyed" boundary.
 	gather := app.NewGatherService(fold,
 		app.GatherSource{Name: "nvd", Src: feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP)}).
-		WithVendorSources(app.GatherVendorSource{Name: "redhat", Src: feed.NewRedHatClient(redhat.BaseURL, redhat.HTTP)})
+		WithVendorSources(app.GatherVendorSource{Name: "redhat", Src: feed.NewRedHatClient(redhat.BaseURL, redhat.HTTP)}).
+		// CVE.org fills a gap and nothing more (EDR-PSIRT-02 section 16): it is asked last, and
+		// only about a card that states no version range after NVD and Red Hat were asked. It
+		// rides the gather whatever THEMIS_CVEORG_ENABLED says, for the reason NVD and Red Hat
+		// do: a gather is an explicit act (an operator's POST, a person's "Check") or the PSIRT
+		// card fetch, which has its own switch.
+		WithRangeGapSources(app.GatherSource{Name: feed.CVEOrgSourceName, Src: feed.NewCVEOrgClient(cveorg.BaseURL, cveorg.HTTP)})
 	// The live latest-published read (GUI-16 layer 2) is explicit like the gather — a button
 	// press, never a schedule — so it needs no enable flag either, and it stores nothing.
 	published := app.NewPublishedService(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP), st, sysClock{})

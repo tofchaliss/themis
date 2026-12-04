@@ -43,6 +43,12 @@ var trustBySource = map[string]value.TrustClass{
 	"redhat":  value.TrustAsserted,
 	"vexfeed": value.TrustAsserted,
 	"vex":     value.TrustAsserted,
+	// The CNA's own statement of which versions of its product are affected (EDR-PSIRT-02
+	// section 16). It is a public record, and it is also the vendor speaking about its own
+	// product with nobody to corroborate it: a CNA commonly lists its supported branches only
+	// and says nothing about the older ones. By the question above that is declared, not
+	// derivable, so a range verdict that rests on it alone is never auto-accepted.
+	"cveorg": value.TrustAsserted,
 
 	// A scanner's *inventory* would be Observed — rescanning an artifact reproduces it.
 	// What Knowledge ingests from a scanner is its *verdict* ("this component is affected"),
