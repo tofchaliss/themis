@@ -720,6 +720,36 @@ three angles, and two of them proposed fixes that would not have worked.
   wait until I9 is done** (owner, same day): `PSIRT-RETAIN-1`, `PSIRT-BACKFILL-1`,
   `PSIRT-ENRICH-METRIC-1`, `KN-NVD-PACE-1`, `PSIRT-BULLETIN-ACTOR-1`, and the bulletin VM
   check B3 (`GUI-PSIRT-1`).
+  **Owner 2026-12-04: "go I4, 5, 6, 7"**, and **O12 and O13 answered as proposed** the same day.
+  **Step I4, part 1, built 2026-12-04** (section 10): the assessment contract of D9. A verdict
+  is written only if the card, the release's inventory and the judging generation it was computed
+  from are still current at the commit. Knowledge migration 18 (tables
+  `release_inventory_versions`, `active_verdict_generation`, `verdict_fence_audit`, six columns
+  on `faultline_matches`), a closed reason code beside every verdict, `GET /verdict-fence` and
+  two admin routes to hold the estate at an older judging generation and to let it go, three
+  settings, and the 24-case locking regression on a real database. VM check pending. Next: I4
+  part 2 (a candidate becomes a card and the engine judges it), then I5, I6, I7.
+
+- [ ] **"Cannot tell" is a reason code on an open row, not a state** (id
+  `PSIRT-VERDICT-STATE-1`, 2026-12-04, left out of I4 on purpose, S3). The engine's third
+  answer is read from `verdict_reason_code` (`version_unreadable`, `no_range`,
+  `no_range_for_world`) on a row whose state stays open. A stored third state would change the
+  three verdict columns Governance mirrors and every reader of them, so it needs its own ask.
+  Wanted only if a reader turns out to need the state itself. EDR-PSIRT-02 section 10.4.
+
+- [ ] **The verdict fence has no page** (id `KN-FENCE-GUI-1`, 2026-12-04, left out of I4 on
+  purpose, S4). The estate's judging generation, whether a person pinned it and the audit of
+  the changes are on `GET /verdict-fence`; holding and releasing it are two admin POSTs. Wanted:
+  a small admin page that shows the fence and its audit and says which nodes do not assess. The
+  two changes can stay on the API: a rollback is rare and deliberate. EDR-PSIRT-02 section 10.4.
+
+- [ ] **Discards and refused input writes are logged, not counted** (id `KN-ASSESS-HEALTH-1`,
+  2026-12-04, found building I4, S3: a node that keeps discarding looks healthy). The re-verdict
+  sweep logs how many rows it gave up on, and a writer that could not take its row fails with an
+  error that names the row and the stamp. Neither is a metric or a health row, so nothing
+  alerts. Wanted: a counter for discards (stale, busy), one for input writes that gave up, and
+  the fence's "this process does not assess" on the node's health. EDR-PSIRT-02 section 10.3,
+  reading 14.
 
 - [ ] **Stored CVE.org records carry no package identity** (id `PSIRT-IDENTITY-BACKFILL-1`,
   2026-12-04, found building I3, S3: the "Same package" strength stays rare until it is done).

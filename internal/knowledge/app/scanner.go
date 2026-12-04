@@ -70,6 +70,33 @@ type ScannerReportService struct {
 	occurrences ReleaseOccurrenceSource
 	// scanLedger marks a scanner-only release as discovered so the sweep revisits it.
 	scanLedger ScannerReleaseLedger
+	// The assessment contract (EDR-PSIRT-02 D9), as on CorrelationService: stamps is the
+	// inventory ledger whose stamp every verdict is judged against, scope takes the release's
+	// occurrences before any card. Both optional; production wiring sets them.
+	stamps      InventoryLedger
+	scope       AssessmentScope
+	maxDiscards int
+}
+
+// WithAssessment attaches the assessment contract's ports (EDR-PSIRT-02 D9); see
+// CorrelationService.WithAssessment.
+func (s *ScannerReportService) WithAssessment(stamps InventoryLedger, scope AssessmentScope, maxDiscards int) *ScannerReportService {
+	s.stamps, s.scope, s.maxDiscards = stamps, scope, clampDiscards(maxDiscards)
+	return s
+}
+
+// beginAssessments takes the release's occurrences and reads the stamp to judge against. A
+// report advances no inventory: it names components, it is not the release's inventory.
+func (s *ScannerReportService) beginAssessments(ctx context.Context, releaseID string) (domain.InventoryStamp, error) {
+	if s.scope != nil {
+		if err := s.scope.LockReleaseOccurrences(ctx, releaseID); err != nil {
+			return domain.InventoryStamp{}, err
+		}
+	}
+	if s.stamps == nil {
+		return domain.InventoryStamp{}, nil
+	}
+	return s.stamps.InventoryOf(ctx, releaseID)
 }
 
 // ScannerReleaseLedger is the re-discovery ledger's scanner-only half (KN-SCAN-5): a release
@@ -103,7 +130,8 @@ type IngestReporter interface {
 
 // NewScannerReportService wires the scanner-report ingestion ports.
 func NewScannerReportService(src ScannerReportSource, fold *FaultlineService, matches MatchRecorder, clock Clock) *ScannerReportService {
-	return &ScannerReportService{source: src, fold: fold, matches: matches, clock: clock, inferredBridge: true}
+	return &ScannerReportService{source: src, fold: fold, matches: matches, clock: clock, inferredBridge: true,
+		maxDiscards: DefaultMaxDiscards}
 }
 
 // WithIdentityCandidates wires the release-inventory read used to resolve a purl-less
@@ -415,33 +443,44 @@ func componentsAsClaims(comps []InventoryComponent) []ScannerProposal {
 }
 
 func (s *ScannerReportService) applyClaims(ctx context.Context, plan ScannerPlan) (int, error) {
+	// A scanner report names components; it is not an inventory, so it moves no inventory stamp
+	// (EDR-PSIRT-02 D9). Its verdicts are judged against the stamp the release has now, and the
+	// release's occurrences are taken before any card is folded, as for a correlation.
+	stamp, err := s.beginAssessments(ctx, plan.ReleaseID)
+	if err != nil {
+		return 0, err
+	}
 	newMatches := 0
 	for _, p := range plan.Items {
 		f, _, err := s.fold.FoldProposal(ctx, p.CVE, p.Proposal)
 		if err != nil {
 			return newMatches, err
 		}
-		created, err := s.matches.RecordMatch(ctx, Match{
-			ReleaseID: plan.ReleaseID, FaultlineID: f.ID(), CVE: p.CVE.String(),
-			Component: p.Component, Score: f.View().Score(), Priority: f.View().Priority(),
-			Fixes: append([]domain.FixedVersion(nil), f.View().Fixes...),
-			// The occurrence verdict (EDR-VERDICT-01 D2), through the SAME seam correlation
-			// uses. The old premise — "a scanner report is already version-matched, so record
-			// as-is" — is exactly false for backports, which a scanner reading .egg-info cannot
-			// see; the KN-VERDICT-1 link-(b) defect was this path recording unjudged rows. The
-			// reconciled-range gate stays correlation-only (a range-rejected candidate was never
-			// a match; a scanner's version-matched finding is).
-			Verdict:     judgeOccurrence(f.View(), p.Component, plan.Bridge),
-			CardVersion: f.Version(),
-			// Why this component matched, decided against the reconciled card exactly as the
-			// discovery path decides it (EDR-CORRELATION-01 D3): a scanner names the component
-			// it scanned, but whether that component CARRIES the flaw is the card's knowledge,
-			// not the scanner's.
-			ClaimClass: domain.ClassifyClaim(
-				f.View().CarrierProducts, componentPackage(p.Component), p.Component.Name),
-			DetectionOrigin: p.Origin,
-			OccurredAt:      s.clock.Now(),
-		})
+		build := func(card domain.Faultline) Match {
+			return Match{
+				ReleaseID: plan.ReleaseID, FaultlineID: card.ID(), CVE: p.CVE.String(),
+				Component: p.Component, Score: card.View().Score(), Priority: card.View().Priority(),
+				Fixes: append([]domain.FixedVersion(nil), card.View().Fixes...),
+				// The occurrence verdict (EDR-VERDICT-01 D2), through the SAME seam correlation
+				// uses. The old premise — "a scanner report is already version-matched, so record
+				// as-is" — is exactly false for backports, which a scanner reading .egg-info cannot
+				// see; the KN-VERDICT-1 link-(b) defect was this path recording unjudged rows. The
+				// reconciled-range gate stays correlation-only (a range-rejected candidate was never
+				// a match; a scanner's version-matched finding is).
+				Verdict:     assessOccurrence(card.View(), p.Component, plan.Bridge, p.Origin),
+				CardVersion: card.Version(),
+				Inventory:   stamp,
+				// Why this component matched, decided against the reconciled card exactly as the
+				// discovery path decides it (EDR-CORRELATION-01 D3): a scanner names the component
+				// it scanned, but whether that component CARRIES the flaw is the card's knowledge,
+				// not the scanner's.
+				ClaimClass: domain.ClassifyClaim(
+					card.View().CarrierProducts, componentPackage(p.Component), p.Component.Name),
+				DetectionOrigin: p.Origin,
+				OccurredAt:      s.clock.Now(),
+			}
+		}
+		created, _, err := recordAssessed(ctx, s.matches, s.fold, s.maxDiscards, f, build)
 		if err != nil {
 			return newMatches, err
 		}

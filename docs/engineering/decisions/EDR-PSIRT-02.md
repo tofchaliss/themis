@@ -30,6 +30,14 @@ before it is built (why, alternatives, impact, files); and the gates F1 to F4 st
 to O10 were answered the same day, each as its proposal stood** (section 5). Each step still lands
 as its own PR with its VM check. Until a step's section says it is built, it is not.
 
+**Step I4, part 1, is built (2026-12-04), on the owner's go of that day for I4 to I7** — gate F4
+on the verdict side: the assessment contract of D9 (the three held stamps, the commit protocol,
+the fence with its lowering and its audit, the bounds) and its acceptance evidence, the 13
+scenarios / 24 cases on a real database. The owner answered **O12 and O13** with it, both as
+proposed. What was built and every reading made while building it are in **section 10**; its VM
+check is pending. Part 2 (a candidate becomes a card and the engine judges it) follows as its own
+PR.
+
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
 outcomes its own locking protocol forbids: an in-flight assessment was said to *discard* when an
@@ -43,7 +51,7 @@ the ordering of each proved from the lock catalog. Like revisions 17 and 18 it i
 a *contract inside F4*: **it approves nothing, authorises nothing and answers no open choice.** It
 raises two for the owner, both asked with I4: **O12** (a change binds from its own commit onward —
 is that accepted for a rollback) and **O13** (the defaults of the three bounds). Only D9, sections
-5 and 6 and the review record changed.
+5 and 6 and the review record changed. *(Both answered 2026-12-04, as proposed — section 5.)*
 
 **Revision 18 (2026-12-02) is a narrow correction on top of the accepted baseline**, and does not
 replace it. Revision 17 closed the fence's own read-then-act race on the *advance* side; the owner's
@@ -61,8 +69,8 @@ into a lockable fence row; 17 made the fence advance a compare-and-advance under
 **What this record is.** The PSIRT design: a stored world index, a matching ladder, candidates
 that become cards the engine judges, and a PSIRT Case that holds one issue across products.
 **Section 4 is the contract** — D1 to D15, and it is the only place to read the current design
-from. Section 5 holds the owner choices — **O1 to O11 answered as of 2026-12-04; O12 and O13 raised by
-revision 19 and asked with I4** — and section 6 the
+from. Section 5 holds the owner choices — **O1 to O13 answered as of 2026-12-04** (O12 and O13, raised by
+revision 19, with I4) — and section 6 the
 implementation sequence, each step gated separately.
 
 **Where it stands.** Nineteen revisions, seventeen review rounds. The architecture has been accepted
@@ -94,7 +102,7 @@ reconstructed from the history. **On the revision number:** each round's task as
 "revision 4"; this is revision 19 because seventeen review rounds and one dependency disclosure
 have followed revision 3, and the number counts revisions of this document.
 Date: 2026-12-01, last revised 2026-12-04 (revision 19, D9); section 7 (step I1 as built) added
-2026-12-03
+2026-12-03; section 10 (step I4, part 1, as built) added 2026-12-04
 Author: the design discussion of 2026-12-01 (thread "Redesign PSIRT intelligence and triage").
 Builds on: EDR-PSIRT-01 (the early alert and the bulletin register), EDR-KNOWLEDGE-01 (D5),
 EDR-INCIDENT-01 (watches), EDR-GOVERNANCE-01 (D5, the Finding seam). Revision 4 adds the
@@ -1408,7 +1416,7 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
 
   Whether a change binding only **from its own commit onward** is acceptable for a rollback in
   particular is the owner's to say, and this correction does not answer it: **open choice O12**,
-  asked with I4.
+  asked with I4. *(Answered 2026-12-04: accepted as non-retroactive — section 5.)*
 
   **The isolation level and the failure paths — stated, not inherited** (revision 19). The
   assessment transaction and every input-writer transaction run at **`READ COMMITTED`**, and this
@@ -1447,6 +1455,7 @@ need it to must be written to be indifferent, as Knowledge's own reconciliation 
   an undefined bound is an implementer's choice made silently. They are named in the convention
   the other knobs use and documented inline in `deploy/node.env.example` (CONVENTIONS.md R2). The
   defaults are proposals, **agreed with the owner at I4 before implementation: open choice O13.**
+  *(Answered 2026-12-04: the three defaults as proposed — section 5.)*
 
   | Parameter | Proposal | Why that way round, and its limits |
   | --- | --- | --- |
@@ -2287,8 +2296,8 @@ case for an issue that already has one.
 
 ## 5. Open choices for the owner
 
-**O1 to O11 are answered (2026-12-04); O12 and O13 are open, raised by revision 19 and asked with
-I4.** O3, O7, O8, O9 and O10 were put to the owner together,
+**O1 to O13 are answered (2026-12-04).** O12 and O13, raised by revision 19, were asked with I4
+and answered that day, both as proposed ("Yes, both as proposed"). O3, O7, O8, O9 and O10 were put to the owner together,
 ahead of their steps, when the owner took I3 to I9 up as one piece of work; the owner answered
 "all five as proposed". The rows below say so, and the paragraphs that follow are kept as the
 record of how the choices stood until then. O1 still comes back at I9 for correlation-referenced
@@ -2308,7 +2317,7 @@ step:
 | --- | --- |
 | I0 | ~~O11~~ — **answered 2026-12-02**: conditional on the F1-F4 gates |
 | I1 | ~~O2, O4, O5, O6 — and O1 for index rows~~ — **answered 2026-12-03**, each as proposed |
-| I4 | ~~O3, O8~~ — **answered 2026-12-04**, as proposed. **O12 and O13 — open**, raised by revision 19 |
+| I4 | ~~O3, O8~~ — **answered 2026-12-04**, as proposed. ~~O12, O13~~ (raised by revision 19) — **answered 2026-12-04**, both as proposed |
 | I6 | ~~O9~~ — **answered 2026-12-04**, as proposed, with the acceptance named in its row |
 | I8 | ~~O7~~ — **answered 2026-12-04**, all six dimensions as proposed |
 | I9 | ~~O10~~ — **answered 2026-12-04**, as proposed — and O1 again, for correlation-referenced records |
@@ -2349,8 +2358,8 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | O9 | **New in revision 10.** Whether step I6 (the Overview) ships while `KN-CLAIM-1` and `GOV-MIRROR-1` are open, with its completeness qualified, or waits for them — and, separately, whether the inherited limitation is accepted (§2, D8) — **ANSWERED 2026-12-04 (as proposed): ship, with the qualification shown; and the limitation is accepted.** The acceptance names its three parts: **accountable owner** — the product owner who gave the answer; **limitation accepted** — while `KN-CLAIM-1` and `GOV-MIRROR-1` are open the Overview cannot vouch that its list is complete or that every row is ranked, and it says so on the page; **review** — when either defect is closed, and at the latest on 2027-03-01, whichever comes first. The acceptance resolves neither defect | **Ship, with the qualification shown.** Reason: the view's own standing rule is that a list is never presented as complete when it is not, and a queue that states what it cannot vouch for is more useful than no queue — today there is no queue at all, and the reported fault is that nothing is found unless a person opens a page. Waiting would hold a working product hostage to two defects in other workstreams, neither of which this record can fix. The qualification is not cosmetic: it is the difference between "nothing is exposed" and "nothing we could classify is exposed". **The alternative is defensible** if the Overview is to be an audited completeness claim rather than a working queue, and that is the owner's call. **These are two decisions, not one** (owner, revision 10): shipping a qualified Overview is a **product-release** decision; accepting the risk the two defects carry is a **governance** decision, and neither resolves `KN-CLAIM-1` or `GOV-MIRROR-1` — the fixes stay on their own workstreams. So an acceptance, if given, must name **the accountable owner, the limitation being accepted, and a review or expiry condition.** Without the third, "explicit acceptance" becomes an indefinite disclaimer, which is the failure this choice exists to prevent. Confirmed at I6 |
 | O10 | **New in revision 12.** Which PSIRT **Case-lifecycle** facts are told to anyone, and to which audience (D9's Governance family) — **ANSWERED 2026-12-04 (as proposed)** | **Notify on `psirt_case_opened` and `psirt_case_required`; not on `reopened` or `closed` by default.** Audience: the **case owner** for an opening, and **whoever would own it** for a `case_required` — not the release audience O7 governs, which is the point of a separate choice: a case opening concerns the people who will work it, an association concerns the people who ship the release. Reason for the two chosen: an opening assigns work and `case_required` *is* an unassigned obligation, which is the one state in this design where nothing happens unless somebody is told. A closure notifies nobody because the people who closed it know, and a reopening already reaches its owner through the Finding routes that caused it. **Separate from O7 on purpose** — answering one must not be read as answering the other. Until it is answered the events publish and no route is configured, so nothing is sent. Confirmed at I9, with the events built there |
 | **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
-| O12 | **New in revision 19 — OPEN, asked with I4.** Whether a change that binds **from its own commit onward** is accepted, or whether an administrative **lowering** in particular must reach **backwards** (D9's lock-order rule) | **Accept it as non-retroactive.** Because the lock order decides, the verdict and the notification that an assessment commits while an input advance, a fence advance or a rollback is still *waiting* behind it **stand** afterwards (regression cases 2a, 4b, 5a and 6e-i). Reaching backwards would need a defined scope — which occurrences, how far back — and would have to un-send notifications that are already out, which nothing in this design can do. The repair the design has is the re-judge sweep, which already revisits those occurrences and judges them at the pinned generation. **The alternative is defensible** if a rollback is meant to erase what the rolled-back logic concluded, and that is the owner's call |
-| O13 | **New in revision 19 — OPEN, asked with I4.** The defaults of the three bounds of D9's commit protocol | `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` **2s** · `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` **3** · `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` **5s**, then retry with backoff. Reason, per parameter, in D9's bounds table: an assessment that gives up loses only a recomputation, so it waits briefly and discards; a writer that gives up defers the truth, so it waits longer and retries. They are operations settings, changeable later without a contract change; what is asked is only that the starting values are the owner's and not an implementer's |
+| O12 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: accepted as non-retroactive.** Whether a change that binds **from its own commit onward** is accepted, or whether an administrative **lowering** in particular must reach **backwards** (D9's lock-order rule) | **Accept it as non-retroactive.** Because the lock order decides, the verdict and the notification that an assessment commits while an input advance, a fence advance or a rollback is still *waiting* behind it **stand** afterwards (regression cases 2a, 4b, 5a and 6e-i). Reaching backwards would need a defined scope — which occurrences, how far back — and would have to un-send notifications that are already out, which nothing in this design can do. The repair the design has is the re-judge sweep, which already revisits those occurrences and judges them at the pinned generation. **The alternative is defensible** if a rollback is meant to erase what the rolled-back logic concluded, and that is the owner's call |
+| O13 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: 2s, 3 and 5s.** The defaults of the three bounds of D9's commit protocol | `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` **2s** · `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` **3** · `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` **5s**, then retry with backoff. Reason, per parameter, in D9's bounds table: an assessment that gives up loses only a recomputation, so it waits briefly and discards; a writer that gives up defers the truth, so it waits longer and retries. They are operations settings, changeable later without a contract change; what is asked is only that the starting values are the owner's and not an implementer's |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
@@ -3106,6 +3115,236 @@ Not checked on the VM: the two buttons on the card were not pressed (the same ro
 the dashboard's admin gate; covered by `psirt-matches.test.tsx` and `gate_test.go`), and a
 rejected pair was not left standing across a periodic pass (covered by
 `TestPSIRTCandidates_OverPostgres`).
+
+## 10. Step I4 (part 1) as built (2026-12-04)
+
+Built on the owner's go of 2026-12-04 for I4 to I7 ("go I4, 5, 6, 7"). The step adds three tables,
+six columns and three API routes and changes how every occurrence verdict is written, so what it
+adds was shown to the owner the same day (CLAUDE.md "must ask"; task 4.1). The owner answered
+**O12 and O13 on 2026-12-04, both as proposed** (section 5). Knowledge only.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+**I4 lands as two PRs.** Part 1, this section, is gate **F4** on the verdict side: the assessment
+contract of D9 and its acceptance evidence, the 13 scenarios / 24 cases on a real database. Part 2
+is D5: a candidate becomes a card, the engine judges it, a new SBOM re-opens the question. Part 1
+goes first because part 2 writes verdicts, and after part 1 there is one way to write one.
+
+What it fixes: until this step a verdict was written by whoever reached the row last. The row lock
+put the writers in a line and said nothing about whether the verdict being written was computed
+from inputs that were still current. A slow assessment could overwrite a newer one, a card could
+move between the check and the commit, and two binaries with different judging logic could both
+write.
+
+### 10.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The inventory stamp, the input digest, the minting rule, the fence and its three acts (startup, lower, unpin) as pure decisions | `internal/knowledge/domain/assessment.go` |
+| The closed reason code beside a verdict (O8), and the version status it implies | `internal/knowledge/domain/verdict.go` (`VerdictReasonCode`, `ReasonCodeFor`) |
+| The four outcomes a caller can get, the bound on discards, the one judging entry point, the recompute loop | `internal/knowledge/app/assessment.go` |
+| The fence service: startup decision, status, lower, unpin | `internal/knowledge/app/fence.go` |
+| The commit protocol in the database: bounded waits, the lock order, revalidation, the input writers, the inventory ledger | `internal/knowledge/adapters/store/assessment.go` |
+| The write set: insert, flip, same-state refresh, the no-write rule | `internal/knowledge/adapters/store/store.go` (`RecordMatch`, `assess`, `insertOccurrence`, `updateOccurrence`) |
+| The fence row and its audit | `internal/knowledge/adapters/store/fence.go` |
+| The unit of work is bounded too | `internal/knowledge/adapters/store/inbox.go` (`WithLockTimeout`) |
+| The re-judge queue reads the third stamp | `internal/knowledge/adapters/store/reverdict.go` |
+| Three tables, six columns | migration `000018_assessment` (up and down) |
+| The wire: `GET /verdict-fence`, `POST /verdict-fence/lower`, `POST /verdict-fence/unpin` | `api/knowledge.openapi.yaml`, `internal/knowledge/adapters/http/fence.go` |
+| The GUI may not change the fence for a non-admin operator | `internal/dashboard/proxy/gate.go` (`adminWrites`) |
+| `VerdictReasonCode` on the three verdict events | `internal/knowledge/domain/event.go`, the three schemas under `adapters/store/schemas/` |
+| The three settings, the startup decision, which loops a fenced-out process runs | `cmd/knowledge/main.go` (`assessmentBounds`, `startFence`), `deploy/node.env.example` |
+
+**Three tables.**
+
+| Table | One row is | Never |
+| --- | --- | --- |
+| `release_inventory_versions` | a release, the SBOM Knowledge judges it from, and the ordinal of that SBOM | goes back. The ordinal rises by one when a different SBOM becomes the inventory. 0 means no SBOM (only a scanner report named the release) |
+| `active_verdict_generation` | the judging generation that is authoritative for the estate, whether a person pinned it, by whom, when and why | more than one row (one fixed key and a check) |
+| `verdict_fence_audit` | one deliberate change of the fence by a person: lowered or unpinned, from, to, who, why, when | written by a refused change |
+
+**Six columns on `faultline_matches`:** `assessment_generation` (a per-occurrence counter, minted,
+never reused), `assessment_input_digest` (what that generation was minted for), `verdict_inventory_version`
+and `verdict_evidence_id` (the third stamp and the SBOM it names), `verdict_reason_code` (O8) and
+`detection_origin` (which engine first named the occurrence: `discovery`, `scanner/<name>`, `psirt`).
+
+**The three settings** (O13, answered as proposed):
+
+| Setting | Default | What happens at the bound |
+| --- | --- | --- |
+| `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` | 2s | the assessment is discarded: nothing written, the caller recomputes |
+| `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` | 3 | the occurrence is left stale for the re-judge sweep |
+| `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` | 5s | the writer tries again, three times in all, then fails with nothing written |
+
+A value that is set and not usable (not a duration of 1ms or more, not a count of 1 or more) stops
+the node at startup. Zero would mean "wait forever" and is refused.
+
+### 10.2 The life of one assessment
+
+1. The caller reads the card (and so its version) and the release's inventory stamp, and judges
+   outside any transaction. Every path that records a verdict judges through one function, which
+   also sets the reason code.
+2. The store opens a transaction with the bounded wait and takes the occurrence row `FOR UPDATE`.
+3. It takes the card, the release's inventory row and the fence row, in that order, `FOR SHARE`.
+   They stay held until the transaction ends.
+4. It compares what it holds with what the caller read. The fence is compared first: a binary
+   that is not on the estate's generation is refused (`ErrAssessmentFenced`) and does not
+   recompute. A card or an inventory that moved is a discard (`ErrAssessmentStale`).
+5. It computes the digest of the inputs it holds. Same digest and same open-or-cleared state as
+   recorded: no new generation. Anything else mints one.
+6. Same state, all three stamps current, same reason, same code, same component detail: **nothing
+   is written at all.** Otherwise the row is written, and a note is queued only for a real change
+   (open to cleared or back, a new reason text, a newly published fix).
+7. Commit. A wait that ran out anywhere is a discard (`ErrAssessmentBusy`) with nothing written.
+
+An input writer (a card fold, a new SBOM for a release, a startup, a lowering) takes only its own
+row, `FOR UPDATE`, in a transaction of its own, and writes content and stamp together.
+
+### 10.3 Readings made while building
+
+1. **The digest is over what the verdict was computed from and what the row will hold:** the card
+   version held, the binary's judging generation, the SBOM of the inventory stamp held, the purl
+   and the stored name, version, ecosystem and source of the component. A repeated or retried
+   assessment computes the same value and mints nothing. A return to earlier inputs repeats a
+   digest and still mints: the digest is for comparison, the generation is the identity.
+2. **A corrected component detail resets the card stamp, the generation stamp and the digest, and
+   mints nothing.** The verdict in hand was computed for the component as observed, and the row
+   now holds the component as corrected. The stale stamps invite the sweep, whose re-judgement
+   finds no digest and mints then.
+3. **A change of the reason code alone is written and announced to nobody.** The first sweep after
+   this step fills the code on every row; an event per row would storm Governance for no change a
+   person can see. A change of the reason **text** still travels as `component_verdict_changed`,
+   as before (EDR-VERDICT-01 D10), so the first real judgement of a row that had no reason text
+   announces it once.
+4. **`VerdictGeneration` is 6**, and the rule "a fix is news only if the row was judged since
+   bounds are recorded" now reads `domain.BehindRecordedFrom` (5) instead of "the current
+   generation". Without that, a fix arriving while the estate catches up from 5 to 6 would not be
+   announced.
+5. **A new occurrence takes the card `FOR UPDATE`, not shared.** Its first match advances the card
+   to Correlated and so raises the card's version: that write is a card writer's, made inside the
+   assessment that causes it. The row is stamped with the version it leaves behind, or every new
+   row would be stale by one at its own commit. The insert is `ON CONFLICT DO NOTHING`, and no row
+   inserted is a discard: another assessment recorded the occurrence first. **Accepted cost:** a
+   second component of the same CVE in one correlation run takes one discard of its own making
+   and one reload of the card.
+6. **The inventory row is created on demand at ordinal 0** by the first assessment of a release
+   nobody stamped, so there is something to hold: an SBOM that becomes its inventory waits for
+   that commit. An empty fence is seeded the same way, with the binary's generation, by whichever
+   comes first, a startup or an assessment. Seeding is not a transition.
+7. **`AdvanceInventory` is always a transaction of its own**, also when a unit of work rides the
+   context, and takes no lock at all when the SBOM is already the one on record (the usual
+   re-correlation). So the stamp can commit and the unit of work around it can still roll back.
+   That converges: the redelivered event finds the stamp current and judges against it.
+8. **The inbox unit of work folds cards and records verdicts in one transaction**, so left alone
+   it would hold a card while asking for an occurrence, the reverse of an assessment's order. It
+   now takes its release's occurrences first, in a fixed order. It runs under the input writer's
+   bound, and a wait that runs out fails the whole unit of work (`ErrInputBusy`): the claim rolls
+   back with it and the bus redelivers.
+9. **No cycle can form with that unit of work holding shared locks.** PostgreSQL does not queue a
+   share locker behind a waiting exclusive locker on a row, so "A holds shared, a writer waits, B
+   asks shared" lets B in. Checked in the PostgreSQL the tests run on, and the reason the lock
+   order above is enough.
+10. **A writer that first makes sure its row exists can already wait there.** `INSERT ... ON
+    CONFLICT DO NOTHING` waits for a transaction that has **updated** the row (not for one that
+    only locked it). Found by the test of two writers bringing the same SBOM. The wait is for the
+    same holder, under the same bound, and the writer then reads the committed row, so the outcome
+    is the one the contract states.
+11. **A fenced-out process starts and serves reads.** It does not start the re-verdict loop, the
+    re-discovery loop or the bus reader, so uploads wait on the bus until a process that assesses
+    reads them. The feed loops still run: they write cards, which no fence forbids. A fence that
+    cannot be read or advanced at startup stops the node. The decision is taken once: after an
+    unpin, the node that should assess is restarted.
+12. **S6 is proved in two places:** the fence service refuses and reports that the process does
+    not assess, and the store refuses any assessment that reaches it anyway. The gating of the
+    loops in `cmd/knowledge` is an `if` on that answer.
+13. **Fence API.** `GET /verdict-fence` needs a key that may read. The two changes need an admin
+    key. The actor is the key (`key:<id>`, or `dev:unauthenticated` with auth off), never a field
+    of the body. The dashboard forwards with its own key, so its gate refuses the two changes to
+    an operator who is not an admin, as it does for the alias list. 400 for a request that names no reason or no usable generation, 409 for a fence
+    that is not where the operator saw it, for a raise, and for clearing a pin that is not there,
+    503 on a node without the fence.
+14. **"Surfaced with the stamp it could not advance"** (4.7b) is the error itself: `ErrInputBusy`
+    names the row, the stamp and the attempts. It reaches the log of the loop that wrote, the
+    feed-health row where that loop has one, a redelivery for a unit of work, and a refused start
+    for the fence. There is no new health surface (`KN-ASSESS-HEALTH-1`).
+15. **A deadlock (40P01) or a serialization failure (40001) is named `ErrProtocolDefect`** and is
+    never read as a discard. Neither can be provoked while the protocol holds, so the naming is
+    tested on a constructed error.
+16. **The seam the regression uses is in the store and off in production:** nine named points of
+    the protocol call an observer when one is set. The test pauses the real code path there and
+    reads the lock catalog. The setters for it compile into the integration test binary only.
+17. **S9 as built:** 9-i reads the isolation level and the bound from inside a live assessment
+    transaction, both as a transaction of its own and inside the unit of work. 9-ii does the same
+    inside the card writer, the inventory writer, the startup act and the lowering. Both run with
+    the bounds a node ships with and assert `2s` and `5s` exactly.
+18. **After the upgrade every occurrence is re-judged once.** The generation moved from 5 to 6,
+    and migration 18 starts every correlated release at inventory ordinal 1 while its rows say 0.
+    The sweep works through them in batches. That pass fills the reason code, the stamps, the
+    digest and generation 1 of each row. It announces only what really changed.
+19. **The fence holds out only builds that know it.** A build from before this step does not
+    read the row. Where it applies its migrations at startup it also refuses to start on a
+    database at a migration version it does not know. Going back that far is a restore. From this step on a rollback is the lowering of
+    D9 (INSTALLATION.md, "Going back to an older Knowledge build").
+20. **O12 as answered:** a change binds from its own commit onward. What an assessment committed
+    while an input advance, a fence advance or a rollback was waiting behind it stands (cases 2a,
+    4b, 5a, 6e-i). The repair after a rollback is the re-judge sweep at the pinned generation.
+
+### 10.4 Not done, on purpose
+
+1. **Candidate to card to engine** (tasks 4.2 to 4.4) is part 2.
+2. **The state-entry row and the `knowledge.psirt_associated` note** of the write set (4.5) join
+   the same transaction at I8 (task 8.5). Four of the six are written here.
+3. **No third verdict state.** "Cannot tell" is read from the reason code
+   (`VerdictReasonCode.Status`), on a row that stays open. A stored third state would change what
+   Governance mirrors (`PSIRT-VERDICT-STATE-1`).
+4. **No page for the fence.** It is read and changed on the API (`KN-FENCE-GUI-1`).
+5. **No count of discards on a metric or a health row.** The sweep logs them
+   (`KN-ASSESS-HEALTH-1`).
+
+### 10.5 What the tests prove
+
+The regression is `internal/knowledge/adapters/store/assessment_regression_integration_test.go`
+on the harness in `assessment_harness_integration_test.go`. Two processes, each a Store over its
+own connections, run the real code paths against the embedded PostgreSQL. In every ordered case
+the test holds one transaction at a named point and proves from the catalog, before it lets go,
+that the other one waits for it on the intended row: the holder has a transaction id,
+`pg_blocking_pids` of the waiter is exactly the holder, the waiter's one ungranted lock is on the
+holder's transaction id, the waiter holds the tuple lock of the target row, and the statement it
+is stopped in is the scenario's own. No case concludes anything from elapsed time.
+
+| Scenario | Cases | Test |
+| --- | --- | --- |
+| S1 | 1 | `TestAssessment_S1_StaleAssessmentIsDiscarded` |
+| S2 | 2a, 2b (card and inventory each) | `TestAssessment_S2a_AssessmentFirstThenWriter`, `TestAssessment_S2b_WriterFirstThenAssessment` |
+| S3 | 3 (inventory at two points, card) | `TestAssessment_S3_ContentAndStampCommitTogether` |
+| S4 | 4a, 4b (the real sweep, the real engine) | `TestAssessment_S4a_SweepBehindACardWriter`, `TestAssessment_S4b_SweepAheadOfACardWriter` |
+| S5 | 5a, 5b | `TestAssessment_S5a_AssessmentFirstThenAdvance`, `TestAssessment_S5b_AdvanceFirstThenAssessment` |
+| S6 | 6 | `TestAssessment_S6_OlderBinaryStartsAndDoesNotAssess` |
+| S6b | 6b-i, 6b-ii | `TestAssessment_S6b_ConcurrentStartups` |
+| S6c | 6c-i, 6c-ii, 6c-iii | `TestAssessment_S6c_ConcurrentSeeds` |
+| S6d | 6d-i, 6d-ii, 6d-iii | `TestAssessment_S6d_PinnedFence` |
+| S6e | 6e-i, 6e-ii | `TestAssessment_S6e_i_AssessmentFirstThenLowering`, `TestAssessment_S6e_ii_LoweringFirstThenAssessment` |
+| S6f | 6f-i, 6f-ii | `TestAssessment_S6f_RefusedFenceChanges` |
+| S8 | 8 (bounds 1, 2 and 4 from the parameter) | `TestAssessment_S8_DiscardsAreBounded` |
+| S9 | 9-i, 9-ii | `TestAssessment_S9_i_AssessmentTransaction`, `TestAssessment_S9_ii_InputWriterTransactions` |
+
+**P7 in every case that discards or refuses:** the occurrence is the same row version as before
+(`xmin` and `ctid` unchanged, so nothing at all was written) and no verdict note was added.
+
+Beside the regression, on the same database (`assessment_store_integration_test.go`): a wait that
+runs out discards and writes nothing; each of the four input writers gives up after its three
+attempts with nothing written, names what it could not advance, and succeeds once the row is free;
+a writer stops when its context ends; the unit of work rolls its claim back on a lock timeout and
+applies on redelivery; two first recordings of one occurrence leave one row and one
+`component_matched`; what an assessment stamps and when it mints (including the A to B to A
+return and the corrected detail); the inventory ledger; the fence row from empty to unpinned with
+its audit; and migration 18 down and up, with the seeding of the ledger. Without a database: the
+domain rules and the app's recompute loops at 100%, the fence API, and the naming of a protocol
+defect. Coverage: domain and app 100%, the store 86.7%, the HTTP adapter 97.7%.
+
+### 10.6 VM check — pending
+
+One block, after the PR merges: migration 18 applied, the fence seeded at 6, the first sweeps
+filling reason codes and stamps, `GET /verdict-fence`, and the counts before and after.
 
 ## Appendix A — Review record
 

@@ -46,7 +46,7 @@ func TestInboxJoinsWritesAndDedups(t *testing.T) {
 		if err := st.Save(ctx, f, true, 0, nil); err != nil {
 			return err
 		}
-		_, err := st.RecordMatch(ctx, app.Match{
+		_, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: "rel-1", FaultlineID: id, CVE: "CVE-2024-100",
 			Component: app.InventoryComponent{PURL: "pkg:deb/debian/openssl@3.0"}, OccurredAt: time.Now().UTC(),
 		})
@@ -166,7 +166,7 @@ func TestInboxPreparerRunsReadOutsideTxAndDedups(t *testing.T) {
 		if err := st.Save(ctx, f, true, 0, nil); err != nil {
 			return err
 		}
-		_, err := st.RecordMatch(ctx, app.Match{
+		_, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: "rel-1", FaultlineID: id, CVE: "CVE-2024-200",
 			Component: app.InventoryComponent{PURL: "pkg:deb/debian/openssl@3.0"}, OccurredAt: time.Now().UTC(),
 		})

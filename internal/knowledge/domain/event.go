@@ -158,6 +158,10 @@ type MatchedComponent struct {
 	VerdictState  VerdictState `json:"VerdictState,omitempty"`
 	VerdictGrade  VerdictGrade `json:"VerdictGrade,omitempty"`
 	VerdictReason string       `json:"VerdictReason,omitempty"`
+	// VerdictReasonCode is the closed reason code beside the verdict (EDR-PSIRT-02 O8), so a
+	// consumer can label and filter "cannot tell" without reading prose. Additive / omitempty:
+	// an older payload decodes to "", which means "not coded" and nothing else.
+	VerdictReasonCode VerdictReasonCode `json:"VerdictReasonCode,omitempty"`
 }
 
 // ComponentMatched is the correlation output (D3/D8): a release's component matches a

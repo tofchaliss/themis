@@ -104,6 +104,9 @@ type Knowledge struct {
 	// feed loops kick. Always set — it rides only Knowledge's own store and the Evidence read
 	// seam; the composition root runs its loop.
 	Reverdict *app.ReverdictService
+	// Fence is the judging-generation fence (EDR-PSIRT-02 D9). The composition root runs its
+	// Startup before any worker, and starts no assessment worker when it refuses.
+	Fence *app.FenceService
 	// RangeRepair is the one-time KN-GO-3 pass, run by the composition root only when
 	// THEMIS_KNOWLEDGE_REPAIR_RANGES=1.
 	RangeRepair *app.RangeRepair
@@ -293,6 +296,19 @@ type VerdictConfig struct {
 	// ReclassifyBatch bounds one re-classification sweep (THEMIS_RECLASSIFY_BATCH; <=0 →
 	// default 100). Counted in CARDS, not rows — the stamps live on the card.
 	ReclassifyBatch int
+	// The three bounds of the assessment commit protocol (EDR-PSIRT-02 D9, open choice O13).
+	// Zero or less keeps each default — an unbounded wait is not offered.
+	//
+	// AssessmentLockTimeout is how long one assessment waits for a lock before it discards
+	// (THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT, default 2s).
+	AssessmentLockTimeout time.Duration
+	// InputLockTimeout is how long a writer of a card, an inventory stamp or the fence waits
+	// for its row before it tries again (THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT, default 5s). It
+	// also bounds the inbox unit of work, which writes cards.
+	InputLockTimeout time.Duration
+	// MaxDiscards is how many consecutive discards one occurrence takes before it is left to
+	// the re-judge sweep (THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS, default 3, minimum 1).
+	MaxDiscards int
 }
 
 // Wire builds the Knowledge components over the given pool, Evidence read-API base URL, OSV
@@ -301,7 +317,7 @@ type VerdictConfig struct {
 // Reconciliation precedence ranks NVD over OSV (the authoritative source wins ties — D-FEED-2
 // source tiers), so NVD's watch Proposals become the reconciled headline on cards OSV created.
 func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pub store.Publisher, nvd NVDConfig, signals SignalsConfig, redhat RedHatConfig, alpine AlpineConfig, rocky RockyConfig, vexfeed VexfeedConfig, rediscovery RediscoveryConfig, verdict VerdictConfig, cveorg CVEOrgConfig, psirt PSIRTConfig) Knowledge {
-	st := store.New(pool)
+	st := store.New(pool).WithAssessmentBounds(verdict.AssessmentLockTimeout, verdict.InputLockTimeout)
 	read := app.NewReadService(st, st).WithRecent(st).WithAdvisory(st).WithFixVerdicts(st)
 	// Precedence ranks distro-authoritative Red Hat first, then NVD, then OSV (D-FEED-2 tiers;
 	// the reconcile policy is "distro-authoritative first, then NVD, then others"). Red Hat's
@@ -337,7 +353,12 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		WithInferredBridge(!verdict.DisableInferredBridge).
 		// The fan-out guard (KN-SANITY-1): measures and names a suspect discovery answer; the
 		// matches are still recorded, the flag is readable at GET /sanity and by the census.
-		WithFanoutGuard(verdict.FanoutSuspectAt, st)
+		WithFanoutGuard(verdict.FanoutSuspectAt, st).
+		// The assessment contract (EDR-PSIRT-02 D9): the store is the inventory ledger whose
+		// stamp every verdict is judged against, and takes a release's occurrences before its
+		// cards. Without this line every verdict would be judged against the zero stamp and
+		// discarded as stale the first time a release had an SBOM.
+		WithAssessment(st, st, verdict.MaxDiscards)
 	// Uploaded VEX: the same Evidence client serves the raw document; the OpenVEX parser turns
 	// it into applicability Proposals folded onto the cards (EDR-VEX-01 D2).
 	vexSvc := app.NewVEXApplicabilityService(evClient, vexParserAdapter{}, fold, sysClock{})
@@ -359,7 +380,8 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		// The on-demand unresolved query (D6) resolves an evidence id to its release through
 		// Evidence's own facts endpoint, so an operator needs only the id the upload returned.
 		WithEvidenceFacts(evClient).
-		WithInferredBridge(!verdict.DisableInferredBridge)
+		WithInferredBridge(!verdict.DisableInferredBridge).
+		WithAssessment(st, st, verdict.MaxDiscards)
 	// The on-demand per-CVE gather (G-AI-1): explicit operator POSTs only, so it needs no
 	// enable flag — the scheduled watch's opt-in guards SILENT outbound calls, and this one is
 	// never silent. It reuses the same NVD client + fold path as the backfill sweep.
@@ -386,7 +408,10 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	candidates := app.NewCandidateService(estate, evClient, evClient, st, sysClock{})
 	psirtSvc := app.NewPSIRTService(world, st).WithMatching(candidates)
 	aliases := app.NewAliasService(st, sysClock{}).WithTies(candidates)
-	handler := knhttp.NewHandler(read, health).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
+	// The judging-generation fence (EDR-PSIRT-02 D9). This binary's generation is the constant
+	// it was compiled with; the fence row says whether that is the estate's.
+	fence := app.NewFenceService(st, sysClock{}, domain.VerdictGeneration)
+	handler := knhttp.NewHandler(read, health).WithFence(fence).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
 	kn := Knowledge{
 		Handler:     handler.Router(),
 		PSIRTWarm:   handler.WarmPSIRT,
@@ -404,7 +429,9 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		// Evidence client rebuild each release's bridge context, and RecordMatch is the same
 		// seam intake judged through — one judge, every door, every moment.
 		Reverdict: app.NewReverdictService(st, st, st, evClient, st, st, sysClock{}, verdict.ReverdictBatch).
-			WithInferredBridge(!verdict.DisableInferredBridge),
+			WithInferredBridge(!verdict.DisableInferredBridge).
+			WithAssessment(st, verdict.MaxDiscards),
+		Fence: fence,
 		// Re-classification (KN-CLAIM-1): the store supplies the stale cards and stamps them
 		// atomically with the notes, and the notes are built by the SAME reannounce path the
 		// inline carrier-change trigger uses — one definition of a re-announcement, two

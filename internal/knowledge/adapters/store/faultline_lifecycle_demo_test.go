@@ -73,7 +73,7 @@ func TestFaultlineLifecycleDemo(t *testing.T) {
 	}
 
 	t.Log("STEP 4 — correlation: a release component matches the card → stage advances to CORRELATED + ComponentMatched.")
-	matched, err := st.RecordMatch(ctx, app.Match{
+	matched, err := recordCurrent(ctx, st, app.Match{
 		ReleaseID: "rel-1", FaultlineID: id, CVE: cve.String(),
 		Component:  app.InventoryComponent{PURL: "pkg:pypi/foo@2.0", Name: "foo", Version: "2.0", Ecosystem: "PyPI"},
 		OccurredAt: time.Now(),
@@ -151,7 +151,7 @@ func TestFaultlineReuseAcrossSBOMs(t *testing.T) {
 		t.Fatal(err)
 	}
 	id1 := f1.ID()
-	if _, err := st.RecordMatch(ctx, app.Match{ReleaseID: "rel-A", FaultlineID: id1, CVE: cve1.String(),
+	if _, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-A", FaultlineID: id1, CVE: cve1.String(),
 		Component: app.InventoryComponent{PURL: "pkg:pypi/foo@1.0"}, OccurredAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestFaultlineReuseAcrossSBOMs(t *testing.T) {
 		t.Fatal(err)
 	}
 	id2 := f2.ID()
-	if _, err := st.RecordMatch(ctx, app.Match{ReleaseID: "rel-B", FaultlineID: id2, CVE: cve2.String(),
+	if _, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-B", FaultlineID: id2, CVE: cve2.String(),
 		Component: app.InventoryComponent{PURL: "pkg:apk/alpine/bar@2.0"}, OccurredAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestFaultlineReuseAcrossSBOMs(t *testing.T) {
 	if _, _, err := svc.FoldProposal(ctx, cve2, vulnFacts(t, "redhat", value.SeverityCritical)); err != nil {
 		t.Fatal(err)
 	}
-	dup, err := st.RecordMatch(ctx, app.Match{ReleaseID: "rel-B", FaultlineID: id1, CVE: "CVE-2024-9999",
+	dup, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-B", FaultlineID: id1, CVE: "CVE-2024-9999",
 		Component: app.InventoryComponent{PURL: "pkg:apk/alpine/bar@2.0"}, OccurredAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)

@@ -43,6 +43,8 @@ type Handler struct {
 	bulletins *app.BulletinService
 	// aliases serves the PSIRT alias list (EDR-PSIRT-02 D6). nil ⇒ 503.
 	aliases *app.AliasService
+	// fence serves the judging-generation fence (EDR-PSIRT-02 D9). nil ⇒ 503.
+	fence *app.FenceService
 }
 
 // WithSanity wires the fan-out guard's flag reader (KN-SANITY-1).

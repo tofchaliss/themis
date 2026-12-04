@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -62,11 +63,26 @@ type Preparer interface {
 type InboxConsumer struct {
 	pool  *pgxpool.Pool
 	inner Handler
+	// lockTimeout bounds every lock wait of the unit of work (EDR-PSIRT-02 D9). The unit of
+	// work writes cards and records verdicts, so it takes the INPUT writer's bound: it waits
+	// longer than a single assessment would, and when the wait runs out the whole unit of work
+	// rolls back — the claim with it — and the bus redelivers the envelope.
+	lockTimeout time.Duration
 }
 
 // NewInboxConsumer wraps inner with exactly-once application over pool (this context's DB).
 func NewInboxConsumer(pool *pgxpool.Pool, inner Handler) *InboxConsumer {
-	return &InboxConsumer{pool: pool, inner: inner}
+	return &InboxConsumer{pool: pool, inner: inner, lockTimeout: DefaultInputLockTimeout}
+}
+
+// WithLockTimeout sets the bound on the unit of work's lock waits
+// (THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT). Zero or less keeps the default: an unbounded wait is
+// not offered.
+func (ic *InboxConsumer) WithLockTimeout(d time.Duration) *InboxConsumer {
+	if d > 0 {
+		ic.lockTimeout = d
+	}
+	return ic
 }
 
 // Handle claims env.ID and applies the business change atomically; a duplicate envelope id
@@ -96,6 +112,9 @@ func (ic *InboxConsumer) Handle(ctx context.Context, env event.Envelope) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := setLockTimeout(ctx, tx, ic.lockTimeout); err != nil {
+		return err
+	}
 
 	ct, err := tx.Exec(ctx,
 		`INSERT INTO processed_events (envelope_id) VALUES ($1) ON CONFLICT (envelope_id) DO NOTHING`, env.ID)

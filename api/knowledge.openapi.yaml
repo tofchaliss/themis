@@ -457,6 +457,94 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /verdict-fence:
+    get:
+      operationId: getVerdictFence
+      summary: >
+        The judging-generation fence (EDR-PSIRT-02 D9): the generation that is authoritative for
+        this estate, whether a person holds it there (pinned), the generation this binary
+        implements and what it decided at startup, and the newest deliberate changes. A verdict
+        is committed only by a binary whose generation equals the fence. 503 when no fence is
+        wired on this node.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerdictFence'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /verdict-fence/lower:
+    post:
+      operationId: lowerVerdictFence
+      summary: >
+        Roll the estate back to an older judging generation and hold it there (admin only,
+        EDR-PSIRT-02 D9). The fence is set to `to_generation` and pinned: from this commit
+        onward only a binary at exactly that generation commits verdicts, and no starting
+        binary advances the fence. It applies only if the fence is still at
+        `expected_generation` when the row is locked, and it never raises. The change and its
+        audit row are one transaction; a refused change writes nothing. The actor is the
+        authenticated key, never a field of the body. 400 on a request without a reason or a
+        usable generation, 403 for a key without the admin scope, 409 when the fence is not at
+        the expected generation or the change would raise it, 503 when no fence is wired.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerdictFenceLowerInput'
+      responses:
+        '200':
+          description: Lowered and pinned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerdictFence'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /verdict-fence/unpin:
+    post:
+      operationId: unpinVerdictFence
+      summary: >
+        Clear the pin (admin only, EDR-PSIRT-02 D9): the generation stays where it is, and the
+        next START of a binary above it advances the fence. A running node does not re-read the
+        fence, so the node that should assess again is restarted. Audited like the lowering.
+        400 without a reason, 403 without the admin scope, 409 when the fence is not at the
+        expected generation or is not pinned, 503 when no fence is wired.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerdictFenceUnpinInput'
+      responses:
+        '200':
+          description: Unpinned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerdictFence'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /feeds:
     get:
       operationId: getFeedHealth
@@ -1473,6 +1561,96 @@ components:
           type: string
           format: date-time
           nullable: true
+    VerdictFence:
+      type: object
+      required: [seeded, implemented_generation, assesses, audit]
+      description: >-
+        The fence row and what this process made of it. A node that started before any process
+        seeded the fence answers with `seeded` false and no generation.
+      properties:
+        seeded:
+          type: boolean
+          description: False while no process has started on this database.
+        generation:
+          type: integer
+          description: The generation that is authoritative for the estate.
+        pinned:
+          type: boolean
+          description: >-
+            True when a person set the generation deliberately. The estate is then held at it:
+            nothing advances, and only a binary at exactly that generation assesses.
+        advanced_at:
+          type: string
+          format: date-time
+          description: When the generation last moved.
+        pinned_by:
+          type: string
+        pinned_at:
+          type: string
+          format: date-time
+        pinned_reason:
+          type: string
+        implemented_generation:
+          type: integer
+          description: The generation this binary implements.
+        startup:
+          type: string
+          enum: [assess, advance, refuse]
+          description: >-
+            What this process decided when it started. `advance` means it moved the fence to its
+            own generation and assesses; `refuse` means it serves reads and judges nothing.
+        assesses:
+          type: boolean
+          description: Whether this process runs its assessment workers.
+        audit:
+          type: array
+          description: The newest deliberate changes, newest first.
+          items:
+            $ref: '#/components/schemas/VerdictFenceAudit'
+    VerdictFenceAudit:
+      type: object
+      required: [id, action, from_generation, to_generation, pinned, actor_id, reason, at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        action:
+          type: string
+          enum: [lowered, unpinned]
+        from_generation:
+          type: integer
+        to_generation:
+          type: integer
+        pinned:
+          type: boolean
+          description: Whether the fence was pinned after the change.
+        actor_id:
+          type: string
+        reason:
+          type: string
+        at:
+          type: string
+          format: date-time
+    VerdictFenceLowerInput:
+      type: object
+      required: [expected_generation, to_generation, reason]
+      properties:
+        expected_generation:
+          type: integer
+          description: The generation the operator saw. The change applies only if it still stands.
+        to_generation:
+          type: integer
+          description: The generation to hold the estate at. Never above the current one.
+        reason:
+          type: string
+    VerdictFenceUnpinInput:
+      type: object
+      required: [expected_generation, reason]
+      properties:
+        expected_generation:
+          type: integer
+        reason:
+          type: string
     Problem:
       type: object
       properties:

@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Knowledge: a verdict is written only from inputs that are still current** (EDR-PSIRT-02
+  step I4, part 1; gate F4). Every occurrence verdict is now committed under one protocol: the
+  occurrence row is locked, the card, the release's inventory stamp and the estate's judging
+  generation are held, and the verdict is written only if they are the ones it was computed
+  from. Otherwise nothing is written and it is computed again, at most
+  `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` times (3), then left to the re-verdict sweep. A
+  slow assessment can no longer overwrite a newer one. New per occurrence: an assessment
+  generation that is minted for new inputs or a changed verdict and for nothing else, the digest
+  of those inputs, the inventory stamp and SBOM the verdict was judged from, a closed
+  **reason code** (`vendor_fix_present`, `out_of_range`, `below_vendor_fix`, `in_range`,
+  `source_matched`, `version_unreadable`, `no_range`, `no_range_for_world`) and the engine that
+  first named the occurrence. The three verdict events carry `VerdictReasonCode`. An unchanged
+  recalculation writes nothing. Two bounded waits, so nothing waits forever:
+  `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` (2s) and `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT`
+  (5s, three tries); a value that is set and unusable stops the node. **The judging generation
+  of the estate is a database row** (the verdict fence): a newer Knowledge build advances it at
+  startup, and a build below it, or held out by a pin, starts, serves reads and judges nothing.
+  New `GET /verdict-fence` (any read key), `POST /verdict-fence/lower` and
+  `POST /verdict-fence/unpin` (**admin only**): hold the estate at an older generation for a
+  rollback and let it go again, each with a required reason, the actor taken from the key, and
+  an audit row. Knowledge migration 000018 (tables `release_inventory_versions`,
+  `active_verdict_generation`, `verdict_fence_audit`; six columns on `faultline_matches`).
+  `VerdictGeneration` is 6, so the first sweeps after the upgrade judge every occurrence once
+  and fill the new columns; they announce only real changes. Proved by a 24-case locking
+  regression on a real PostgreSQL, each order established from the lock catalog.
 - **PSIRT: stored matches that say how strong they are, and a name list** (EDR-PSIRT-02 step
   I3). A background matching (`THEMIS_PSIRT_MATCH_INTERVAL`, default 10m, `0` disables) reads
   every release's inventory, ties the stored world index to the components and stores each tie

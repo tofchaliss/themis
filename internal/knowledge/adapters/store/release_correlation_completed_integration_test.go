@@ -242,7 +242,7 @@ func TestEventSchema_Knowledge_ReleaseCorrelationCompletedV1(t *testing.T) {
 		if err := st.Save(ctx, card, true, 0, nil); err != nil {
 			t.Fatalf("save: %v", err)
 		}
-		if _, err := st.RecordMatch(ctx, app.Match{
+		if _, err := recordCurrent(ctx, st, app.Match{
 			ReleaseID: testReleaseE, FaultlineID: card.ID(), CVE: "CVE-2024-8300",
 			Component: app.InventoryComponent{PURL: "pkg:deb/debian/openssl@3.0"}, OccurredAt: instant,
 		}); err != nil {
