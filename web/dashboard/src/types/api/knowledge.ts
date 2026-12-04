@@ -231,6 +231,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verdict-fence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The judging-generation fence (EDR-PSIRT-02 D9): the generation that is authoritative for this estate, whether a person holds it there (pinned), the generation this binary implements and what it decided at startup, and the newest deliberate changes. A verdict is committed only by a binary whose generation equals the fence. 503 when no fence is wired on this node. */
+        get: operations["getVerdictFence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verdict-fence/lower": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Roll the estate back to an older judging generation and hold it there (admin only, EDR-PSIRT-02 D9). The fence is set to `to_generation` and pinned: from this commit onward only a binary at exactly that generation commits verdicts, and no starting binary advances the fence. It applies only if the fence is still at `expected_generation` when the row is locked, and it never raises. The change and its audit row are one transaction; a refused change writes nothing. The actor is the authenticated key, never a field of the body. 400 on a request without a reason or a usable generation, 403 for a key without the admin scope, 409 when the fence is not at the expected generation or the change would raise it, 503 when no fence is wired. */
+        post: operations["lowerVerdictFence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verdict-fence/unpin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the pin (admin only, EDR-PSIRT-02 D9): the generation stays where it is, and the next START of a binary above it advances the fence. A running node does not re-read the fence, so the node that should assess again is restarted. Audited like the lowering. 400 without a reason, 403 without the admin scope, 409 when the fence is not at the expected generation or is not pinned, 503 when no fence is wired. */
+        post: operations["unpinVerdictFence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feeds": {
         parameters: {
             query?: never;
@@ -812,6 +863,60 @@ export interface components {
             /** Format: date-time */
             last_success_at?: string | null;
         };
+        /** @description The fence row and what this process made of it. A node that started before any process seeded the fence answers with `seeded` false and no generation. */
+        VerdictFence: {
+            /** @description False while no process has started on this database. */
+            seeded: boolean;
+            /** @description The generation that is authoritative for the estate. */
+            generation?: number;
+            /** @description True when a person set the generation deliberately. The estate is then held at it: nothing advances, and only a binary at exactly that generation assesses. */
+            pinned?: boolean;
+            /**
+             * Format: date-time
+             * @description When the generation last moved.
+             */
+            advanced_at?: string;
+            pinned_by?: string;
+            /** Format: date-time */
+            pinned_at?: string;
+            pinned_reason?: string;
+            /** @description The generation this binary implements. */
+            implemented_generation: number;
+            /**
+             * @description What this process decided when it started. `advance` means it moved the fence to its own generation and assesses; `refuse` means it serves reads and judges nothing.
+             * @enum {string}
+             */
+            startup?: "assess" | "advance" | "refuse";
+            /** @description Whether this process runs its assessment workers. */
+            assesses: boolean;
+            /** @description The newest deliberate changes, newest first. */
+            audit: components["schemas"]["VerdictFenceAudit"][];
+        };
+        VerdictFenceAudit: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            action: "lowered" | "unpinned";
+            from_generation: number;
+            to_generation: number;
+            /** @description Whether the fence was pinned after the change. */
+            pinned: boolean;
+            actor_id: string;
+            reason: string;
+            /** Format: date-time */
+            at: string;
+        };
+        VerdictFenceLowerInput: {
+            /** @description The generation the operator saw. The change applies only if it still stands. */
+            expected_generation: number;
+            /** @description The generation to hold the estate at. Never above the current one. */
+            to_generation: number;
+            reason: string;
+        };
+        VerdictFenceUnpinInput: {
+            expected_generation: number;
+            reason: string;
+        };
         Problem: {
             title?: string;
             detail?: string;
@@ -1276,6 +1381,86 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getVerdictFence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictFence"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    lowerVerdictFence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerdictFenceLowerInput"];
+            };
+        };
+        responses: {
+            /** @description Lowered and pinned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictFence"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    unpinVerdictFence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerdictFenceUnpinInput"];
+            };
+        };
+        responses: {
+            /** @description Unpinned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictFence"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     getFeedHealth: {
