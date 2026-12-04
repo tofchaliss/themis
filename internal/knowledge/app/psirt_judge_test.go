@@ -23,9 +23,12 @@ type judgeStore struct {
 	gathers map[string]domain.CardGather
 	// failOn names the one call that fails: "list", "gathers", "saveGather", "save" or
 	// "request". listFailsAt fails the n-th listing only (1-based; 0 = by failOn).
+	// saveFailsAt fails the n-th stored answer only (1-based; 0 = by failOn).
 	failOn      string
 	listFailsAt int
+	saveFailsAt int
 	lists       int
+	saves       int
 	gotCVE      []string
 	gotLimit    []int
 	tried       map[int64]time.Time
@@ -73,7 +76,8 @@ func (s *judgeStore) SaveCardGather(_ context.Context, g domain.CardGather) erro
 }
 
 func (s *judgeStore) SaveJudgement(_ context.Context, id int64, j domain.AssociationJudgement, at time.Time) error {
-	if s.failOn == "save" {
+	s.saves++
+	if s.failOn == "save" || s.saves == s.saveFailsAt {
 		return errJudgeStore
 	}
 	if s.tried == nil {
@@ -693,5 +697,85 @@ func TestJudge_TheCardsOwnAdvance(t *testing.T) {
 	w.matches.before = func(int) { delete(w.repo.cards, judgeCVE) }
 	if _, err := w.svc.RunOnce(context.Background()); err == nil || w.store.rows[0].Judgement != (domain.AssociationJudgement{}) {
 		t.Errorf("a card that cannot be read again: %v, answer %+v", err, w.store.rows[0].Judgement)
+	}
+}
+
+// A tie answered "not affected" opens no occurrence, so it does not advance the card. When a
+// later tie of the same CVE in the same run does, the earlier answer was stamped with the
+// version just left behind: it carries the new one too, or the next pass would ask about it
+// again with nothing moved. Whatever order the ties come in, one pass settles them.
+func TestJudge_TheAdvanceReachesEarlierAnswers(t *testing.T) {
+	ctx := context.Background()
+	advance := func(w *judgeWorld, at, by int) func(int) {
+		return func(call int) {
+			if call != at {
+				return
+			}
+			c := w.repo.cards[judgeCVE]
+			w.repo.cards[judgeCVE] = domain.Reconstitute(c.ID(), c.CVE(), c.Proposals(), c.View(), domain.StageCorrelated, c.Version()+by)
+		}
+	}
+	rows := func() []domain.Association {
+		return []domain.Association{
+			judgeTie(1, judgeCVE, "rel-a", "pkg:pypi/lib-new@3.0", domain.RungIdentity), // not affected
+			judgeTie(2, judgeCVE, "rel-a", "pkg:pypi/lib-old@1.0", domain.RungIdentity), // affected: the first occurrence
+		}
+	}
+
+	w := newJudgeWorld(0)
+	card := w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.before = rows(), advance(w, 0, 1)
+	rep, err := w.svc.RunOnce(ctx)
+	if err != nil || rep != (app.JudgeReport{Ties: 2, Affected: 1, NotAffected: 1, Changed: 2}) || len(w.matches.asked) != 1 {
+		t.Fatalf("report = %+v, %v (%d recordings)", rep, err, len(w.matches.asked))
+	}
+	for i, row := range w.store.rows {
+		if got := row.Judgement.CardVersion; got != card.Version()+1 {
+			t.Errorf("answer %d carries card version %d, want the advanced %d", i+1, got, card.Version()+1)
+		}
+	}
+	if quiet := w.store.rows[0].Judgement; quiet.Code != domain.ReasonOutOfRange || quiet.JudgedAt.IsZero() {
+		t.Errorf("the earlier answer itself changed: %+v", quiet)
+	}
+
+	// A version further on is somebody else's change: the earlier answer keeps the version it
+	// was computed from, and the next pass asks again.
+	w = newJudgeWorld(0)
+	card = w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.before = rows(), advance(w, 0, 2)
+	if _, err := w.svc.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.store.rows[0].Judgement.CardVersion; got != card.Version() {
+		t.Errorf("an earlier answer took over a version it was not computed from: %d, want %d", got, card.Version())
+	}
+
+	// The card moved between the earlier answer and the first occurrence: the advance leaves a
+	// version the earlier answer never saw, so that answer is not carried along.
+	w = newJudgeWorld(0)
+	card = w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.script = rows(), []error{app.ErrAssessmentStale}
+	w.matches.before = func(call int) {
+		if call == 0 {
+			w.card(t, judgeCVE, "<2.0", "<1.9") // somebody else's change
+		}
+		advance(w, 1, 1)(call)
+	}
+	if rep, err := w.svc.RunOnce(ctx); err != nil || rep.Affected != 1 || len(w.matches.asked) != 2 {
+		t.Fatalf("report = %+v, %v (%d recordings)", rep, err, len(w.matches.asked))
+	}
+	if got := w.store.rows[0].Judgement.CardVersion; got != card.Version() {
+		t.Errorf("an earlier answer was carried over a change it never saw: %d, want %d", got, card.Version())
+	}
+	if got, want := w.store.rows[1].Judgement.CardVersion, w.repo.cards[judgeCVE].Version(); got != want {
+		t.Errorf("the answer that advanced the card carries version %d, want %d", got, want)
+	}
+
+	// The earlier answer cannot be stored again: the pass ends with the store's error.
+	w = newJudgeWorld(0)
+	w.card(t, judgeCVE, "<2.0")
+	w.store.rows, w.matches.before, w.store.saveFailsAt = rows(), advance(w, 0, 1), 3
+	if _, err := w.svc.RunOnce(ctx); !errors.Is(err, errJudgeStore) {
+		t.Errorf("an earlier answer that cannot be stored again: %v", err)
 	}
 }

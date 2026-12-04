@@ -3569,6 +3569,19 @@ judge. From this step the card is fetched and the engine answers.
     the same CVE was discarded once. Found by the test over PostgreSQL, not on the VM. A version
     further on than that one step is somebody else's change: the answer keeps the version it
     was computed from and the next pass asks again.
+19. **The advance reaches the earlier answers of the same pass** (added 2026-12-04, with step
+    I6). Reading 18 covered the answer that records the first occurrence and every answer after
+    it. It did not cover a "not affected" answer given **before** it in the same pass: that
+    answer opens no occurrence, so it was stamped with the version the first occurrence then
+    left behind, and the next pass asked about it once more with nothing moved. The second
+    answer was the same and nothing was announced, so no data was wrong; it was one wasted
+    question per such match. The pass now keeps the answers of a CVE that opened no occurrence,
+    and when a recording advances the card by its own one version, it stores them again with
+    the new version. Only an answer stamped with exactly the version left behind is carried
+    along; an answer from before somebody else's change is not, and neither is an answer of an
+    earlier pass. Found by CI and not on the VM: the test over PostgreSQL built its three
+    matches from a Go map, whose order is random, and failed in the one order in which the
+    not-affected match came first. The test now fixes that order.
 
 ### 11.4 Not done, on purpose
 
@@ -3602,6 +3615,11 @@ engine over fakes of the store, the sources and the inventory):
 version, the next match of the CVE is recorded against it without a discard, and a version
 further on is not taken over.
 
+`TestJudge_TheAdvanceReachesEarlierAnswers` proves reading 19: a not-affected answer given
+before the first occurrence carries the advanced version afterwards and is otherwise unchanged;
+it is left alone when the card moved by more than the recording's own step, or moved between
+the two answers; and a store that cannot keep it ends the pass with the error.
+
 `TestPSIRT_MatchesCarryTheEngineAnswer` proves what the alert states per match: one match per
 answer, the engine's own code on strength 1, "waits for a person" on an unasked name match.
 
@@ -3614,7 +3632,7 @@ a rollback); migration 19 down and up with the match kept. And the whole step in
 (`TestPSIRTJudgement_OverPostgres`, the real store, the real gather and the real engine): a
 match with no card has it fetched, two affected matches are recorded with the origin `psirt`
 and announced once each, the not-affected match records nothing, no match is given to a pass
-again while nothing moved, and after the card moved every match is asked again and nothing is
+again while nothing moved (with the not-affected match answered first, reading 19), and after the card moved every match is asked again and nothing is
 announced for the unchanged answers.
 
 The API (`psirt_check_test.go`): 200 with the counts, the actor from the key and never the
@@ -3665,6 +3683,25 @@ to pause the automatic fetch on the VM and, the same day, chose to let it run**
 (`THEMIS_PSIRT_GATHER_LIMIT` is not set to 0): the waiting matches are fetched and judged, and
 those whose card states no range read "cannot tell" until a source that states a range is
 asked.
+
+**Measured 2026-12-04, read-only, on the same VM** (the first step `PSIRT-GATHER-RANGE-1` asks
+for). A script listed the fetched cards that state no range and asked CVE.org and OSV about
+each CVE; it wrote nothing.
+
+| Measured | Count |
+| --- | --- |
+| Cards fetched and found | 174 |
+| Of those, cards that state a version range | 121 |
+| Cards that state no range | 53 |
+| Of the 53, CVE.org states a range | 52 |
+| Of the 53, CVE.org states single versions and no range | 1 |
+| Of the 53, OSV states a range | 6, and CVE.org states a range for every one of the 6 |
+| Of the 53, OSV does not know the CVE | 47 |
+
+So CVE.org alone fills the gap on this estate, and OSV adds nothing to it. **The owner's
+choice (2026-12-04): CVE.org only, as a gap filler.** The card fetch also reads the CVE.org
+record of the CVE and takes its range only when NVD and Red Hat state none; it never overrides
+them. It is built as its own change with its own VM check, before step I7.
 
 ## 12. Step I5 (part 1) as built (2026-12-04)
 

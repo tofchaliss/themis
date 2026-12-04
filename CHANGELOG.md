@@ -192,6 +192,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   product/project/release facts, "Open in Themis" button). `json` (default) is unchanged, so
   Slack and generic receivers see no difference. The signature covers the bytes sent.
 ### Fixed
+- **Knowledge: a "not affected" PSIRT match is no longer asked about twice.** When the engine
+  answered "not affected" for one match of a CVE and, later in the same pass, recorded the
+  first occurrence of that CVE, the earlier answer was left one card version behind and the
+  next pass asked about it again. The second answer was the same and nothing was announced
+  twice. The pass now carries the card's own advance to such an answer (EDR-PSIRT-02 section
+  11.3, reading 19). No table, no API change.
 - **The PSIRT card no longer waits for the product inventory walk** (PSIRT-COLD-READ-1). The
   first reader after a quiet quarter of an hour waited about 40 seconds on the test VM while
   Knowledge read every release's SBOM from Evidence. Knowledge now does that walk in the

@@ -770,8 +770,8 @@ three angles, and two of them proposed fixes that would not have worked.
   with their Position per CVE, and the case counters). The PSIRT card shows the counters, the
   filters, the triage state and the case of a row, the engine's verdict and the Position as
   two filters, and the completeness note of O9. No new table. **Its look on the VM is not
-  done yet.** Next: the measuring of `PSIRT-GATHER-RANGE-1` (owner choice 2026-12-04: right
-  after I5 part 2), then I7.
+  done yet.** `PSIRT-GATHER-RANGE-1` is measured (2026-12-04) and the owner chose CVE.org only,
+  as a gap filler. Next: that range source as its own change, then I7.
 
 - [ ] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
@@ -784,6 +784,10 @@ three angles, and two of them proposed fixes that would not have worked.
   source is a feed change, so it needs its own ask. First step when it is taken up: measure,
   read-only, how many of the cards with no range CVE.org and OSV would fill. The owner let the
   automatic fetch run on the VM meanwhile. EDR-PSIRT-02 section 11.6.
+  **Measured 2026-12-04:** of 174 fetched cards 53 state no range; CVE.org states a range for
+  52 of them, OSV for 6, and all 6 are among the 52. **Owner choice 2026-12-04: CVE.org only,
+  as a gap filler** (its range is taken only when NVD and Red Hat state none, and never
+  overrides them). To build: its own change with one VM check, before I7.
 
 - [ ] **Findings from before step I5 carry no reason code** (id `PSIRT-CODE-MIRROR-BACKFILL-1`,
   2026-12-04, left out of I5 part 1 on purpose, S4). Governance stores the engine's reason

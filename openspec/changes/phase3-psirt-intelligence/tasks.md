@@ -442,7 +442,8 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
   stamps, the occurrence, the events once and a second "Check" announcing nothing are seen.
   After the second pass the three answers are seen: 71 affected, 8 not affected, 103 cannot
   tell. **Still open:** the new-SBOM row waits for a real upload. About half of the fetched
-  cards state no range (`PSIRT-GATHER-RANGE-1`).)*
+  cards state no range (`PSIRT-GATHER-RANGE-1`; measured 2026-12-04, CVE.org fills 52 of 53,
+  and the owner chose CVE.org only, as a gap filler: EDR section 11.6).)*
 - [ ] 4.16 Confirm before the step is called done that the record (4.0) and this group say the
   same thing about every one of the 24 cases, the pinned-startup order of 4.9, the isolation level
   and failure paths of 4.7a and the two bounds of 4.7b included — the gate is the agreement of
