@@ -1,6 +1,6 @@
 // The left rail. Screens built in this GUI route here; the rest open in the classic GUI
 // until their step lands (EDR-GUI-02 D11), marked with a small arrow.
-import { Boxes, Eye, Hammer, GitCompareArrows, LayoutGrid, Network, Rss, ShieldCheck, Sparkles, ChartColumn, ArrowUpRight } from "lucide-react";
+import { Boxes, Eye, FolderKanban, Hammer, GitCompareArrows, LayoutGrid, Network, Rss, ShieldCheck, Sparkles, ChartColumn, ArrowUpRight } from "lucide-react";
 import type { ComponentType } from "react";
 import { cn } from "@/lib/utils";
 import { classicHref } from "@/lib/router";
@@ -15,6 +15,7 @@ export const RAIL: Item[] = [
   { id: "new", label: "What's new", hash: "#/new", icon: Sparkles, here: true },
   { id: "reports", label: "Reports", hash: "#/reports", icon: ChartColumn, here: true },
   { id: "watches", label: "Watches", hash: "#/watches", icon: Eye, here: true },
+  { id: "psirt-cases", label: "PSIRT cases", hash: "#/psirt/cases", icon: FolderKanban, here: true },
   { id: "rebuild-policy", label: "Rebuild policy", hash: "#/rebuild-policy", icon: Hammer, here: true },
   { id: "feeds", label: "Feeds", hash: "#/feeds", icon: Rss, here: true },
   { id: "admin", label: "Admin", hash: "#/admin", icon: ShieldCheck, here: true, adminOnly: true },

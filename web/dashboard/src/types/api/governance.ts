@@ -310,6 +310,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What Governance holds about the CVEs of the PSIRT Overview (EDR-PSIRT-02 D8), in one read of stored rows: for each CVE asked, its triage state, its case when it has one, and its Findings, each with the release and the authorised Position (absent while nobody has decided). Beside them the case counters, which count every case and not only the CVEs asked. The Position is Governance's own word and is never the engine's version verdict: the two are kept apart. Read scope. `cves` is comma-separated, at most 200; without it only the counters are answered. */
+        get: operations["getPSIRTOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/case-rule": {
         parameters: {
             query?: never;
@@ -2311,6 +2328,41 @@ export interface components {
             set_at?: string;
             note?: string;
         };
+        PSIRTOverview: {
+            /** @description One row for each CVE asked, in the order asked. */
+            issues: components["schemas"]["PSIRTOverviewIssue"][];
+            counters: components["schemas"]["PSIRTOverviewCounters"];
+        };
+        PSIRTOverviewIssue: {
+            cve: string;
+            triage: components["schemas"]["PSIRTTriage"];
+            case?: components["schemas"]["PSIRTOverviewCase"];
+            /** @description The Findings of the CVE, one per release that carries it. Empty means Governance holds no Finding for it, which is "no Finding" and never "not affected". */
+            findings: components["schemas"]["PSIRTOverviewFinding"][];
+        };
+        /** @description The case of the issue. Absent when the issue has none. */
+        PSIRTOverviewCase: {
+            id: string;
+            /** @enum {string} */
+            state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
+        };
+        PSIRTOverviewFinding: {
+            finding_id: string;
+            release_id: string;
+            /** @description The lifecycle stage of the Finding (identified, under_investigation, position_established, monitoring, resolved, archived). */
+            stage: string;
+            /** @description The stance of the authorised Position in force (not_affected, accepted_risk, and so on). Absent while the Finding is undecided. */
+            position?: string;
+        };
+        /** @description The case counters of the Overview, each its own measure (EDR-PSIRT-02 D8). Until issue consolidation (step I9) one issue has one case, so the first two agree. */
+        PSIRTOverviewCounters: {
+            /** @description The case records that are not closed. */
+            open_cases: number;
+            /** @description The distinct issues that have at least one case that is not closed. */
+            issues_with_open_case: number;
+            /** @description The cases in the state remediation_coordination. */
+            in_remediation_coordination: number;
+        };
         PSIRTTriageSet: {
             /** @enum {string} */
             state: "awaiting_triage" | "under_investigation" | "triaged";
@@ -3052,6 +3104,31 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTOverview: {
+        parameters: {
+            query?: {
+                cves?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTOverview"];
+                };
+            };
+            400: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

@@ -168,6 +168,18 @@ func TestPSIRTAssociations_ApplyAndRead(t *testing.T) {
 		t.Errorf("no CVEs asked = %v, %v", none, err)
 	}
 
+	// What is new to the estate in a window (EDR-PSIRT-02 D8): the CVEs with a tie in force
+	// first found in it. The retired tie does not count; a window that starts later has none.
+	if got, err := st.AssociatedSince(ctx, at.Add(-time.Hour)); err != nil || fmt.Sprint(got) != "[CVE-2026-0001]" {
+		t.Errorf("AssociatedSince = %v, %v", got, err)
+	}
+	if got, err := st.AssociatedSince(ctx, at.Add(time.Hour)); err != nil || len(got) != 0 {
+		t.Errorf("AssociatedSince a later window = %v, %v", got, err)
+	}
+	if _, err := st.AssociatedSince(cancelledCtx(), at); err == nil {
+		t.Error("AssociatedSince: a failed query must surface")
+	}
+
 	// Reactivated under the id it was born with.
 	b.RetiredAt, b.RetireCause = time.Time{}, ""
 	if err := st.ApplyAssociationChanges(ctx, []domain.AssociationChange{{Kind: domain.ChangeUpdate, Association: b}}); err != nil {

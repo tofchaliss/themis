@@ -20,6 +20,23 @@ type indexStore struct {
 	since       time.Time
 	asked       []string
 	failOn      string
+	// exploited are the CVEs whose card says known exploited; ofAsked what WorldRecordsOf was asked.
+	exploited map[string]struct{}
+	ofAsked   []string
+}
+
+func (s *indexStore) WorldRecordsModifiedSince(_ context.Context, since time.Time) ([]app.WorldRecord, error) {
+	s.since = since
+	return s.records, s.fail("modified")
+}
+
+func (s *indexStore) WorldRecordsOf(_ context.Context, cves []string) ([]app.WorldRecord, error) {
+	s.ofAsked = cves
+	return s.records, s.fail("of")
+}
+
+func (s *indexStore) KnownExploitedCVEs(context.Context, []string) (map[string]struct{}, error) {
+	return s.exploited, s.fail("exploited")
 }
 
 func (s *indexStore) EnrichCounts(context.Context) (app.EnrichCounts, error) {
@@ -239,10 +256,95 @@ func TestWorldIndex_EnrichedLineAndQueueState(t *testing.T) {
 }
 
 func TestWorldIndex_StoreErrors(t *testing.T) {
-	for _, op := range []string{"records", "carded", "checkpoints", "health", "enrich"} {
+	for _, op := range []string{"records", "carded", "exploited", "checkpoints", "health", "enrich"} {
 		st := &indexStore{failOn: op}
 		if _, err := app.NewWorldIndexService(st, &movingClock{now: day(10)}, true, time.Hour).WithEnrichment("cveorg").Listing(context.Background(), 7); !errors.Is(err, errStore) {
 			t.Errorf("%s: err = %v", op, err)
 		}
+	}
+	svc := app.NewWorldIndexService(&indexStore{failOn: "modified"}, &movingClock{now: day(10)}, true, time.Hour)
+	if _, err := svc.ListingUpdated(context.Background(), 7); !errors.Is(err, errStore) {
+		t.Errorf("modified: err = %v", err)
+	}
+	svc = app.NewWorldIndexService(&indexStore{failOn: "of"}, &movingClock{now: day(10)}, true, time.Hour)
+	if _, err := svc.ListingOf(context.Background(), []string{"CVE-2026-1"}); !errors.Is(err, errStore) {
+		t.Errorf("of: err = %v", err)
+	}
+}
+
+// EDR-PSIRT-02 D8, "recently updated": a line a source changed in the window AFTER publishing
+// it, the latest change first. A CVE published in the window and not changed since is new,
+// not updated. A change before the window is not listed either.
+func TestWorldIndex_ListingUpdated(t *testing.T) {
+	now := day(10)
+	st := &indexStore{}
+	st.records = []app.WorldRecord{
+		// Published long ago, changed yesterday.
+		record(t, "CVE-2026-1", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-1", CVEs: []string{"CVE-2026-1"},
+			Published: domain.CanonicalTime("2026-10-01T00:00:00Z"), Modified: domain.CanonicalTime("2026-12-09T00:00:00Z"), Score: 7.5}),
+		// Published long ago, changed two hours later than the first.
+		record(t, "CVE-2026-2", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-2", CVEs: []string{"CVE-2026-2"},
+			Published: domain.CanonicalTime("2026-10-01T00:00:00Z"), Modified: domain.CanonicalTime("2026-12-09T02:00:00Z"), Score: 7.5}),
+		// Published in the window and never changed since: new, not updated.
+		record(t, "CVE-2026-3", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-3", CVEs: []string{"CVE-2026-3"},
+			Published: domain.CanonicalTime("2026-12-08T00:00:00Z"), Modified: domain.CanonicalTime("2026-12-08T00:00:00Z"), Score: 7.5}),
+		// Changed before the window.
+		record(t, "CVE-2026-4", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-4", CVEs: []string{"CVE-2026-4"},
+			Published: domain.CanonicalTime("2026-10-01T00:00:00Z"), Modified: domain.CanonicalTime("2026-11-01T00:00:00Z"), Score: 7.5}),
+		// The same moment of change as the first: the id decides.
+		record(t, "CVE-2026-0", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-0", CVEs: []string{"CVE-2026-0"},
+			Published: domain.CanonicalTime("2026-10-01T00:00:00Z"), Modified: domain.CanonicalTime("2026-12-09T00:00:00Z"), Score: 7.5}),
+	}
+	svc := app.NewWorldIndexService(st, &movingClock{now: now}, true, 0)
+	got, err := svc.ListingUpdated(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, l := range got.Lines {
+		ids = append(ids, l.CVE)
+	}
+	if fmt.Sprint(ids) != "[CVE-2026-2 CVE-2026-0 CVE-2026-1]" || !st.since.Equal(now.Add(-7*24*time.Hour)) {
+		t.Errorf("updated lines = %v, since %v", ids, st.since)
+	}
+}
+
+// EDR-PSIRT-02 D8: the lines of named CVEs, whatever their dates ("newly associated" reads
+// them). A record that still waits for its second source makes the line incomplete. Known
+// exploited is the card's word: it is stated only where there is a card.
+func TestWorldIndex_ListingOfStatesWhatIsKnown(t *testing.T) {
+	st := &indexStore{
+		carded:    map[string]struct{}{"CVE-2025-1": {}, "CVE-2025-2": {}},
+		exploited: map[string]struct{}{"CVE-2025-1": {}, "CVE-2025-3": {}},
+	}
+	waiting := record(t, "CVE-2025-3", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2025-3", CVEs: []string{"CVE-2025-3"},
+		Published: domain.CanonicalTime("2025-03-01T00:00:00Z")})
+	waiting.Waiting = true
+	st.records = []app.WorldRecord{
+		record(t, "CVE-2025-1", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2025-1", CVEs: []string{"CVE-2025-1"},
+			Published: domain.CanonicalTime("2025-01-01T00:00:00Z"), Score: 9.8}),
+		record(t, "CVE-2025-2", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2025-2", CVEs: []string{"CVE-2025-2"},
+			Published: domain.CanonicalTime("2025-02-01T00:00:00Z"), Score: 9.8}),
+		waiting,
+	}
+	svc := app.NewWorldIndexService(st, &movingClock{now: day(10)}, true, 0)
+	got, err := svc.ListingOf(context.Background(), []string{"CVE-2025-1", "CVE-2025-2", "CVE-2025-3"})
+	if err != nil || len(got.Lines) != 3 || fmt.Sprint(st.ofAsked) != "[CVE-2025-1 CVE-2025-2 CVE-2025-3]" {
+		t.Fatalf("lines = %+v, asked %v, %v", got.Lines, st.ofAsked, err)
+	}
+	three, two, one := got.Lines[0], got.Lines[1], got.Lines[2]
+	if one.CVE != "CVE-2025-1" || !one.Carded || !one.KnownExploited || one.Incomplete {
+		t.Errorf("a carded, known exploited line: %+v", one)
+	}
+	if !two.Carded || two.KnownExploited {
+		t.Errorf("a carded line the card does not call exploited: %+v", two)
+	}
+	// No card: nobody looked, so nothing is stated, whatever the store answered.
+	if three.Carded || three.KnownExploited || !three.Incomplete {
+		t.Errorf("a line with no card that still waits: %+v", three)
+	}
+	// The window's start, with the default and the clamp of every listing.
+	if !svc.Since(0).Equal(day(3)) || !svc.Since(999).Equal(day(10).Add(-30*24*time.Hour)) || !svc.Since(2).Equal(day(8)) {
+		t.Errorf("since = %v, %v, %v", svc.Since(0), svc.Since(999), svc.Since(2))
 	}
 }

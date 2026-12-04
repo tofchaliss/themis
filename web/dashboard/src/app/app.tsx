@@ -20,6 +20,8 @@ const Feeds = lazy(() => import("@/routes/feeds").then((m) => ({ default: m.Feed
 const Admin = lazy(() => import("@/routes/admin").then((m) => ({ default: m.Admin })));
 const Watches = lazy(() => import("@/routes/watches").then((m) => ({ default: m.Watches })));
 const WatchView = lazy(() => import("@/routes/watches").then((m) => ({ default: m.WatchView })));
+const PSIRTCases = lazy(() => import("@/routes/psirt-cases").then((m) => ({ default: m.PSIRTCases })));
+const PSIRTCaseView = lazy(() => import("@/routes/psirt-case").then((m) => ({ default: m.PSIRTCaseView })));
 const RebuildPolicies = lazy(() => import("@/routes/rebuild-policy").then((m) => ({ default: m.RebuildPolicies })));
 const Scan = lazy(() => import("@/routes/scan").then((m) => ({ default: m.Scan })));
 const Release = lazy(() => import("@/routes/release").then((m) => ({ default: m.Release })));
@@ -37,6 +39,8 @@ const CRUMBS: Record<string, Crumb[]> = {
   watches: [{ label: "Overview", href: "#/" }, { label: "Watches" }],
   "rebuild-policy": [{ label: "Overview", href: "#/" }, { label: "Rebuild policy" }],
   watch: [{ label: "Overview", href: "#/" }, { label: "Watches", href: "#/watches" }, { label: "Watch" }],
+  "psirt-cases": [{ label: "Overview", href: "#/" }, { label: "PSIRT cases" }],
+  "psirt-case": [{ label: "Overview", href: "#/" }, { label: "PSIRT cases", href: "#/psirt/cases" }, { label: "Case" }],
 };
 
 function crumbsFor(route: Route): Crumb[] {
@@ -65,6 +69,7 @@ function railFor(route: Route): string {
   if (route.view === "cve") return "new";
   if (route.view === "risk") return "overview";
   if (route.view === "watch") return "watches";
+  if (route.view === "psirt-case") return "psirt-cases";
   return route.view;
 }
 
@@ -115,6 +120,8 @@ export function App() {
             {route.view === "watches" && <Watches />}
             {route.view === "rebuild-policy" && <RebuildPolicies />}
             {route.view === "watch" && <WatchView key={route.id} id={route.id} />}
+            {route.view === "psirt-cases" && <PSIRTCases />}
+            {route.view === "psirt-case" && <PSIRTCaseView key={route.id} id={route.id} />}
             {route.view === "cve" && <Cve key={route.cve} cve={route.cve} />}
             {route.view === "scan" && <Scan key={route.evidenceId} evidenceId={route.evidenceId} releaseId={route.releaseId} version={route.version} />}
             {route.view === "classic" && <Classic hash={route.hash} />}

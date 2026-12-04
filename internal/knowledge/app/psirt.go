@@ -26,11 +26,16 @@ type EstateProducts interface {
 // a window, with no call to any source.
 type worldListing interface {
 	Listing(ctx context.Context, days int) (WorldListing, error)
+	ListingUpdated(ctx context.Context, days int) (WorldListing, error)
+	ListingOf(ctx context.Context, cves []string) (WorldListing, error)
+	Since(days int) time.Time
 }
 
 // AssociationReader reads the stored ties in force of the given CVEs (EDR-PSIRT-02 I3).
 type AssociationReader interface {
 	ActiveAssociations(ctx context.Context, cves []string) ([]domain.Association, error)
+	// AssociatedSince returns the CVEs that have a tie in force first found at or after since.
+	AssociatedSince(ctx context.Context, since time.Time) ([]string, error)
 }
 
 // matchingState says how the background matching is doing (CandidateService.Status).
@@ -93,10 +98,33 @@ type PSIRTAlert struct {
 	Sources      []LineSource
 	FirstNamedBy string
 	FirstNamedAt time.Time
+	// Incomplete: a record of this CVE still waits for the enrichment queue (WorldLine).
+	Incomplete bool
+	// KnownExploited is the card's signal, stated only when Carded (WorldLine).
+	KnownExploited bool
+}
+
+// SeverityUnscored asks the alert for the rows it otherwise leaves out: a CVE no source has
+// scored, or one whose record still waits for the enrichment queue (EDR-PSIRT-02 D8, the
+// filter "unscored or incomplete").
+const SeverityUnscored = "unscored"
+
+// AlertQuery is what a read of the alert asks for.
+type AlertQuery struct {
+	// Days is the length of the window (default 7, clamped to 30).
+	Days int
+	// MinSeverity is the floor ("critical" | "high" | "medium" | "low"; "" = "high"), or
+	// SeverityUnscored.
+	MinSeverity string
+	// Window is what the window is measured on (WindowPublished, WindowUpdated or
+	// WindowAssociated; "" = WindowPublished).
+	Window string
 }
 
 // PSIRTResult is the alert list plus what the page must say beside it.
 type PSIRTResult struct {
+	// Window is the window the list was read for.
+	Window string
 	Alerts []PSIRTAlert
 	// EstateUnavailable is set when no matching runs on this node, or when it has not
 	// completed since the node started and its last try failed: "no product matched" would
@@ -142,12 +170,37 @@ func (s *PSIRTService) WithMatching(c *CandidateService) *PSIRTService {
 // minSeverity ("critical" | "high" | "medium" | "low"; "" = "high"), sorted by score, then
 // newest first, each with the product components it is tied to.
 func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string) (PSIRTResult, error) {
-	listing, err := s.world.Listing(ctx, days)
+	return s.AlertsIn(ctx, AlertQuery{Days: days, MinSeverity: minSeverity})
+}
+
+// AlertsIn is Alerts for any window (EDR-PSIRT-02 D8). WindowUpdated lists the CVEs a source
+// changed in the window; WindowAssociated the CVEs tied to a component of the estate in the
+// window, whatever their publish date. SeverityUnscored lists, instead of a floor, the rows
+// with no score or with a record still waiting to be completed.
+func (s *PSIRTService) AlertsIn(ctx context.Context, q AlertQuery) (PSIRTResult, error) {
+	var (
+		listing WorldListing
+		err     error
+	)
+	window := q.Window
+	switch window {
+	case WindowUpdated:
+		listing, err = s.world.ListingUpdated(ctx, q.Days)
+	case WindowAssociated:
+		var tied []string
+		if tied, err = s.ties.AssociatedSince(ctx, s.world.Since(q.Days)); err == nil {
+			listing, err = s.world.ListingOf(ctx, tied)
+		}
+	default:
+		window = WindowPublished
+		listing, err = s.world.Listing(ctx, q.Days)
+	}
 	if err != nil {
 		return PSIRTResult{}, err
 	}
-	floor := severityFloor(minSeverity)
-	res := PSIRTResult{Fed: listing.Fed, Coverage: listing.Coverage, Enrichment: listing.Enrichment, EstateUnavailable: true}
+	unscored := strings.EqualFold(strings.TrimSpace(q.MinSeverity), SeverityUnscored)
+	floor := severityFloor(q.MinSeverity)
+	res := PSIRTResult{Window: window, Fed: listing.Fed, Coverage: listing.Coverage, Enrichment: listing.Enrichment, EstateUnavailable: true}
 	if s.matching != nil {
 		st := s.matching.Status()
 		res.Matching = &st
@@ -156,12 +209,18 @@ func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string)
 	kept := make([]PSIRTAlert, 0, len(listing.Lines))
 	cves := make([]string, 0, len(listing.Lines))
 	for _, l := range listing.Lines {
-		// An unscored row is not an alert at any floor: the alert is about severity.
-		if severityRankOf(l.Score) < floor {
+		// An unscored row is not an alert at any floor: the alert is about severity. It is
+		// listed only when the rows that are not complete are what was asked for.
+		if unscored {
+			if l.Score != 0 && !l.Incomplete {
+				continue
+			}
+		} else if severityRankOf(l.Score) < floor {
 			continue
 		}
 		kept = append(kept, PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
-			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt})
+			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt,
+			Incomplete: l.Incomplete, KnownExploited: l.KnownExploited})
 		cves = append(cves, l.CVE)
 	}
 	ties, err := s.ties.ActiveAssociations(ctx, cves)

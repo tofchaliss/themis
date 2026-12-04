@@ -757,7 +757,20 @@ three angles, and two of them proposed fixes that would not have worked.
   its recorded trigger, an open case brought in line, a closed case reopened on a new exposure
   or shown the change. Open cases are also refreshed every
   `THEMIS_PSIRT_CASE_REFRESH_INTERVAL` (1h). Governance migration 34 (`psirt_case_rules`,
-  `psirt_case_signals`). **Its VM check is not run yet.** Next: I6, I7.
+  `psirt_case_signals`). **Its VM check is not run yet.**
+  **Step I6, part 1, built 2026-12-04** (section 14): the case pages in the React GUI
+  (`#/psirt/cases`): the list, one case with its workstreams, exposures and grouped history,
+  the admin's acts, the case rule and the signals. GUI only. **Its look on the VM is not done
+  yet.**
+  **Step I6, part 2, built 2026-12-04** (section 15): the Overview as a projection (D8).
+  Knowledge `GET /psirt/alerts` gains `window` (published, updated, associated),
+  `min_severity=unscored`, and per alert `known_exploited` (carded CVEs only) and
+  `incomplete`. Governance gains `GET /psirt/overview?cves=` (triage state, case and Findings
+  with their Position per CVE, and the case counters). The PSIRT card shows the counters, the
+  filters, the triage state and the case of a row, the engine's verdict and the Position as
+  two filters, and the completeness note of O9. No new table. **Its look on the VM is not
+  done yet.** Next: the measuring of `PSIRT-GATHER-RANGE-1` (owner choice 2026-12-04: right
+  after I5 part 2), then I7.
 
 - [ ] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
@@ -807,6 +820,34 @@ three angles, and two of them proposed fixes that would not have worked.
   CVE with a case, stays in `psirt_case_signals` with its outcome. With the rule on, most are
   `none`. Wanted: a retention rule for settled `none` rows; it fits with `PSIRT-RETAIN-1`.
   EDR-PSIRT-02 section 13.4.
+
+- [ ] **"Known exploited" is not stated for a CVE Themis holds no card for** (id
+  `PSIRT-KEV-WORLD-1`, 2026-12-04, found building I6 part 2, S3). Exploit signals are gathered
+  for cards only (EDR-KNOWLEDGE-01 D5), so on the Overview a CVE of the world index with no
+  card has no "known exploited" mark, and the filter and the counter cover carded CVEs only.
+  The API leaves the field out for such a CVE and the page says so in a hint: it is "not
+  stated", never "no". Wanted: the known-exploited list read for the CVEs of the world index
+  too, as a stored fact of the index. A feed change, so it needs the owner's choice.
+  EDR-PSIRT-02 section 15.2 reading 5.
+
+- [ ] **The new Overview filters show no count** (id `PSIRT-OVERVIEW-COUNTS-1`, 2026-12-04,
+  left out of I6 part 2 on purpose, S4). "Our products" and "All world" show their count.
+  "Awaiting investigation", "Known exploited", "Unscored or incomplete", "Recently updated"
+  and "Newly associated" do not: three of them are another question to Knowledge, and a count
+  on each would ask every question on every page load. Wanted, if the team asks for it: one
+  read that answers the counts of every filter. EDR-PSIRT-02 section 15.3.
+
+- [ ] **A world row cannot be triaged from the Overview** (id `PSIRT-OVERVIEW-TRIAGE-WORLD-1`,
+  2026-12-04, left out of I6 part 2 on purpose, S4). The Overview asks Governance about the
+  CVEs tied to our products, so only those rows show a triage state and its control. The API
+  sets a triage state for any CVE. EDR-PSIRT-02 section 15.2 reading 2.
+
+- [ ] **An account of a closed case cannot be corrected on the page** (id
+  `PSIRT-CASE-GUI-ACCOUNT-1`, 2026-12-04, left out of I6 part 1 on purpose, S4). The API
+  corrects a workstream's account on a closed case with a new version
+  (`POST /psirt/cases/{id}/workstreams/{product}/disposition`) and takes who supplied the
+  reason (`source`). The case page shows the accounts with their versions and has no form for
+  either. EDR-PSIRT-02 section 14.3.
 
 - [ ] **A request to check a name-only match cannot be taken back** (id `PSIRT-CHECK-UNDO-1`,
   2026-12-04, left out of I4 part 2 on purpose, S4). After an admin's "Check" the match stays

@@ -20,7 +20,7 @@ func (h *Handler) WithPSIRT(p *app.PSIRTService) *Handler {
 	return h
 }
 
-// psirtCache memoizes one alert answer per (window, floor) for publishedCacheTTL: a page
+// psirtCache memoizes one alert answer per (window, floor, days) for publishedCacheTTL: a page
 // reload must not re-read the index and re-match the estate. A transport economy, not a rule.
 type psirtCache struct {
 	mu   sync.Mutex
@@ -62,7 +62,9 @@ func (c *psirtCache) clear() {
 	c.at, c.rows = nil, nil
 }
 
-func psirtKey(floor string, days int) string { return floor + "/" + strconv.Itoa(days) }
+func psirtKey(window, floor string, days int) string {
+	return window + "/" + floor + "/" + strconv.Itoa(days)
+}
 
 // The view the Overview opens with: High and above, the default window.
 const psirtWarmFloor = "high"
@@ -81,7 +83,7 @@ func (h *Handler) WarmPSIRT(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h.psirtCache.put(psirtKey(psirtWarmFloor, app.PublishedDefaultDays), res)
+	h.psirtCache.put(psirtKey(app.WindowPublished, psirtWarmFloor, app.PublishedDefaultDays), res)
 	return nil
 }
 
@@ -121,19 +123,30 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 	floor := "high"
 	if params.MinSeverity != nil {
 		switch m := strings.ToLower(strings.TrimSpace(*params.MinSeverity)); m {
-		case "critical", "high", "medium", "low":
+		case "critical", "high", "medium", "low", app.SeverityUnscored:
 			floor = m
 		case "":
 		default:
-			writeProblem(w, http.StatusBadRequest, "invalid min_severity", "min_severity is one of critical, high, medium, low")
+			writeProblem(w, http.StatusBadRequest, "invalid min_severity", "min_severity is one of critical, high, medium, low, unscored")
 			return
 		}
 	}
-	key := psirtKey(floor, days)
+	window := app.WindowPublished
+	if params.Window != nil {
+		switch v := strings.ToLower(strings.TrimSpace(*params.Window)); v {
+		case app.WindowPublished, app.WindowUpdated, app.WindowAssociated:
+			window = v
+		case "":
+		default:
+			writeProblem(w, http.StatusBadRequest, "invalid window", "window is one of published, updated, associated")
+			return
+		}
+	}
+	key := psirtKey(window, floor, days)
 	res, hit := h.psirtCache.get(key)
 	if !hit {
 		var err error
-		res, err = h.psirt.Alerts(r.Context(), days, floor)
+		res, err = h.psirt.AlertsIn(r.Context(), app.AlertQuery{Days: days, MinSeverity: floor, Window: window})
 		if err != nil {
 			writeProblem(w, http.StatusBadGateway, "cannot read the PSIRT alert", err.Error())
 			return
@@ -147,6 +160,8 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		Coverage:          make([]gen.PSIRTSourceCoverage, 0, len(res.Coverage)),
 		IssueTypeTable:    domain.IssueTypeTableVersion,
 	}
+	shown := gen.PSIRTAlertsWindow(window)
+	out.Window = &shown
 	if e := res.Enrichment; e != nil {
 		out.Enrichment = &gen.PSIRTEnrichment{Source: e.Source, Pending: e.Pending, Failing: e.Failing, LastSuccessAt: timeptr(e.LastSuccessAt)}
 		if e.LastError != "" {
@@ -201,6 +216,15 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 				one.Severity = strptr(src.Severity)
 			}
 			item.Sources = append(item.Sources, one)
+		}
+		// Known exploited is stated for a carded CVE only: exploit signals are gathered for
+		// cards, so for any other CVE "false" would be a claim nobody made.
+		if a.Carded {
+			known := a.KnownExploited
+			item.KnownExploited = &known
+		}
+		if a.Incomplete {
+			item.Incomplete = &a.Incomplete
 		}
 		if a.FirstNamedBy != "" {
 			item.FirstNamedBy = strptr(a.FirstNamedBy)

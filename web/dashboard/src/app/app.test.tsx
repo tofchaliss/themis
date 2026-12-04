@@ -96,6 +96,8 @@ describe("App shell", () => {
       ["#/admin", "Overview/Admin"],
       ["#/watches", "Overview/Watches"],
       ["#/watches/w1", "Overview/Watches/Watch"],
+      ["#/psirt/cases", "Overview/PSIRT cases"],
+      ["#/psirt/cases/c1", "Overview/PSIRT cases/Case"],
       ["#/rebuild-policy", "Overview/Rebuild policy"],
     ]) {
       act(() => {

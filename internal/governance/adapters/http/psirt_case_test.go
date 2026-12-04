@@ -24,6 +24,28 @@ type memCaseStore struct {
 	order  []domain.CaseID
 	triage []domain.Triage
 	err    error
+	// What the Overview reads beside the cases: the Findings and the counters.
+	ovFindings []app.OverviewFinding
+	ovCounters app.OverviewCounters
+}
+
+func (m *memCaseStore) OverviewCases(_ context.Context, cves []string) ([]app.OverviewCase, error) {
+	var out []app.OverviewCase
+	for _, id := range m.order {
+		c := m.byID[id]
+		if strings.Contains(","+strings.Join(cves, ",")+",", ","+c.Issue.Key+",") {
+			out = append(out, app.OverviewCase{CVE: c.Issue.Key, ID: c.ID, State: c.State})
+		}
+	}
+	return out, m.err
+}
+
+func (m *memCaseStore) OverviewFindings(context.Context, []string) ([]app.OverviewFinding, error) {
+	return m.ovFindings, m.err
+}
+
+func (m *memCaseStore) OverviewCounters(context.Context) (app.OverviewCounters, error) {
+	return m.ovCounters, m.err
 }
 
 func newMemCaseStore() *memCaseStore { return &memCaseStore{byID: map[domain.CaseID]domain.Case{}} }
@@ -673,5 +695,80 @@ func TestPSIRTCases_UnplacedFindingsAndARuleOpening(t *testing.T) {
 	if status != http.StatusOK || view.Opening.How != "rule" || view.Opening.Rule == nil || *view.Opening.Rule != "psirt-open" ||
 		view.Opening.Trigger == nil || *view.Opening.Trigger != "known_exploited" || view.Owner != "" {
 		t.Fatalf("rule case = %d: %s", status, body)
+	}
+}
+
+// EDR-PSIRT-02 D8 (step I6): the Governance half of the Overview. The Position is absent while
+// a Finding is undecided, and the case is absent while the issue has none.
+func TestPSIRTOverview(t *testing.T) {
+	fx := newCaseFixture()
+	fx.store.ovCounters = app.OverviewCounters{OpenCases: 1, IssuesWithOpenCase: 1}
+	fx.store.ovFindings = []app.OverviewFinding{
+		{CVE: httpCaseCVE, FindingID: "f1", ReleaseID: "rel-a", Stage: domain.StageIdentified},
+		{CVE: httpCaseCVE, FindingID: "f2", ReleaseID: "rel-b", Stage: domain.StagePositionEstablished, Stance: "accepted_risk"},
+	}
+	srv := fx.serve(t, []string{auth.ScopeRead}, true)
+	type overview struct {
+		Issues []struct {
+			CVE    string `json:"cve"`
+			Triage struct {
+				State string `json:"state"`
+			} `json:"triage"`
+			Case *struct {
+				ID    string `json:"id"`
+				State string `json:"state"`
+			} `json:"case"`
+			Findings []struct {
+				FindingID string  `json:"finding_id"`
+				ReleaseID string  `json:"release_id"`
+				Stage     string  `json:"stage"`
+				Position  *string `json:"position"`
+			} `json:"findings"`
+		} `json:"issues"`
+		Counters *struct {
+			OpenCases                 *int `json:"open_cases"`
+			IssuesWithOpenCase        *int `json:"issues_with_open_case"`
+			InRemediationCoordination *int `json:"in_remediation_coordination"`
+		} `json:"counters"`
+	}
+
+	// No case yet: the row says so by leaving the case out.
+	status, body := call(t, http.MethodGet, srv.URL+"/psirt/overview?cves="+httpCaseCVE+",%20CVE-2026-0009,", nil)
+	ov := decodeInto[overview](t, body)
+	if status != http.StatusOK || len(ov.Issues) != 2 || ov.Issues[0].CVE != httpCaseCVE || ov.Issues[0].Case != nil || ov.Issues[0].Triage.State != "awaiting_triage" {
+		t.Fatalf("overview = %d: %s", status, body)
+	}
+	fs := ov.Issues[0].Findings
+	if len(fs) != 2 || fs[0].Position != nil || fs[0].Stage != "identified" || fs[1].Position == nil || *fs[1].Position != "accepted_risk" || fs[1].ReleaseID != "rel-b" {
+		t.Errorf("findings = %s", body)
+	}
+	if c := ov.Counters; c == nil || c.OpenCases == nil || *c.OpenCases != 1 || c.InRemediationCoordination == nil || *c.InRemediationCoordination != 0 {
+		t.Errorf("counters = %s", body)
+	}
+
+	// With a case: its id and state are on the row.
+	admin := fx.serve(t, []string{auth.ScopeAdmin}, true)
+	if s, b := call(t, http.MethodPost, admin.URL+"/psirt/cases", map[string]any{"cve": httpCaseCVE}); s != http.StatusCreated {
+		t.Fatalf("open = %d: %s", s, b)
+	}
+	_, body = call(t, http.MethodGet, srv.URL+"/psirt/overview?cves="+httpCaseCVE, nil)
+	if ov = decodeInto[overview](t, body); len(ov.Issues) != 1 || ov.Issues[0].Case == nil || ov.Issues[0].Case.ID == "" || ov.Issues[0].Case.State != "intake" {
+		t.Errorf("with a case = %s", body)
+	}
+	// Without CVEs: the counters, and a list that is [] and not null.
+	_, body = call(t, http.MethodGet, srv.URL+"/psirt/overview", nil)
+	if !strings.Contains(string(body), `"issues":[]`) {
+		t.Errorf("no CVEs asked = %s", body)
+	}
+
+	if status, _ = call(t, http.MethodGet, srv.URL+"/psirt/overview?cves=nope", nil); status != http.StatusBadRequest {
+		t.Errorf("an invalid CVE = %d, want 400", status)
+	}
+	if status, _ = call(t, http.MethodGet, fx.serve(t, nil, false).URL+"/psirt/overview", nil); status != http.StatusServiceUnavailable {
+		t.Errorf("not wired = %d, want 503", status)
+	}
+	fx.store.err = errors.New("db down")
+	if status, _ = call(t, http.MethodGet, srv.URL+"/psirt/overview", nil); status != http.StatusInternalServerError {
+		t.Errorf("a store that cannot be read = %d, want 500", status)
 	}
 }
