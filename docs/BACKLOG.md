@@ -772,7 +772,7 @@ three angles, and two of them proposed fixes that would not have worked.
   two filters, and the completeness note of O9. No new table. **Its look on the VM is not
   done yet** (its API half passed 2026-12-04, EDR section 15.5). `PSIRT-GATHER-RANGE-1`: the
   owner chose CVE.org only, as a gap filler, and it is **built (2026-12-04, EDR section 16);
-  its VM check is not done yet.** Next: I7.
+  its VM check passed 2026-12-05 (section 16.7).** Next: I7.
 
 - [x] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
@@ -791,14 +791,20 @@ three angles, and two of them proposed fixes that would not have worked.
   overrides them). **Built 2026-12-04** (EDR section 16): a second measurement found a
   comparable "affected" bound for 82 of the 84 cards with no range by then; the gather asks
   CVE.org last and only for a card with no range; the translation takes the safe side. No
-  table, no API change, no setting. **Open: its VM check** (EDR section 16.7).
+  table, no API change, no setting. **VM check passed 2026-12-05** (EDR section 16.7): 83 of
+  the 84 cards with no range gained one, 252 of 253 fetched cards state a range, and on the
+  cards CVE.org filled 353 of 432 matches are answered by arithmetic. `no_range` is left on 5
+  matches. What stays "cannot tell" is `no_range_for_world` (`KN-RANGE-NAME-1` below).
 
 - [ ] **The engine compares the name of a range's product as it is spelled** (id
   `KN-RANGE-NAME-1`, 2026-12-04, seen while building the CVE.org gap filler, S3). A range with no
   ecosystem speaks about a component only when its product name equals the component's name or
   source package exactly (`value.SelectRanges`). NVD names a product by its CPE spelling, a CNA
   as it likes, and a component by its package name, so a card can state a range and still
-  answer "cannot tell" (`no_range_for_world`; 19 such answers on the VM, 2026-12-04). The gap
+  answer "cannot tell" (`no_range_for_world`; 19 such answers on the VM at the I4 check, and
+  **248 of the 1,282 matches of the fetched cards on 2026-12-05**, 79 of them on cards CVE.org
+  filled; with `no_range` nearly gone this is now the largest group of "cannot tell", and the
+  count does not say how many are a spelling and how many truly another product). The gap
   filler stores CVE.org's name in three spellings to get by; NVD's statements are stored in one.
   A card that states a range for another spelling is also not a gap, so CVE.org is not asked
   about it. Wanted: one normalized comparison of names in `SelectRanges`, the PSIRT ladder's own

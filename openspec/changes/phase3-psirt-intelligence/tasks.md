@@ -533,8 +533,11 @@ section 15. Only the look on the VM (6.6) is open.)*
 - [x] 6a.3 The gather asks its gap sources last, and only about a card that is not retired and
   states no range; CVE.org is the one gap source; its trust class is Asserted.
 - [x] 6a.4 `make check` and `make vet-tags` green; coverage of the new code 100%.
-- [ ] 6a.5 VM check: after one gather of the cards with no range, how many state a range and
+- [x] 6a.5 VM check: after one gather of the cards with no range, how many state a range and
   how the answers of their matches changed. Result recorded in EDR 16.7.
+  **Passed 2026-12-05:** 83 of 84 cards gained a range (252 of 253 fetched cards state one);
+  on those cards 353 of 432 matches are answered by arithmetic (240 not affected, 113
+  affected) and 79 read `no_range_for_world`.
 
 ## Group 7 — I7 vendor advisories as a discovery source
 

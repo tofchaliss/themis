@@ -88,7 +88,9 @@ the look by eye is open.
 the CVE's own record at CVE.org and keeps the affected versions its CNA states, as CVE.org's
 own Proposal. It is asked last and only for that gap. No new table, no API change, no new
 setting. What was measured first, what was built and every reading made while building it are
-in **section 16**. **Its VM check is not done yet.**
+in **section 16**. **Its VM check passed 2026-12-05** (section 16.7): CVE.org gave a range to 83
+of the 84 fetched cards that stated none, and on the cards it filled the engine now answers 82
+of every 100 matches by arithmetic.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4484,10 +4486,75 @@ must never get a narrower range than its record states.
 
 Coverage: `cveorg_ranges.go` and the gather 100%.
 
-### 16.7 VM check — not done yet
+### 16.7 VM check (task 6a.5) — passed 2026-12-05
 
-To be recorded here: after a gather of the cards with no range, how many state a range, and
-how the answers of their matches changed.
+Run by the owner on the test VM, in two blocks: one that pulled and built the merged step,
+restarted Knowledge, gathered every fetched card with no range once through the operator's
+endpoint and waited for one judging pass (2026-12-04), and one that only read (2026-12-05).
+Written here without a CVE id, a product name or a host name.
+
+**The cards.**
+
+| Measured | Before | After |
+| --- | --- | --- |
+| Fetched cards | 253 | 253 |
+| Fetched cards that state a range | 169 | 252 |
+| Cards gathered (those with no range) | | 84 |
+| CVE.org's range stored | | 83 |
+| CVE.org states no usable range | | 1 |
+| CVE.org not asked, a failed read, an answer that could not be read | | 0 |
+
+83 is one more than the second measurement foresaw (82, section 16.1). The likely reading: the
+measuring script counted only an entry with an upper bound, and the translation also keeps a
+single affected version as an exact version (section 16.3), which is what the one card
+measured as "no bound" would state. The one card left without a range is then the one that
+states wildcard bounds only. The output names no card, so this is a reading and not a
+measurement.
+
+**The answers.** The first block counted the answers on rungs 2 and 3 only. That was a mistake
+in the block, not in the build: an "affected" or "cannot tell" answer is recorded as an
+occurrence, the next matching pass reads it as the engine's own match, and the tie is on
+rung 1 from then on, where its answer is the match table's. So the first block saw 36 new
+`in_range` answers and one `no_range_for_world` before they moved, and nothing of the rest.
+The second block read every rung, rung 1 from the match table:
+
+| Ties in force of the fetched cards | Rung | Answer | Ties |
+| --- | --- | --- | --- |
+| Cards CVE.org gave a range to | 1 | `out_of_range` (not affected) | 240 |
+| | 1 | `in_range` (affected) | 113 |
+| | 1 | `no_range_for_world` (cannot tell) | 79 |
+| The other fetched cards | 1 | `in_range` (affected) | 584 |
+| | 1 | `no_range_for_world` (cannot tell) | 169 |
+| | 1 | `no_range` (cannot tell) | 5 |
+| | 3 | `out_of_range` (not affected) | 92 |
+
+What it shows:
+
+1. **The range is used.** On the cards CVE.org gave a range to there are 432 ties. With no
+   range on the card each of them could only read `no_range`. Now 353 (82 of every 100) are
+   answered by arithmetic, 240 not affected and 113 affected, and none reads `no_range`.
+2. **The verdicts followed the cards.** No match on rung 1 holds a verdict older than its
+   card, which is what the re-verdict sweep is there for.
+3. **`no_range` is nearly gone.** 5 ties, of the 1,282 in force on rungs 1 to 3 of the fetched
+   cards. They belong to the card or cards that still state no range.
+4. **The automatic fetch asks CVE.org too.** 90 cards hold a CVE.org range in the second
+   block, seven more than the first block gathered. The automatic fetch ran in between and is
+   the only other path that was used; the output does not prove which path stored them.
+5. **What stays "cannot tell" is the name question.** 248 ties (79 and 169, 19 of every 100)
+   read `no_range_for_world`: the card states a range, and for a product whose name is not the
+   component's. On the first VM check of step I4 this code stood 19 times. The output does not
+   say how many of the 248 are one product in another spelling (`KN-RANGE-NAME-1`) and how many
+   are truly another product, where "cannot tell" is the right answer.
+6. **The 240 "not affected" are not all good news.** Section 16.1 measured that most of the
+   cards with no range are one database server's CVEs tied to a Java driver of the same name.
+   Those ties read "not affected" now, which is the right answer for the wrong reason; the tie
+   is still the defect (`PSIRT-ALIAS-SAME-NAME-1`). The output does not split the 240.
+7. **Nothing was accepted by itself.** A range verdict that rests on CVE.org is Asserted
+   (section 16.4, reading 3), so Governance proposes and a person decides. This check did not
+   look at Governance.
+
+Not seen on the VM, and resting on tests: a failed read of CVE.org during a fetch, a retired
+card, and a card for which another source states a range first.
 
 ## Appendix A — Review record
 
