@@ -565,11 +565,13 @@ section 15. Only the look on the VM (6.6) is open.)*
   tied to our products. O14 answered the same day, as proposed.
   **Finding:** rung 4 grew from 4,399 to 18,728 ties, 8,583 of them on a Red Hat package name
   (`PSIRT-ADVISORY-TIES-1`); the owner chose "only for new CVEs" the same day (7.5).
-- [ ] 7.5 An advisory's names are tied only while the CVE is new: no own record yet, or an own
+- [x] 7.5 An advisory's names are tied only while the CVE is new: no own record yet, or an own
   record published in the last 30 days (EDR 17.3 reading 12). **Built 2026-12-07**
   (`domain.NamingRecordNamesTie`, the matching, the store read; domain and app at 100%).
-  Open: the look on the VM, that the rung-4 ties on a Red Hat package name drop to those of new
-  CVEs after one matching pass, and where the other 5,700 new rung-4 ties come from.
+  **VM look passed 2026-12-07** (EDR 17.6): after one matching pass the rung-4 ties on a Red
+  Hat package name fell from 8,583 to 1,475; 5,636 retired with `no_longer_tied`; rungs 1-3
+  unchanged. The other 5,700 rung-4 ties are traced: names of the CVEs' own CVE.org records
+  (CNA vendor names), fetched for the CVEs the advisories named; not touched by the change.
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 

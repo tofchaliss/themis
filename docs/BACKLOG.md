@@ -980,9 +980,13 @@ three angles, and two of them proposed fixes that would not have worked.
   rung-4 tie opens no Finding, raises no case signal and is not judged by itself, and the
   default 7-day view is not flooded (20 rows tied to our products). **Owner choice
   2026-12-07: tie an advisory's names only for a CVE published in the last 30 days or one no
-  other source holds yet. Built the same day** (`domain.NamingRecordNamesTie`). **Open:** the
-  look on the VM after one matching pass (task 7.5), and tracing the 5,700, which the change
-  does not touch. EDR-PSIRT-02 section 17.3 reading 12, and 17.6.
+  other source holds yet. Built the same day** (`domain.NamingRecordNamesTie`); **VM look
+  passed the same day** (task 7.5): ties on a Red Hat package name 8,583 -> 1,475, 5,636
+  retired `no_longer_tied`. The 5,700 are traced: names of the CVEs' own CVE.org records (CNA
+  vendor names), fetched by the queue for the CVEs the advisories named; own-record names tie
+  by design, so the change does not touch them. **Open (owner choice, not asked yet):** whether
+  to limit those too, for an old CVE that is in the index only because an advisory named it.
+  EDR-PSIRT-02 section 17.3 reading 12, and 17.6.
 
 - [ ] **An advisory gives no package identity, so its names are never judged automatically**
   (id `PSIRT-ADVISORY-IDENTITY-1`, 2026-12-07, left out of I7 on purpose, feature). The list
