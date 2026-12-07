@@ -145,6 +145,56 @@ func candidateFixture(now time.Time) (*app.CandidateService, *candStore, *psirtE
 	return app.NewCandidateService(estate, sbomsP, invP, store, &movingClock{now: now}), store, estate, sbomsP, invP
 }
 
+// EDR-PSIRT-02 I7, owner choice of 2026-12-07: the names of a record that only names a CVE (a
+// vendor advisory) are tied while the CVE is new, and not for an old CVE, whose own names still
+// tie. When the CVE grows old the tie is retired like any tie that is no longer wanted.
+func TestCandidates_AdvisoryNamesTieOnlyNewCVEs(t *testing.T) {
+	now := time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)
+	svc, store, _, _, _ := candidateFixture(now)
+	advisory := []string{"vendor-a:openssl-libs"}
+	store.engine = nil
+	store.lines = []app.IndexLineNames{
+		{CVE: "CVE-2026-10", NamedAffected: advisory},                                                             // no own record yet
+		{CVE: "CVE-2026-11", NamedAffected: advisory, HasOwnRecord: true, OwnPublished: now.Add(-48 * time.Hour)}, // new
+		{CVE: "CVE-2025-12", NamedAffected: advisory, HasOwnRecord: true, OwnPublished: now.AddDate(-1, 0, 0)},    // old
+		{CVE: "CVE-2025-13", NamedAffected: advisory, HasOwnRecord: true},                                         // own record, no date
+		{CVE: "CVE-2025-14", Affected: []string{"xmlsoft:libxml2"}, NamedAffected: advisory, NamedPackages: []string{"golang/example.org/x/net"},
+			HasOwnRecord: true, OwnPublished: now.AddDate(-1, 0, 0)}, // old: its own names tie, the advisory's do not
+		{CVE: "CVE-2026-15", NamedPackages: []string{"golang/example.org/x/net"}}, // a naming record's package identity, new
+	}
+	ctx := context.Background()
+	if _, err := svc.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sameLines(t, "advisory names", store.ties(), []string{
+		"CVE-2025-14 r2 name:libxml2 4",
+		"CVE-2026-10 r1 name:openssl-libs 4",
+		"CVE-2026-10 r2 name:openssl-libs 4",
+		"CVE-2026-11 r1 name:openssl-libs 4",
+		"CVE-2026-11 r2 name:openssl-libs 4",
+		"CVE-2026-15 r3 " + netPURL + " 2",
+	})
+	// The lines a pass was given are not changed by it.
+	if l := store.lines[4]; len(l.Affected) != 1 || len(l.Packages) != 0 {
+		t.Errorf("the pass changed a line: %+v", l)
+	}
+
+	// The CVE's own record arrives and says the CVE is old: the advisory's tie is retired.
+	store.lines[0].HasOwnRecord, store.lines[0].OwnPublished = true, now.AddDate(-2, 0, 0)
+	rep, err := svc.RunOnce(ctx)
+	if err != nil || rep.Retired != 2 {
+		t.Fatalf("second pass: %+v, %v", rep, err)
+	}
+	sameLines(t, "after the own record", store.ties(), []string{
+		"CVE-2025-14 r2 name:libxml2 4",
+		"CVE-2026-10 r1 name:openssl-libs 4 retired:no_longer_tied",
+		"CVE-2026-10 r2 name:openssl-libs 4 retired:no_longer_tied",
+		"CVE-2026-11 r1 name:openssl-libs 4",
+		"CVE-2026-11 r2 name:openssl-libs 4",
+		"CVE-2026-15 r3 " + netPURL + " 2",
+	})
+}
+
 // EDR-PSIRT-02 I3: a pass walks the estate, ties the index to its components on the ladder and
 // stores each tie. The engine's own match is rung 1, also for a release the pass could not
 // read; a release the estate does not have ties nothing; a release with no SBOM is reported as

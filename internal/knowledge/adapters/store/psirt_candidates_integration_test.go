@@ -50,12 +50,28 @@ func TestPSIRTCandidates_IndexNames(t *testing.T) {
 	}, "2026-11-19T00:00:00Z", "2026-11-19T00:00:00Z"), at)
 	indexLine(t, st, "nvd", "CVE-2026-0003", nil, nil, at)
 	indexLine(t, st, "cveorg", "CVE-2026-0004", nil, []string{"pypi/acme-lib"}, at)
+	// A vendor advisory (step I7) names three CVEs: one with own records that name something,
+	// one whose own record names nothing, and one no other source holds. Its names are kept
+	// apart from the own records' names, and the own record without names still says that the
+	// CVE has one and when it was published.
+	applyOne(t, st, sourceStatement(t, domain.SourceStatement{
+		Source: "vendor-a", SourceID: "ADV-1", CVEs: []string{"CVE-2026-0001", "CVE-2026-0003", "CVE-2026-0005"},
+		Severity: "important", Affected: []string{"vendor-a:httpd"},
+	}, "2026-12-01T00:00:00Z", ""), at)
+	// An own record with a later date: the earliest own date is the one kept.
+	applyOne(t, st, sourceStatement(t, domain.SourceStatement{
+		Source: "cveorg", SourceID: "CVE-2026-0003", CVEs: []string{"CVE-2026-0003"},
+	}, "2026-11-25T00:00:00Z", "2026-11-25T00:00:00Z"), at)
 
 	got, err := st.IndexNames(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[{CVE-2026-0001 [apache:httpd apache:http_server apache:tomcat] [npm/left-pad]} {CVE-2026-0004 [] [pypi/acme-lib]}]"
+	own := "2026-11-19 00:00:00 +0000 UTC"
+	want := "[{CVE-2026-0001 [apache:httpd apache:http_server apache:tomcat] [npm/left-pad] [vendor-a:httpd] [] true " + own + "}" +
+		" {CVE-2026-0003 [] [] [vendor-a:httpd] [] true " + own + "}" +
+		" {CVE-2026-0004 [] [pypi/acme-lib] [] [] true " + own + "}" +
+		" {CVE-2026-0005 [] [] [vendor-a:httpd] [] false 0001-01-01 00:00:00 +0000 UTC}]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("IndexNames = %v\n want %v", got, want)
 	}

@@ -106,6 +106,30 @@ func TestOwnRecordOf(t *testing.T) {
 	}
 }
 
+// The names of a record that only names a CVE tie while the CVE is new: no own record yet, or
+// an own record published inside the window. An own record with no readable date does not.
+func TestNamingRecordNamesTie(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name   string
+		hasOwn bool
+		own    time.Time
+		want   bool
+	}{
+		{"no own record yet", false, time.Time{}, true},
+		{"own record of yesterday", true, now.Add(-24 * time.Hour), true},
+		{"own record just inside the window", true, now.Add(-NamingRecordNamesWindow + time.Second), true},
+		{"own record exactly the window old", true, now.Add(-NamingRecordNamesWindow), false},
+		{"own record of last year", true, now.AddDate(-1, 0, 0), false},
+		{"own record with no readable date", true, time.Time{}, false},
+	}
+	for _, c := range cases {
+		if got := NamingRecordNamesTie(c.hasOwn, c.own, now); got != c.want {
+			t.Errorf("%s: tie = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestEnrichmentBackoff(t *testing.T) {
 	want := map[int]time.Duration{
 		0:  5 * time.Minute, // read as the first failure
