@@ -109,6 +109,15 @@ advisory's names only while the CVE is new; that is built (section 17.3, reading
 look on the VM passed the same day** (task 7.5): the ties on a Red Hat package name fell from
 8,583 to 1,475.
 
+**Step I8 part 1 is built (2026-12-07), on the owner's go of that day ("go I8")** — the
+Knowledge half of D9: every state a tie enters is recorded once, ever, in a new table
+(migration 20, seeded with today's states so switching on replays nothing), and the event
+`knowledge.psirt_associated.v1` is published for what the owner's O7 answer tells: a match, a
+name a person confirmed, a verdict that got worse. One admin-only route tells a tie's state
+again, with a reason. **Nothing consumes the event yet**: Communication's subscription and route
+are part 2. What was built and every reading made while building it are in **section 18**;
+its VM check is open (task 8.10, part-1 half).
+
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
 outcomes its own locking protocol forbids: an in-flight assessment was said to *discard* when an
@@ -4897,6 +4906,85 @@ advisory adds such a tie indirectly: it brings an old CVE into the index, the qu
 CVE's own record, and the own record's names tie like any line. The change of reading 12 does
 not touch them, by design (own-record names always tie). Whether to limit them too is left to
 the owner (`PSIRT-ADVISORY-TIES-1`). Such a tie opens no Finding and raises no case signal.
+
+## 18. Step I8 (part 1) as built (2026-12-07)
+
+Built on the owner's go of 2026-12-07 ("go I8"). What the step adds was shown to the owner the
+same day, in two parts: **part 1 (this section)** is Knowledge's half of D9, the state entries
+and the event; **part 2** is Communication's subscription and route, so that somebody is told.
+**O7 was answered 2026-12-04, all six dimensions as proposed** (section 5), and every rule below
+is that answer. **No reading here changes section 4.** Where one looks wrong, it is the code that
+changes.
+
+### 18.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The state keys, what is told (O7), the event payload, a request to tell a state again | `internal/knowledge/domain/psirt_announce.go` |
+| The state-entry table, seeded with the state every tie is in today | `internal/knowledge/adapters/store/migrations/000020_psirt_association_states.up.sql` |
+| The entries and the event in the pass that writes the ties, and in the assessment that changes a verdict | `internal/knowledge/adapters/store/psirt_announce.go`, `psirt_candidates.go` (`ApplyAssociationChanges`), `store.go` (`updateOccurrence`) |
+| The event's checked-in schema, pinned in `schemaRefByEventType`, and its contract test | `internal/knowledge/adapters/store/schemas/knowledge.psirt_associated.v1.schema.json`, `store.go`, `contract_test.go` |
+| Tell one tie's state again: `POST /psirt/associations/{id}/announce`, admin only, with a reason | `api/knowledge.openapi.yaml`, `internal/knowledge/app/psirt_announce.go`, `internal/knowledge/adapters/http/psirt_announce.go`, `internal/dashboard/proxy/gate.go` |
+| The tie's own id on `GET /psirt/associations` (`association_id`, additive), so a person can name it | `api/knowledge.openapi.yaml`, `internal/knowledge/app/psirt.go` |
+
+What is told, and what is only recorded:
+
+| A tie ... | Recorded | Told |
+| --- | --- | --- |
+| enters rung 1 (the engine's match) | `match`, and the verdict it holds as `verdict:<status>@<generation>` | **yes**, once, with the engine's word on the version |
+| enters rung 3 (a name a person confirmed) | `candidate:3` | **yes**, once |
+| enters rung 2 or 4 | `candidate:2` / `candidate:4` | no |
+| on rung 1, its verdict moves into affected, or from not affected to cannot tell, on a new assessment generation | `verdict:<status>@<generation>` | **yes**, with the status before |
+| on rung 1, its verdict moves the other way | the same | no |
+| flaps between two rungs, or is retired and comes back | nothing new: the state is already recorded | no |
+| is told again by a person | a new entry under the next number, with who and why | **yes**, marked as told again |
+
+### 18.2 Readings made while building
+
+1. **A verdict entry belongs to a tie, and the tie comes after the occurrence.** The engine
+   records an occurrence first; the matching pass (every `THEMIS_PSIRT_MATCH_INTERVAL`, 10
+   minutes by default) then ties it on rung 1. So an occurrence no tie holds records no verdict
+   entry, and the tie, when it enters `match`, records the verdict the occurrence holds then,
+   told by the match event itself and never a second time. The cost: a new match is told up to
+   one matching period after the engine found it.
+2. **A verdict entry is written only when the assessment mints a generation** (D9's write set,
+   items 5 and 6, in the transaction of items 1 to 4). A repeated assessment of the same inputs
+   writes nothing, and a detail-only correction, which resets the stamps and mints nothing,
+   records nothing either.
+3. **"Got worse" is read from the version status**, the reason code's (`VerdictReasonCode.Status`):
+   into `affected` from anything else, and `not_affected` back to `cannot_tell` (cleared to open).
+   A row from before reason codes reads `unknown`; `unknown` to `cannot_tell` is not told.
+4. **A candidate's verdict is not a verdict entry.** A tie on rung 2 or 3 the engine judges
+   affected opens an occurrence, the next pass moves the tie to rung 1, and `match` is told then.
+5. **Telling again tells the tie's current rung state**, never a verdict key, under
+   `announce_seq` 1, 2, ...; the database refuses such an entry with no actor or no reason. A
+   retired tie is refused (409): it has no state in force.
+6. **The seeding covers every tie, retired ones too** (with the rung they were retired on), so a
+   reactivation after the switch-on tells nothing it already held. The verdict seed reads the
+   status from the stored reason code in SQL, the same mapping as `VerdictReasonCode.Status`.
+7. **The subject** is the card when Knowledge holds one, as on `component_matched`; a candidate
+   with no card is ordered on `psirt-association:<id>`.
+8. **No product or project id on the wire**, as D9 says: part 2 resolves them from the release.
+9. **Governance reads the `knowledge` stream and ignores the new type** (its consumer's default
+   branch), checked before the event was added.
+
+### 18.3 Not done, on purpose
+
+1. **Nobody is told yet.** Communication's second subscription, the route to the release's
+   audience, and the delayed-never-dropped rule with its age on the health read are part 2.
+2. **No button for "tell again"** on the PSIRT pages; the route is called with `curl`
+   (`PSIRT-ANNOUNCE-GUI-1`).
+3. **No page for the entries.** `psirt_association_states` is read with SQL.
+
+### 18.4 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestAssociationStateKey`, `TestAnnouncesAssociationState`, `TestVerdictEscalates`, `TestNewAssociationAnnounced`, `TestNewReannounceRequest` | The closed key set, O7's rules, the payload and the refusal of a request with no reason |
+| `TestPSIRTAnnounce_StatesOverPostgres` | Over Postgres: a rung-4 tie is recorded and not told; rung 3 and rung 1 are told once; 4 to 3 is told with the rung before; a flap and a reactivation tell nothing; a cleared verdict is recorded and not told, open again on new inputs is told with the status before; the same verdict again writes nothing; telling again writes a new numbered entry and an event, refuses a retired tie and an unknown id; the database refuses an entry told again with no actor |
+| `TestMigration_PSIRTAssociationStates` | The seeding: every tie (a retired one too) and every rung-1 verdict, told to nobody; down and up; a pass after the seeding tells nothing |
+| `TestIntegrationContractV1_KnowledgeEvents` | The event validates against its checked-in schema, which is pinned |
+| `TestReannouncePSIRTAssociation`, `_Refusals`; the dashboard gate test | The route: admin only (also behind the GUI), the actor is the key, 400 / 404 / 409 / 503 |
 
 ## Appendix A — Review record
 

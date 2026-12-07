@@ -329,7 +329,7 @@ func (h *Handler) GetPSIRTAssociations(w http.ResponseWriter, r *http.Request, p
 	out := gen.PSIRTAssociations{Cve: cve.String(), Ties: make([]gen.PSIRTTie, 0, len(ties))}
 	for _, t := range ties {
 		item := gen.PSIRTTie{
-			ReleaseId: t.ReleaseID, ProductId: t.ProductID, ProductName: t.ProductName, ComponentKey: t.ComponentKey,
+			AssociationId: int64ptr(t.AssociationID), ReleaseId: t.ReleaseID, ProductId: t.ProductID, ProductName: t.ProductName, ComponentKey: t.ComponentKey,
 			Rung: t.Rung, Kind: gen.PSIRTTieKind(t.Kind), VersionStatus: gen.PSIRTTieVersionStatus(t.VersionStatus),
 			FirstAssociatedAt: t.FirstAssociatedAt,
 		}

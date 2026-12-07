@@ -37,6 +37,10 @@ const (
 	// so its subject is the release id; it is the only Knowledge event a consumer may read as
 	// "there is nothing more coming for this SBOM".
 	EventReleaseCorrelationCompleted = "knowledge.release_correlation_completed"
+	// EventPSIRTAssociated — a PSIRT tie entered a state worth telling (EDR-PSIRT-02 D9):
+	// a match, a name a person confirmed, or a verdict that got worse. Once per state, ever;
+	// its subject is the card when there is one, else the tie's own id.
+	EventPSIRTAssociated = "knowledge.psirt_associated"
 )
 
 // OutboxNote is one integration event queued for delivery in the aggregate's own

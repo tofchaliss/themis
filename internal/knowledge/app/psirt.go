@@ -265,6 +265,8 @@ func (s *PSIRTService) AlertsIn(ctx context.Context, q AlertQuery) (PSIRTResult,
 // alert groups into a match, ungrouped. A PSIRT case in Governance reads these when it gathers
 // the exposures of its issue (EDR-PSIRT-02 step I5).
 type PSIRTTie struct {
+	// AssociationID is the tie's own id, what a request to tell its state again names.
+	AssociationID     int64
 	ReleaseID         string
 	ProductID         string
 	ProductName       string
@@ -291,7 +293,7 @@ func (s *PSIRTService) Ties(ctx context.Context, cve string) ([]PSIRTTie, error)
 	for _, a := range ties {
 		code, pending := a.Answer()
 		out = append(out, PSIRTTie{
-			ReleaseID: a.Key.ReleaseID, ProductID: a.ProductID, ProductName: a.ProductName,
+			AssociationID: a.ID, ReleaseID: a.Key.ReleaseID, ProductID: a.ProductID, ProductName: a.ProductName,
 			ComponentKey: a.Key.ComponentKey, ComponentName: a.ComponentName, ComponentPURL: a.ComponentPURL,
 			ComponentIdentity: a.ComponentIdentity, Rung: a.Evidence.Rung, Kind: domain.RungKind(a.Evidence.Rung),
 			ReasonCode: code, VersionStatus: code.Status(), Pending: pending, FirstAssociatedAt: a.FirstAssociatedAt,
