@@ -62,6 +62,50 @@ func TestEnrichmentAfterAnswer(t *testing.T) {
 	}
 }
 
+// A record that only names a CVE waits for the CVE's own record and nothing else: found ends
+// the wait, whatever that record states; not found is asked again while the naming record is
+// young.
+func TestEnrichmentAfterNamed(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	advisory := func(published string) SourceStatement {
+		return SourceStatement{Source: "vendor-a", SourceID: "ADV-1", Status: SourceStatusPublished, Published: CanonicalTime(published)}
+	}
+	cases := []struct {
+		name      string
+		published string
+		found     bool
+		want      string
+	}{
+		{"found", "2026-12-01T00:00:00Z", true, EnrichDone},
+		{"not found, young", "2026-12-01T00:00:00Z", false, EnrichRecheck},
+		{"not found, exactly the window", "2026-11-03T12:00:00Z", false, EnrichDone},
+		{"not found, old", "2026-10-01T00:00:00Z", false, EnrichDone},
+		{"not found, no readable date", "soon", false, EnrichDone},
+	}
+	for _, c := range cases {
+		state, next := EnrichmentAfterNamed(advisory(c.published), c.found, now)
+		if state != c.want {
+			t.Errorf("%s: state = %s, want %s", c.name, state, c.want)
+		}
+		if wantNext := state == EnrichRecheck; wantNext != next.Equal(now.Add(EnrichRecheckEvery)) || (!wantNext && !next.IsZero()) {
+			t.Errorf("%s: next = %v", c.name, next)
+		}
+	}
+}
+
+// A record is a CVE's own when the CVE is its id, however either is spelled; an advisory that
+// names the CVE is not.
+func TestOwnRecordOf(t *testing.T) {
+	own := SourceStatement{Source: "nvd", SourceID: "CVE-2026-1"}
+	advisory := SourceStatement{Source: "vendor-a", SourceID: "ADV-1", CVEs: []string{"CVE-2026-1"}}
+	if !own.OwnRecordOf("CVE-2026-1") || !own.OwnRecordOf(" cve-2026-1 ") || own.OwnRecordOf("CVE-2026-2") {
+		t.Error("a record whose id is the CVE is its own record")
+	}
+	if advisory.OwnRecordOf("CVE-2026-1") || (SourceStatement{}).OwnRecordOf("") {
+		t.Error("a record that names the CVE, or has no id, is not its own record")
+	}
+}
+
 func TestEnrichmentBackoff(t *testing.T) {
 	want := map[int]time.Duration{
 		0:  5 * time.Minute, // read as the first failure

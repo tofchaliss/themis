@@ -541,17 +541,27 @@ section 15. Only the look on the VM (6.6) is open.)*
 
 ## Group 7 — I7 vendor advisories as a discovery source
 
-- [ ] 7.1 An advisory enters the same index as another source (D3.9): it lists its CVEs, and each
+- [x] 7.1 An advisory enters the same index as another source (D3.9): it lists its CVEs, and each
   becomes or updates an index line with the vendor's names and severity **beside the vendor as
   source**, never merged with NVD's. Built on the vendor feeds that exist
   (`internal/knowledge/adapters/feed/redhat_client.go`, `csafvex_client.go`, `vexfeed.go`).
-- [ ] 7.2 **One advisory is one source record with one history, however many CVEs it names**:
+  **Built 2026-12-07** for Red Hat's advisory list (`redhat_advisories.go`), behind its own
+  switch `THEMIS_PSIRT_ADVISORIES`; the vendor's severity word is kept as a word and starts an
+  alert only while no source has a score (O14, open). EDR section 17.
+- [x] 7.2 **One advisory is one source record with one history, however many CVEs it names**:
   stored once under `(vendor, advisory id)` with one index link per named CVE, never once per CVE.
   A revision that changes the named set is one new statement whose links are recomputed; the
   checkpoint and digest rules of I1 apply unchanged.
-- [ ] 7.3 `make check` and `make vet-tags` green.
+  **Built 2026-12-07** on the tables of I1, no migration. The enrichment queue takes such a
+  record as one item per CVE with one state per record (EDR 8.3 reading 20, built: 17.3
+  readings 6 and 7), and a line takes its dates from the CVE's own record (17.3 reading 8).
+- [x] 7.3 `make check` and `make vet-tags` green. (2026-12-07: vet-tags, lint, architecture
+  checks and the CI coverage gate green; domain and app at 100%.)
 - [ ] 7.4 VM check: an advisory starts an alert **before NVD has the details**, with the vendor's
   severity shown beside the vendor. Result recorded in the EDR as "Step I7 as built".
+  **The shape of the vendor's list was confirmed on the VM 2026-12-07** (EDR 17.6, part 1).
+  Open: the check on the merged build, which also measures how many "Name only" ties the
+  source adds (EDR 17.6, part 2).
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 

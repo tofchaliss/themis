@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/themis-project/themis/internal/kernel/value"
 	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
@@ -121,6 +122,17 @@ type WorldLine struct {
 	// KnownExploited is the card's reconciled signal. It is stated only for a carded CVE:
 	// for a CVE with no card nobody has looked, which is not "not exploited".
 	KnownExploited bool
+	// NamedOnly reports that no source holds the CVE's own record: the line exists because a
+	// vendor advisory names the identifier (EDR-PSIRT-02 D2). Its Published is then the
+	// advisory's date, which is all that is known, and never the CVE's.
+	NamedOnly bool
+	// VendorSeverity is the highest severity WORD a live record states without a score (a
+	// vendor rates its advisory "important" and gives no number), and VendorSeveritySource the
+	// source that states it. It is the rating of the advisory, so for each CVE the advisory
+	// names it is an upper bound. Empty when no live record states such a word. It is never
+	// turned into a score.
+	VendorSeverity       string
+	VendorSeveritySource string
 }
 
 // WorldListing is the lines of a window plus what the reader must be told beside them.
@@ -251,9 +263,16 @@ func (s *WorldIndexService) listing(ctx context.Context, read func() ([]WorldRec
 	return out, nil
 }
 
-// buildLine puts one CVE's current source records side by side. The line's published date is
-// the earliest any live source states; its modified date the latest. ok is false when no
-// source has a live (published) record for the CVE.
+// buildLine puts one CVE's current source records side by side. ok is false when no source has
+// a live (published) record for the CVE.
+//
+// A record is either the CVE's OWN record (an NVD or a CVE.org record) or one that only names
+// the CVE (a vendor advisory, step I7). The line's dates are the CVE's: the earliest published
+// and the latest modified any live own record states. An advisory's date is the day a vendor
+// shipped a fix, often long after the CVE was published, so it is the line's date only while
+// no own record is stored, and the line then says so (NamedOnly). The same holds for the
+// summary. A score is shown beside its source whoever states it; a severity word with no score
+// is kept apart from the scores and never turned into one.
 func buildLine(cve string, recs []WorldRecord) (WorldLine, bool) {
 	sort.Slice(recs, func(i, j int) bool {
 		if recs[i].Statement.Source != recs[j].Statement.Source {
@@ -261,9 +280,16 @@ func buildLine(cve string, recs []WorldRecord) (WorldLine, bool) {
 		}
 		return recs[i].Statement.SourceID < recs[j].Statement.SourceID
 	})
-	line := WorldLine{PublishedCVE: PublishedCVE{CVE: cve}, FirstNamedBy: recs[0].FirstNamedBy, FirstNamedAt: recs[0].FirstNamedAt}
-	var cwes, refs []string
-	live := false
+	line := WorldLine{PublishedCVE: PublishedCVE{CVE: cve}, FirstNamedBy: recs[0].FirstNamedBy, FirstNamedAt: recs[0].FirstNamedAt, NamedOnly: true}
+	var (
+		cwes, refs                 []string
+		live, liveOwn              bool
+		namedPublished             time.Time
+		namedSummary               string
+		ownWaiting, namedWaiting   bool
+		wordRank                   int
+		ownModified, namedModified time.Time
+	)
 	for _, r := range recs {
 		st := r.Statement
 		src := LineSource{
@@ -271,33 +297,66 @@ func buildLine(cve string, recs []WorldRecord) (WorldLine, bool) {
 			Published: st.Published.Instant, Modified: st.Modified.Instant, FirstSeenAt: r.FirstSeenAt, LastSeenAt: r.LastSeenAt,
 		}
 		line.Sources = append(line.Sources, src)
+		own := st.OwnRecordOf(cve)
+		if own {
+			line.NamedOnly = false
+		}
 		if st.Status != domain.SourceStatusPublished {
 			continue
 		}
 		live = true
-		line.Incomplete = line.Incomplete || r.Waiting
+		if st.Score > line.Score {
+			line.Score, line.Severity, line.ScoreSource = st.Score, st.Severity, st.Source
+		}
+		if rank := severityRankOfWord(st.Severity); st.Score == 0 && rank > wordRank {
+			wordRank, line.VendorSeverity, line.VendorSeveritySource = rank, st.Severity, st.Source
+		}
+		cwes = append(cwes, st.CWEs...)
+		refs = append(refs, st.Affected...)
+		if !own {
+			namedWaiting = namedWaiting || r.Waiting
+			if st.Published.Ordered && (namedPublished.IsZero() || src.Published.Before(namedPublished)) {
+				namedPublished = src.Published
+			}
+			if src.Modified.After(namedModified) {
+				namedModified = src.Modified
+			}
+			if namedSummary == "" {
+				namedSummary = st.Summary
+			}
+			continue
+		}
+		liveOwn = true
+		ownWaiting = ownWaiting || r.Waiting
 		if st.Published.Ordered && (line.Published.IsZero() || src.Published.Before(line.Published)) {
 			line.Published = src.Published
 		}
-		if src.Modified.After(line.Modified) {
-			line.Modified = src.Modified
-		}
-		if st.Score > line.Score {
-			line.Score, line.Severity, line.ScoreSource = st.Score, st.Severity, st.Source
+		if src.Modified.After(ownModified) {
+			ownModified = src.Modified
 		}
 		if line.Summary == "" {
 			line.Summary = st.Summary
 		}
-		cwes = append(cwes, st.CWEs...)
-		refs = append(refs, st.Affected...)
 	}
 	if !live {
 		return WorldLine{}, false
+	}
+	// A record that only names the CVE waits for the CVE's own record, so once one is live
+	// nothing of the line is waited for on its account.
+	line.Modified, line.Incomplete = ownModified, ownWaiting
+	if !liveOwn {
+		line.Published, line.Modified, line.Summary, line.Incomplete = namedPublished, namedModified, namedSummary, namedWaiting
 	}
 	line.Weaknesses = domain.NormalizeCWEs(cwes...)
 	line.AffectedRefs = dedupeSorted(refs)
 	line.Affected = domain.AffectedNames(nil, line.AffectedRefs)
 	return line, true
+}
+
+// severityRankOfWord ranks a severity word a source stated: 4 critical, 3 high (a vendor's
+// "important"), 2 medium ("moderate"), 1 low, 0 for none or a word nobody knows.
+func severityRankOfWord(word string) int {
+	return severityRank(value.ParseSeverity(word))
 }
 
 func dedupeSorted(in []string) []string {

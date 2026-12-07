@@ -19,7 +19,7 @@ export function BandBadge({ band }: { band?: string }) {
   return <Badge tone={BAND_TONE[band] ?? "neutral"}>{band}</Badge>;
 }
 
-const SEVERITY_TONE: Record<string, Tone> = {
+export const SEVERITY_TONE: Record<string, Tone> = {
   critical: "crit",
   high: "serious",
   medium: "warn",

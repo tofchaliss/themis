@@ -131,6 +131,8 @@ type fakeWorldIndex struct {
 	carded    map[string]struct{}
 	exploited map[string]struct{}
 	waiting   map[string]bool
+	// advisories are records that only name their CVEs, as a vendor's advisory does.
+	advisories []app.WorldRecord
 }
 
 func (f fakeWorldIndex) EnrichCounts(context.Context) (app.EnrichCounts, error) {
@@ -189,7 +191,7 @@ func (f fakeWorldIndex) records() ([]app.WorldRecord, error) {
 		out = append(out, app.WorldRecord{CVE: r.CVE, Statement: st, FirstSeenAt: seen, LastSeenAt: seen, FirstNamedBy: "nvd", FirstNamedAt: seen,
 			Waiting: f.waiting[r.CVE]})
 	}
-	return out, nil
+	return append(out, f.advisories...), nil
 }
 
 func (f fakeWorldIndex) CardedCVEs(context.Context, []string) (map[string]struct{}, error) {
@@ -336,6 +338,56 @@ func TestGetPSIRTAlerts(t *testing.T) {
 	}
 	if s, _ := get(t, psirtServer(t, nil, false).URL+"/psirt/alerts"); s != http.StatusServiceUnavailable {
 		t.Errorf("no source = %d, want 503", s)
+	}
+}
+
+// EDR-PSIRT-02 I7: a CVE only a vendor's advisory names so far is an alert on the vendor's
+// severity word. The answer says the word and whose it is, says that no own record of the CVE
+// is stored, and states no score: none was made of the word. A scored CVE carries none of the
+// three.
+func TestGetPSIRTAlerts_AVendorWord(t *testing.T) {
+	now := feedClock{}.Now()
+	advisory, err := domain.NewSourceStatement(domain.SourceStatement{
+		Source: "vendor-a", SourceID: "ADV-1", CVEs: []string{"CVE-2026-7"}, Severity: "important",
+		Published: domain.CanonicalTime(now.Add(-2 * time.Hour).Format(time.RFC3339)), Affected: []string{"vendor-a:libbar"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &fakePublishedSrc{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now.Add(-time.Hour), Severity: "critical", Score: 9.8}}}
+	index := fakeWorldIndex{src: src, advisories: []app.WorldRecord{{
+		CVE: "CVE-2026-7", Statement: advisory, FirstSeenAt: now, LastSeenAt: now, FirstNamedBy: "vendor-a", FirstNamedAt: now, Waiting: true,
+	}}}
+	h := knhttp.NewHandler(app.NewReadService(fakeRepo{card: sampleCard(t), found: true}, fakeProjection{}),
+		app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).WithPSIRT(psirtFromIndex(index, true))
+	srv := httptest.NewServer(h.Router())
+	t.Cleanup(srv.Close)
+	status, body := get(t, srv.URL+"/psirt/alerts")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	var out struct {
+		Alerts []struct {
+			Cve                  string  `json:"cve"`
+			OriginalScore        float64 `json:"original_score"`
+			VendorSeverity       *string `json:"vendor_severity"`
+			VendorSeveritySource *string `json:"vendor_severity_source"`
+			NamedOnly            *bool   `json:"named_only"`
+		} `json:"alerts"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Alerts) != 2 {
+		t.Fatalf("alerts = %s", body)
+	}
+	if a := out.Alerts[0]; a.Cve != "CVE-2026-1" || a.VendorSeverity != nil || a.VendorSeveritySource != nil || a.NamedOnly != nil {
+		t.Errorf("a scored CVE = %+v", a)
+	}
+	a := out.Alerts[1]
+	if a.Cve != "CVE-2026-7" || a.OriginalScore != 0 || a.VendorSeverity == nil || *a.VendorSeverity != "important" ||
+		a.VendorSeveritySource == nil || *a.VendorSeveritySource != "vendor-a" || a.NamedOnly == nil || !*a.NamedOnly {
+		t.Errorf("a CVE only an advisory names = %+v: %s", a, body)
 	}
 }
 

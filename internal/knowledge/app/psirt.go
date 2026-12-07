@@ -102,6 +102,12 @@ type PSIRTAlert struct {
 	Incomplete bool
 	// KnownExploited is the card's signal, stated only when Carded (WorldLine).
 	KnownExploited bool
+	// NamedOnly, VendorSeverity and VendorSeveritySource are the line's (WorldLine, step I7):
+	// no source holds the CVE's own record yet, and the severity word a vendor gave its
+	// advisory without a score.
+	NamedOnly            bool
+	VendorSeverity       string
+	VendorSeveritySource string
 }
 
 // SeverityUnscored asks the alert for the rows it otherwise leaves out: a CVE no source has
@@ -168,7 +174,8 @@ func (s *PSIRTService) WithMatching(c *CandidateService) *PSIRTService {
 
 // Alerts lists the CVEs published in the last `days` days whose original score is at least
 // minSeverity ("critical" | "high" | "medium" | "low"; "" = "high"), sorted by score, then
-// newest first, each with the product components it is tied to.
+// newest first, each with the product components it is tied to. A CVE no source has scored is
+// listed at the severity word a vendor gave its advisory, when one did (alertRank).
 func (s *PSIRTService) Alerts(ctx context.Context, days int, minSeverity string) (PSIRTResult, error) {
 	return s.AlertsIn(ctx, AlertQuery{Days: days, MinSeverity: minSeverity})
 }
@@ -209,18 +216,20 @@ func (s *PSIRTService) AlertsIn(ctx context.Context, q AlertQuery) (PSIRTResult,
 	kept := make([]PSIRTAlert, 0, len(listing.Lines))
 	cves := make([]string, 0, len(listing.Lines))
 	for _, l := range listing.Lines {
-		// An unscored row is not an alert at any floor: the alert is about severity. It is
-		// listed only when the rows that are not complete are what was asked for.
+		// A row with no score and no vendor rating is not an alert at any floor: the alert
+		// is about severity. It is listed only when the rows that are not complete are what
+		// was asked for.
 		if unscored {
 			if l.Score != 0 && !l.Incomplete {
 				continue
 			}
-		} else if severityRankOf(l.Score) < floor {
+		} else if alertRank(l.Score, l.VendorSeverity) < floor {
 			continue
 		}
 		kept = append(kept, PSIRTAlert{PublishedCVE: l.PublishedCVE, ScoreSource: l.ScoreSource,
 			Sources: l.Sources, FirstNamedBy: l.FirstNamedBy, FirstNamedAt: l.FirstNamedAt,
-			Incomplete: l.Incomplete, KnownExploited: l.KnownExploited})
+			Incomplete: l.Incomplete, KnownExploited: l.KnownExploited,
+			NamedOnly: l.NamedOnly, VendorSeverity: l.VendorSeverity, VendorSeveritySource: l.VendorSeveritySource})
 		cves = append(cves, l.CVE)
 	}
 	ties, err := s.ties.ActiveAssociations(ctx, cves)
@@ -235,6 +244,11 @@ func (s *PSIRTService) AlertsIn(ctx context.Context, q AlertQuery) (PSIRTResult,
 		kept[i].Matches = matchesOf(byCVE[kept[i].CVE])
 	}
 	sort.SliceStable(kept, func(i, j int) bool {
+		// The band first, so a row a vendor rated without a score sits with its band and
+		// below every scored row of it; among scored rows this is the order by score.
+		if ri, rj := alertRank(kept[i].Score, kept[i].VendorSeverity), alertRank(kept[j].Score, kept[j].VendorSeverity); ri != rj {
+			return ri > rj
+		}
 		if kept[i].Score != kept[j].Score {
 			return kept[i].Score > kept[j].Score
 		}
@@ -367,7 +381,23 @@ func severityFloor(min string) int {
 }
 
 func severityRankOf(score float64) int {
-	switch value.SeverityFromCVSSScore(score) {
+	return severityRank(value.SeverityFromCVSSScore(score))
+}
+
+// alertRank is the band a line is listed at: the band of its score, and for a line no source
+// has scored the band of the severity word a vendor gave its advisory (EDR-PSIRT-02 step I7).
+// A score always wins: the word is the rating of a whole advisory, an upper bound for each CVE
+// it names, and it counts only while nothing better is known. A false alarm is the accepted
+// direction of the alert.
+func alertRank(score float64, vendorSeverity string) int {
+	if score > 0 {
+		return severityRankOf(score)
+	}
+	return severityRankOfWord(vendorSeverity)
+}
+
+func severityRank(sev value.Severity) int {
+	switch sev {
 	case value.SeverityCritical:
 		return 4
 	case value.SeverityHigh:

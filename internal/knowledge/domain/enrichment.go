@@ -56,6 +56,19 @@ func EnrichmentAfterAnswer(target SourceStatement, answer *SourceStatement, now 
 	return EnrichRecheck, now.Add(EnrichRecheckEvery)
 }
 
+// EnrichmentAfterNamed decides the same for ONE CVE that a waiting record only names (a vendor
+// advisory; SourceStatement.OwnRecordOf is false) once the second source was asked about that
+// CVE without an error. What is wanted there is the CVE's own record, whatever it states: its
+// date is what tells a new CVE from an old one an advisory of today fixes. So a record that
+// was found ends the wait for that CVE. One that was not is asked for again after
+// EnrichRecheckEvery while the naming record is young, by the rule of EnrichmentAfterAnswer.
+func EnrichmentAfterNamed(target SourceStatement, found bool, now time.Time) (state string, next time.Time) {
+	if found || !target.Published.Ordered || now.Sub(target.Published.Instant) >= EnrichRecheckWindow {
+		return EnrichDone, time.Time{}
+	}
+	return EnrichRecheck, now.Add(EnrichRecheckEvery)
+}
+
 // EnrichmentBackoff is the wait after the given number of failed lookups in a row (1 = the
 // first failure): five minutes, doubling, at most six hours.
 func EnrichmentBackoff(failures int) time.Duration {

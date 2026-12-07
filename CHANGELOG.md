@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Knowledge: vendor advisories as a source of the PSIRT index** (EDR-PSIRT-02 step I7,
+  section 17). With `THEMIS_PSIRT_ADVISORIES=redhat` (empty by default; it needs
+  `THEMIS_PSIRT_INGEST_ENABLED=1` and is one more outbound read, of Red Hat's public list of
+  security advisories under `THEMIS_REDHAT_URL`), each advisory is stored once as Red Hat's own
+  record with one link per CVE it names. `GET /psirt/alerts` gains three optional fields per
+  alert: `vendor_severity` and `vendor_severity_source` (the severity word a vendor gave its
+  advisory, kept as a word and never turned into a score) and `named_only` (no source holds
+  the CVE's own record yet; the date shown is the advisory's). A CVE no source has scored is
+  listed at the band of the vendor's word ("important" counts as high, "moderate" as medium);
+  a score always wins. A CVE that only an advisory names is asked about at CVE.org by the
+  enrichment queue, and its own date is used once it is stored, so an old CVE that a new
+  advisory fixes does not read as new. The advisory's package names make "Name only" matches,
+  which are never judged by themselves. The list cannot be read by change date, so the last 14
+  days are read again once a day. No table and no migration.
+- **GUI: the vendor's rating on the PSIRT card.** A row a vendor rated shows the word beside
+  the vendor: under the score when there is one, in place of it when no source has scored the
+  CVE yet. A "named only" mark says that the CVE's own record is not stored yet.
 - **Knowledge: CVE.org fills in a missing version range when a card is fetched**
   (`PSIRT-GATHER-RANGE-1`, EDR-PSIRT-02 section 16). For a new CVE, NVD often states no version
   range yet, and the engine then answers "cannot tell" for every match. The gather (the

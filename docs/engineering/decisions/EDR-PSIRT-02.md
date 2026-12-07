@@ -92,6 +92,18 @@ in **section 16**. **Its VM check passed 2026-12-05** (section 16.7): CVE.org ga
 of the 84 fetched cards that stated none, and on the cards it filled the engine now answers 82
 of every 100 matches by arithmetic.
 
+**Step I7 is built (2026-12-07), on the owner's go of 2026-12-04 for I4 to I7** — vendor
+advisories as one more source of the world index (D3 item 9). Knowledge reads Red Hat's public
+list of security advisories; one advisory is one stored record that names its CVEs, never a
+copy per CVE. The vendor's severity word is shown beside the vendor and is never turned into a
+score. A CVE that only an advisory names is asked about at CVE.org, and its own date is used
+once it is known, so an old CVE does not read as new. No new table; three optional fields on
+the alert; one new setting, off by default; one more outbound read. It raises **O14** (does a
+vendor's word start an alert when no source has a score), built as proposed and open for the
+owner. What was built and every reading made while building it are in **section 17**. **The
+shape of Red Hat's list was confirmed on the VM on 2026-12-07** (section 17.6, part 1); **the
+rest of its VM check (task 7.4) is not done yet.**
+
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
 outcomes its own locking protocol forbids: an in-flight assessment was said to *discard* when an
@@ -2414,6 +2426,7 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
 | O12 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: accepted as non-retroactive.** Whether a change that binds **from its own commit onward** is accepted, or whether an administrative **lowering** in particular must reach **backwards** (D9's lock-order rule) | **Accept it as non-retroactive.** Because the lock order decides, the verdict and the notification that an assessment commits while an input advance, a fence advance or a rollback is still *waiting* behind it **stand** afterwards (regression cases 2a, 4b, 5a and 6e-i). Reaching backwards would need a defined scope — which occurrences, how far back — and would have to un-send notifications that are already out, which nothing in this design can do. The repair the design has is the re-judge sweep, which already revisits those occurrences and judges them at the pinned generation. **The alternative is defensible** if a rollback is meant to erase what the rolled-back logic concluded, and that is the owner's call |
 | O13 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: 2s, 3 and 5s.** The defaults of the three bounds of D9's commit protocol | `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` **2s** · `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` **3** · `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` **5s**, then retry with backoff. Reason, per parameter, in D9's bounds table: an assessment that gives up loses only a recomputation, so it waits briefly and discards; a writer that gives up defers the truth, so it waits longer and retries. They are operations settings, changeable later without a contract change; what is asked is only that the starting values are the owner's and not an implementer's |
+| O14 | **New with step I7 (2026-12-07) — OPEN; built as proposed.** Whether a vendor's severity word starts an alert for a CVE **no source has scored** | **Yes, at the band the word stands for** (`critical`; `important` as high; `moderate` as medium; `low`), **only while no source states a score**; a score always wins. Reason: this is the case I7 exists for — the vendor ships a fix and rates it before NVD or the CNA has scored the CVE, and a floor that reads scores alone would not list it. The word is the rating of the **whole advisory**, so for one CVE of it an upper bound; it is shown as the vendor's word beside the vendor and never as a score. **Alternatives:** only when the advisory names one CVE (the word is then that CVE's rating, and a many-CVE advisory starts nothing); or scores only, as before I7 (an unscored CVE is then found on the "unscored" view and nowhere else). Changing the answer is one function (`alertRank`) and its tests (section 17.3, reading 9) |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
@@ -2787,7 +2800,8 @@ row and changes no digest.
     reading 2, said once in SQL. The down migration sets every state back to `none`.
 20. **A record that names several CVEs would be one queue item per CVE with one state per
     record.** No such record waits today (an NVD record names one CVE). It has to be looked at
-    again when vendor advisories become a source (I7).
+    again when vendor advisories become a source (I7). *(Looked at and built with I7: section
+    17.3, readings 6 and 7.)*
 21. **The 6-hour answer memory of the read is gone** with the lookup. The 15-minute memory of
     the product inventory walk stays; that walk is still done on the page read.
 
@@ -4555,6 +4569,222 @@ What it shows:
 
 Not seen on the VM, and resting on tests: a failed read of CVE.org during a fetch, a retired
 card, and a card for which another source states a range first.
+
+## 17. Step I7 as built (2026-12-07)
+
+Built on the owner's go of 2026-12-04 for I4 to I7. What the step adds was shown to the owner on
+2026-12-05 and again on 2026-12-07, with one choice (**O14**, section 5) and a read-only probe
+of Red Hat's list for the VM. The probe's answer had not come back when the step was built, so
+the reader was written from Red Hat's published description of the list and reads it
+defensively (reading 3). **The answer came the same day and confirmed the shape** (17.6, part
+1); one small thing was changed for it (the first page is asked without a page number). The
+source is off by default.
+The step adds no table and no migration: the many-to-many link of D2 (`psirt_statement_cves`)
+was built for this in I1.
+**No reading here changes section 4.** Where one looks wrong, it is the code that changes.
+
+### 17.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The vendor's advisory list as a source of world records: one page of one slice, one record per advisory | `internal/knowledge/adapters/feed/redhat_advisories.go` |
+| The ingest worker for a source that cannot be walked by change date (`WithoutChangesWalk`) | `internal/knowledge/app/psirt_ingest.go` |
+| A CVE's own record against a record that only names it (`OwnRecordOf`), and what the queue does after a named CVE was asked about (`EnrichmentAfterNamed`) | `internal/knowledge/domain/sourcerecord.go`, `enrichment.go` |
+| The enrichment queue for a record that names several CVEs: one item per CVE, one state per record | `internal/knowledge/app/psirt_enrich.go`, `internal/knowledge/adapters/store/psirt_index.go` (`EnrichDue`) |
+| The index line: its dates from the CVE's own records, `named_only`, the vendor's severity word | `internal/knowledge/app/psirt_index.go` (`buildLine`) |
+| The alert: the floor and the order read the band (`alertRank`); three optional fields per alert, `vendor_severity`, `vendor_severity_source`, `named_only` | `internal/knowledge/app/psirt.go`, `api/knowledge.openapi.yaml`, `internal/knowledge/adapters/http/psirt.go` |
+| The switch and the second worker loop | `internal/knowledge/adapters/wiring/wiring.go`, `cmd/knowledge/main.go`, `deploy/node.env.example` (`THEMIS_PSIRT_ADVISORIES`) |
+| GUI: the vendor's word in the score cell, the "named only" mark, the vendor's name | `web/dashboard/src/components/psirt-card.tsx` |
+
+What a person sees on the PSIRT card:
+
+| What | How it reads |
+| --- | --- |
+| A CVE with a score, that a vendor also rated | The score and its source as before, and under it a small line, for example "Red Hat: important" |
+| A CVE no source has scored, that a vendor rated | The vendor's word where the score would be, in the colour of its band, with "Red Hat advisory, no score yet". Hovering names the advisories and says it is the rating of the whole advisory |
+| A CVE whose own record is not stored yet | A "named only" mark. The date shown is the advisory's |
+| The notes above the list | The advisory source is named like any other source when its worker has stored nothing yet, is behind or failed. The API's `coverage` states no `changes_up_to` for it |
+
+### 17.2 The life of one advisory
+
+1. On the worker's period (`THEMIS_PSIRT_POLL_INTERVAL`) the list is read in one-day slices by
+   release date, from the checkpoint to now. The first run reaches back
+   `THEMIS_PSIRT_BACKFILL_DAYS` (30).
+2. One row of the list becomes one statement: source `redhat`, the advisory id as the record's
+   id, the release time as published, the vendor's severity word, the CVE ids it names, and one
+   name `redhat:<package name>` per package it shipped. No score, no change date, no summary and
+   no package identity: the list states none, and none is made up.
+3. The statement is stored once under `(redhat, advisory id)`, with one link per named CVE. A
+   CVE the index has no line for gets one. A later read with the same content writes nothing; a
+   changed one (a CVE added) is one new statement with its links computed again (D3 item 9).
+4. The record has no score, so it waits in the enrichment queue. What it waits for is the own
+   record of each CVE it names (reading 7). A CVE whose own record is already stored costs no
+   lookup. For the others CVE.org is asked, and the answer is stored as CVE.org's own record.
+   The advisory's one state is written after the last of its CVEs (reading 6).
+5. The line of each named CVE now shows Red Hat beside the other sources. Its dates are the
+   CVE's own; while no own record is stored they are the advisory's, and the line says
+   `named_only` (reading 8).
+6. On the alert, a line with a score is listed by its score as before. A line no source has
+   scored is listed at the band of the vendor's word (reading 9, O14).
+7. The background matching ties the advisory's package names to the components of the estate as
+   "Name only" (rung 4). Such a tie is never judged by itself; a person's "Check" asks the
+   engine (D4, D5, reading 11).
+8. Once a day the last 14 days are read again, which is how a change to a released advisory is
+   seen (reading 5).
+
+### 17.3 Readings made while building
+
+1. **The source is the vendor, and the record's id is the advisory id.** The source key is
+   `redhat`; the id is the vendor's own, upper-cased. This is D2's key for a vendor record, and
+   it is what keeps an advisory apart from a CVE's own record whatever it names.
+2. **The list read is the slim one.** The Security Data API serves a list of advisories
+   (`csaf.json`) with, per advisory, its id, release time, severity word, CVEs and released
+   packages. That is all a source record holds. The full CSAF document of each advisory is not
+   read: it is one fetch per advisory, and the card path already reads the vendor's per-CVE
+   statements where the engine needs them. The list is under the base URL the per-CVE Red Hat
+   feed already uses (`THEMIS_REDHAT_URL`); it needs no key.
+3. **The reader does not trust what it could not see.** It asks by date a day wider on each
+   side than the slice and cuts the rows to the slice by their own release time, so it does not
+   matter whether the list reads its bounds as inclusive. It asks page after page until a page
+   brings no row it has not seen: that ends on an empty page, and it also ends when the list
+   ignores the page number. The first page is asked without a page number, so it is the list's
+   own first page whatever number the list gives it. More than 50 pages for one day is an
+   error, not a cut. An answer
+   that is not a list is an error the source's health shows. A release time with no zone is read
+   as UTC and a bare day as that day's first second; any other spelling is not a time.
+4. **A row with no id or no readable time is counted and gives no record.** The slice's total
+   then says a row was there. A row whose time is outside the slice belongs to another slice.
+5. **The list cannot be walked by change date, so there is no changes walk.** The worker runs
+   the publish walk only and keeps no changes checkpoint, so the coverage never claims that
+   changes were read. The daily reconcile reaches back at least 14 days for such a source
+   (`AdvisoryReconcileLookbackDays`) instead of 3. A change to an advisory released longer ago
+   is not seen (`PSIRT-ADVISORY-CHANGES-1`). The probe showed what a changes walk could be
+   built on: Red Hat publishes a list of changed advisory files with the time of each change,
+   and the advisory list answers for one advisory id.
+6. **Reading 20 of section 8.3, built: one queue item per named CVE, one state per record.**
+   The state of an advisory is written once in a pass, after the last of its CVEs was looked
+   at. One failed lookup makes the whole advisory wait with the usual backoff, whatever its
+   other CVEs answered. An advisory the pass's limit cut is left as it is: the next pass meets
+   it again, and what was answered is stored, so it costs no second lookup. Two advisories that
+   name one CVE cost one lookup in a pass. A pass that is cut off writes nothing on it.
+7. **What an advisory waits for is the CVE's own record, not a score.** For an NVD record the
+   queue asks for a score and names. For a record that only names a CVE it asks for that CVE's
+   own record, whatever it states, because its date is what tells a new CVE from an old one. A
+   record found ends the wait for that CVE. One not found is asked for again after a day while
+   the advisory is younger than 30 days, by the rule of I2.
+8. **The line's dates are the CVE's own.** An advisory of today often fixes a CVE published
+   long ago. Read as the line's date, the advisory's release day would list that CVE as
+   published today. So published, modified, the summary and "incomplete" come from the live
+   own records of the CVE (NVD's, CVE.org's). Only while none is stored do they come from the
+   records that name it, and the line then says `named_only`. This is the first time D2's
+   `named_only` occurs (section 7.3, reading 14). The window of a listing is cut on the line's
+   date, so once the own record of an old CVE is stored it leaves the "published" window.
+9. **A vendor's word is not a score, and it can start an alert (O14).** The word is kept as the
+   vendor stated it, in its own fields, beside the vendor. No number is made of it. For the
+   floor a line is ranked by its score when any source states one, and otherwise by the band of
+   the highest word a live record states: `critical`; `important` as high; `moderate` as
+   medium; `low`. The order is the band first, so a row rated by word sits with its band and
+   below every scored row of it. The word rates the whole advisory, so for one CVE of it an
+   upper bound, and the page says so. `min_severity=unscored` still lists such a row: a word is
+   not a score.
+10. **Only an advisory states a word without a score today.** NVD's and CVE.org's records carry
+    a severity word only as the band of their score. The rule is written for any source all
+    the same: it reads "a live record with a word and no score".
+11. **The names are package names, and that is all they are.** Each shipped build
+    (the list writes `name-epoch:version-release.arch`) gives `redhat:<name>`, once per name
+    however many architectures shipped; a bare version names nothing. No package
+    identity is made from it: the list names builds, not package URLs, and an identity made up
+    here would put the tie on a rung the source did not earn (D4). So an advisory's names tie
+    on rung 4 only and are never judged automatically. The card path is untouched: the per-CVE
+    Red Hat feed stays what tells the engine which build fixes what.
+12. **Every CVE an advisory names is tied by name, whatever its age.** The matching reads every
+    index line that has names. A Red Hat based estate carries many of the packages Red Hat's
+    advisories ship, so the number of "Name only" ties grows with this source, and it is not
+    known by how much before the VM check measures it (17.6, `PSIRT-ADVISORY-TIES-1`). What
+    bounds the effect on the views: a tie on rung 4 opens no Finding and raises no case signal;
+    a component the engine already matched keeps rung 1; and the default view lists only CVEs
+    published in the window.
+13. **Its own switch.** `THEMIS_PSIRT_ADVISORIES=redhat`, empty by default, and only with
+    `THEMIS_PSIRT_INGEST_ENABLED=1`: it is one more outbound host. The node logs whether it is
+    on. A vendor name it does not know is logged and ignored, never read as "off" in silence.
+    Switching it off again stops the reading and removes nothing: the stored advisories, their
+    lines and their ties stay, and the list then says the source is behind, which is true.
+14. **Every row is a published advisory.** The list states no status. An advisory that leaves
+    the list changes nothing on its stored record (D3 item 6).
+15. **A named id that is not a CVE id is left out of the named set.** An advisory that then
+    names no CVE is still one stored record, with no index line (D2: zero is legitimate).
+
+### 17.4 Not done, on purpose
+
+1. **No walk by change date** (reading 5, `PSIRT-ADVISORY-CHANGES-1`).
+2. **One vendor.** The generic CSAF directories of `THEMIS_VEXFEED_URLS` and the other distro
+   feeds are not read as advisory sources (`PSIRT-ADVISORY-VENDORS-1`).
+3. **No package identity from an advisory**, so no automatic version verdict for its names
+   (reading 11). The advisory's full CSAF document states product identifiers; reading it is
+   its own piece of work (`PSIRT-ADVISORY-IDENTITY-1`).
+4. **No advisory title or text.** The list states none; a `named_only` line has no summary
+   until the CVE's own record is stored.
+5. **No link from the page to the advisory.** The advisory ids are in the hover text only.
+6. **Nobody is told.** A new tie announces nothing until I8.
+7. **No history beyond the first run's 30 days** (`PSIRT-BACKFILL-1`, as for NVD).
+
+### 17.5 What the tests prove
+
+- **Domain** (100%): a record is a CVE's own only when the CVE is its id; after a named CVE
+  was asked about, found ends the wait, not found is asked again while the advisory is young,
+  and an old or undated advisory is done.
+- **Knowledge app** (100%): an advisory with three CVEs, one known, one found, one with no
+  record, is written once, as "ask again"; a CVE two advisories name is asked about once; one
+  failed lookup makes the whole advisory wait; an advisory cut by the limit is left as it is;
+  five failures in a row stop the pass and what was learned is still written; a cut-off pass
+  writes nothing. The line takes its dates from the own record and says `named_only` without
+  one; the highest word of an unscored line starts an alert at its band and a score wins. The
+  worker without a changes walk asks the publish walk only, keeps one checkpoint, reads 14
+  days again on the daily reconcile, and reports a failing slice.
+- **Feed** (the reader, 100%): the query, the cut to the slice, one record per advisory with
+  its CVEs and package names, the two rows that give no record, a list that ignores the page
+  number, a list that pages, and every refusal (the other walk, a status, a body that is not a
+  list, a short body, more than 50 pages, a server that is not there).
+- **Knowledge store** (integration, real Postgres): an advisory with three CVEs is three queue
+  items with one statement id, each saying how many CVEs the advisory names and whether the
+  CVE's own record is stored; it counts as one waiting record; one result ends its wait.
+- **Knowledge HTTP**: the three fields present for a CVE only an advisory names, absent for a
+  scored one.
+- **GUI** (`psirt-card.test.tsx`): the word in place of the score with the vendor and the
+  advisory ids, the small line under a real score, the "named only" mark, an unknown word shown
+  as it is. `npm run check` is green.
+
+`make vet-tags`, the lint, the architecture checks and the coverage gate of CI are green.
+
+### 17.6 VM check (task 7.4) — the shape of the list confirmed 2026-12-07, the rest not done yet
+
+**Part 1, the shape of the list — confirmed 2026-12-07.** Run by the owner on the test VM, read
+only, before the step was merged. What the live list answered:
+
+| Asked | Answer | What it means for the reader |
+| --- | --- | --- |
+| The fields of one row | the advisory id, the severity word, the release time, the CVEs, the released packages, and three fields the reader does not use (bug ids twice, a link to the full document) | The five fields the reader reads are there, under the names it expects |
+| The release time | a full time with its zone (`...T04:41:23Z`) | Read as it is. The two other spellings the reader accepts are not used by the list today |
+| The released packages | `name-epoch:version-release.arch`, one entry per architecture | The existing name rule gives the package name; the same name from several architectures is kept once |
+| CVEs in one advisory | of 12 advisories in 3 days, 5 name more than one CVE and one names 43; none names no CVE | One record with many links is the common case, not the rare one |
+| Severity words | `critical` and `important` in those 3 days | Words, as expected. Red Hat's own CVE list uses `critical`, `important`, `moderate`, `low` |
+| 30 days, 1,000 rows asked | exactly 1,000 came back | More than 1,000 advisories in 30 days, so one request cannot hold a first run. The reader asks one day at a time and pages |
+| `before`, and page 2 of 5 rows | 5 rows, all before the bound, newest first | The date bounds and the page number are honoured |
+| One advisory by its id | 1 row, the same id | A changed advisory could be read again by id (`PSIRT-ADVISORY-CHANGES-1`) |
+| The list of changed advisory files | about 33,000 lines, each a file name and the time of its last change | A changes walk has something to walk (`PSIRT-ADVISORY-CHANGES-1`) |
+| Red Hat's own CVE list, 3 days | 86 CVEs, every one with a score, 3 with an advisory | Red Hat scores CVEs long before it ships a fix. It is not read by this step (`PSIRT-REDHAT-CVE-LIST-1`) |
+
+One thing the probe could not tell is whether the list counts its pages from 1. The reader no
+longer depends on it: the first page is asked without a page number (reading 3).
+
+**Part 2, on the merged build — not done yet.** In this order:
+
+1. The ties per rung before the switch, as the number to compare with.
+2. The switch on and one run of the worker: the advisories stored, the links, the lines that
+   are `named_only`, and how the enrichment queue moves.
+3. The ties per rung after one matching pass (reading 12).
+4. The alert rows that carry a vendor's word, and whether any CVE is listed that no other
+   source had scored yet, which is what task 7.4 asks.
 
 ## Appendix A — Review record
 

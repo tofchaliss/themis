@@ -385,10 +385,16 @@ func (s *Store) IngestHealthRows(ctx context.Context) ([]app.IngestHealth, error
 
 // EnrichDue returns up to limit waiting records due at now, in the total order of D3.7: scored
 // before unscored; the record's own score, descending; published, descending; modified,
-// descending; the CVE id, ascending. A record that names several CVEs is one item per CVE.
+// descending; the CVE id, ascending. A record that names several CVEs is one item per CVE, and
+// each item says how many CVEs its record names and whether the CVE's own record (one whose
+// source id is the CVE id) is already stored by any source.
 func (s *Store) EnrichDue(ctx context.Context, now time.Time, limit int) ([]app.EnrichItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT st.statement_id, a.cve_id, st.content, st.enrichment_state, st.enrichment_failures
+		SELECT st.statement_id, a.cve_id, st.content, st.enrichment_state, st.enrichment_failures,
+		       (SELECT count(*) FROM psirt_statement_cves n WHERE n.statement_id = st.statement_id),
+		       EXISTS (SELECT 1 FROM psirt_statement_cves o
+		                 JOIN psirt_source_statements os ON os.statement_id = o.statement_id
+		                WHERE o.cve_id = a.cve_id AND os.superseded_at IS NULL AND upper(os.source_id) = a.cve_id)
 		  FROM psirt_source_statements st
 		  JOIN psirt_statement_cves a ON a.statement_id = st.statement_id
 		 WHERE st.superseded_at IS NULL
@@ -407,7 +413,7 @@ func (s *Store) EnrichDue(ctx context.Context, now time.Time, limit int) ([]app.
 			it      app.EnrichItem
 			content string
 		)
-		if err := rows.Scan(&it.StatementID, &it.CVE, &content, &it.State, &it.Failures); err != nil {
+		if err := rows.Scan(&it.StatementID, &it.CVE, &content, &it.State, &it.Failures, &it.Siblings, &it.HasOwnRecord); err != nil {
 			return nil, err
 		}
 		if it.Target, err = domain.ParseSourceStatement([]byte(content)); err != nil {

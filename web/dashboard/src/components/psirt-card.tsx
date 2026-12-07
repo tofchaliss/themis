@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SeverityCell } from "@/components/finding-bits";
+import { SEVERITY_TONE, SeverityCell } from "@/components/finding-bits";
 import { Paged } from "@/components/pager";
 import { Empty, ErrorPanel } from "@/components/states";
 import { ago, when } from "@/components/when";
@@ -196,6 +196,11 @@ function Table({
                   <td className="py-2 pr-3 pl-4" title={`from ${sourceName(a.score_source)}`}>
                     <SeverityCell severity={a.original_severity} score={a.original_score} />
                     <span className="block text-[11px] text-muted">{sourceName(a.score_source)}</span>
+                    <VendorRating a={a} beside />
+                  </td>
+                ) : a.vendor_severity ? (
+                  <td className="py-2 pr-3 pl-4">
+                    <VendorRating a={a} />
                   </td>
                 ) : (
                   <td className="py-2 pr-3 pl-4 text-xs text-muted" title="no source has stated a score for this CVE yet">
@@ -214,6 +219,15 @@ function Table({
                   {a.incomplete && (
                     <Badge tone="warn" className="mt-1 block w-fit" title="its record still waits for a second source; the score or the names may change">
                       incomplete
+                    </Badge>
+                  )}
+                  {a.named_only && (
+                    <Badge
+                      tone="neutral"
+                      className="mt-1 block w-fit"
+                      title="no source holds this CVE's own record yet: a vendor advisory names it. The date shown is the advisory's."
+                    >
+                      named only
                     </Badge>
                   )}
                 </td>
@@ -301,8 +315,41 @@ export function indexGaps(data: PSIRTAlerts | null | undefined, days: number, no
   return out;
 }
 
-// sourceName is how a source key is shown: CVE.org's key has no dot.
-export const sourceName = (source: string) => (source === "cveorg" ? "cve.org" : source);
+// sourceName is how a source key is shown: CVE.org's key has no dot, and a vendor has a name.
+export const sourceName = (source: string) => (source === "cveorg" ? "cve.org" : source === "redhat" ? "Red Hat" : source);
+
+// VENDOR_BAND is the band a vendor's severity word stands for; the word itself is what is shown.
+const VENDOR_BAND: Record<string, string> = { critical: "critical", important: "high", high: "high", moderate: "medium", medium: "medium", low: "low" };
+
+/** vendorAdvisories are the advisory ids of the vendor that rated the row, as its records state them. */
+export function vendorAdvisories(a: PSIRTAlert): string[] {
+  return asArray<NonNullable<PSIRTAlert["sources"]>[number]>(a.sources)
+    .filter((s) => s.source === a.vendor_severity_source && s.source_id.toUpperCase() !== a.cve.toUpperCase())
+    .map((s) => s.source_id);
+}
+
+/** The severity word a vendor gave its advisory, beside the vendor. It is the rating of the whole
+ * advisory, so for one CVE of it an upper bound, and it is never shown as a score. `beside` is the
+ * small form under a real score; without it the word stands where the score would. */
+function VendorRating({ a, beside }: { a: PSIRTAlert; beside?: boolean }) {
+  if (!a.vendor_severity) return null;
+  const vendor = sourceName(a.vendor_severity_source ?? "");
+  const ids = vendorAdvisories(a);
+  const title = `${vendor} rated its advisory ${a.vendor_severity}${ids.length ? ` (${ids.join(", ")})` : ""}. This is the rating of the whole advisory, not a score of this CVE.`;
+  if (beside) {
+    return (
+      <span className="block text-[11px] text-muted" title={title}>
+        {vendor}: {a.vendor_severity}
+      </span>
+    );
+  }
+  return (
+    <span title={title}>
+      <Badge tone={SEVERITY_TONE[VENDOR_BAND[a.vendor_severity] ?? ""] ?? "neutral"}>{a.vendor_severity}</Badge>
+      <span className="block text-[11px] text-muted">{vendor} advisory, no score yet</span>
+    </span>
+  );
+}
 
 // enrichmentNote says what the CVE.org queue still owes the list: how many records wait, and
 // whether the checks fail. Empty when nothing waits and nothing failed, or on an older node.

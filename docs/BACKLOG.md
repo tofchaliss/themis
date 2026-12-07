@@ -772,7 +772,17 @@ three angles, and two of them proposed fixes that would not have worked.
   two filters, and the completeness note of O9. No new table. **Its look on the VM is not
   done yet** (its API half passed 2026-12-04, EDR section 15.5). `PSIRT-GATHER-RANGE-1`: the
   owner chose CVE.org only, as a gap filler, and it is **built (2026-12-04, EDR section 16);
-  its VM check passed 2026-12-05 (section 16.7).** Next: I7.
+  its VM check passed 2026-12-05 (section 16.7).**
+  **Step I7 built 2026-12-07** (section 17): Red Hat's list of security advisories as one more
+  source of the world index, behind its own switch `THEMIS_PSIRT_ADVISORIES` (off by default).
+  One advisory is one stored record that names its CVEs. The vendor's severity word is shown
+  beside the vendor and never turned into a score; a CVE no source has scored is listed at the
+  band of the word (**O14, open for the owner**, built as proposed). A CVE that only an
+  advisory names is asked about at CVE.org and takes its own date once known. No table; three
+  optional fields on `GET /psirt/alerts`. **The shape of the vendor's list was confirmed on
+  the VM 2026-12-07** (section 17.6, part 1); **the rest of its VM check (task 7.4) is not done
+  yet.**
+  Next: I8 (not in the owner's go for I4 to I7).
 
 - [x] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
   2026-12-04, found by the I4 part 2 VM check, S2). The fetch asks NVD and Red Hat. For a new
@@ -939,6 +949,46 @@ three angles, and two of them proposed fixes that would not have worked.
   asks CVE.org again about every stored CVE.org record, at the queue's pace, so the identity
   is stored for the history too. It belongs with `PSIRT-BACKFILL-1` (one history run, not
   two). EDR-PSIRT-02 section 9.3, readings 3 and 4.
+
+- [ ] **A change to an advisory released more than 14 days ago is not seen** (id
+  `PSIRT-ADVISORY-CHANGES-1`, 2026-12-07, left out of I7 on purpose, S3). The vendor's advisory
+  list cannot be walked by change date, so the worker reads by release date only and reads the
+  last 14 days again once a day. An advisory that gains a CVE or changes its severity later
+  than that keeps its old statement. Red Hat publishes a list of changed advisory files with
+  the time of each change (`changes.csv` of its CSAF directory, about 33,000 lines on
+  2026-12-07), and the advisory list answers for one advisory id (both seen on the VM that
+  day). A changes walk over the first, with the advisory then read again by its id, would
+  close this. EDR-PSIRT-02 section 17.3, reading 5, and 17.6.
+
+- [ ] **Red Hat's own CVE list is not a PSIRT source** (id `PSIRT-REDHAT-CVE-LIST-1`,
+  2026-12-07, seen in the I7 probe, feature). Red Hat lists the CVEs it tracks with its own
+  score and severity, most of them long before an advisory ships: in 3 days, 86 CVEs, all
+  scored, 3 with an advisory. Read as a source it would give a vendor score beside NVD's for a
+  CVE NVD has not scored yet. It is one more outbound read and one more reader behind
+  `app.WorldSource`; its records would be the CVE's own (keyed by the CVE id). EDR-PSIRT-02
+  section 17.6.
+
+- [ ] **How many "Name only" ties do vendor advisories add** (id `PSIRT-ADVISORY-TIES-1`,
+  2026-12-07, to be measured by the I7 VM check, S3 until measured). The matching ties every
+  index line that has names, and an advisory names packages a Red Hat based estate carries, for
+  every CVE it fixes, however old. Such a tie is rung 4: it opens no Finding, raises no case
+  signal and is not judged by itself, and the default view lists only CVEs published in the
+  window. But the "newly associated" view and the tie counts grow with it. If the measured
+  number drowns the views: tie an advisory's names only for a CVE that is `named_only` or in
+  the alert window, or keep them off the associated view. EDR-PSIRT-02 section 17.3, reading 12.
+
+- [ ] **An advisory gives no package identity, so its names are never judged automatically**
+  (id `PSIRT-ADVISORY-IDENTITY-1`, 2026-12-07, left out of I7 on purpose, feature). The list
+  names builds, not package URLs, so an advisory ties on rung 4 only. The full CSAF document of
+  an advisory states product identifiers; reading it (one fetch per advisory) would give rung
+  2 ties and with them the automatic card fetch and the engine's version verdict. EDR-PSIRT-02
+  section 17.3, reading 11.
+
+- [ ] **Only Red Hat's advisories are a PSIRT source** (id `PSIRT-ADVISORY-VENDORS-1`,
+  2026-12-07, left out of I7 on purpose, feature). `THEMIS_PSIRT_ADVISORIES` knows one vendor.
+  The generic CSAF directories of `THEMIS_VEXFEED_URLS` and the other distro feeds are read for
+  cards only. Each further vendor is one more reader behind the same port (`app.WorldSource`)
+  and one more name of the setting. EDR-PSIRT-02 section 17.4.
 
 - [ ] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
   on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an

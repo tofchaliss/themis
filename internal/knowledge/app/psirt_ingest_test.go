@@ -373,6 +373,59 @@ func TestPSIRTIngest_ErrorsStopTheRun(t *testing.T) {
 	}
 }
 
+// A source with no walk by change date (a vendor's advisory list) is walked by publish date
+// only: the source is never asked for the other walk and no changes checkpoint is kept, so the
+// coverage never claims that changes were read. The daily reconcile then reaches back two
+// weeks at least, because the re-read is the only way a later change of a record is seen.
+func TestPSIRTIngest_WithoutChangesWalk(t *testing.T) {
+	now := day(20)
+	st := newIngestStore()
+	st.checkpoints[app.WalkPublished] = app.IngestCheckpoint{Source: "vendor-a", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: now.Add(-time.Hour)}
+	st.health = &app.IngestHealth{Source: "vendor-a", LastReconciledAt: day(18)}
+	src := &ingestSource{}
+	rep, err := app.NewPSIRTIngestService("vendor-a", src, st, &movingClock{now: now}, 30, 2).WithoutChangesWalk().WithPause(noPause).RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Reconciled || rep.Slices != app.AdvisoryReconcileLookbackDays || !rep.PublishedUpTo.Equal(now) || !rep.ChangesUpTo.IsZero() {
+		t.Fatalf("report = %+v", rep)
+	}
+	for i, c := range src.calls {
+		if c.walk != app.WalkPublished || !c.from.Equal(day(6+i)) {
+			t.Fatalf("call %d = %+v, want the publish walk from day %d", i, c, 6+i)
+		}
+	}
+	if _, kept := st.checkpoints[app.WalkModified]; kept || len(st.saves) != 1 || st.saves[0].Walk != app.WalkPublished {
+		t.Errorf("only the publish checkpoint is kept: %+v", st.saves)
+	}
+
+	// The first run backfills by publish date and keeps no changes checkpoint either.
+	st, src = newIngestStore(), &ingestSource{}
+	rep, err = app.NewPSIRTIngestService("vendor-a", src, st, &movingClock{now: now}, 3, 0).WithoutChangesWalk().WithPause(noPause).RunOnce(context.Background())
+	if err != nil || !rep.FirstBackfill || rep.Slices != 3 || len(st.checkpoints) != 1 {
+		t.Fatalf("first run: %+v, %v, checkpoints %v", rep, err, st.checkpoints)
+	}
+
+	// A lookback that is already longer is kept.
+	st, src = newIngestStore(), &ingestSource{}
+	st.checkpoints[app.WalkPublished] = app.IngestCheckpoint{Source: "vendor-a", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: now}
+	rep, err = app.NewPSIRTIngestService("vendor-a", src, st, &movingClock{now: now}, 30, 16).WithoutChangesWalk().WithPause(noPause).RunOnce(context.Background())
+	if err != nil || rep.Slices != 16 {
+		t.Fatalf("longer lookback: %+v, %v", rep, err)
+	}
+
+	// A failing slice ends the run with the checkpoint where it was.
+	srcErr := errors.New("status 503")
+	st = newIngestStore()
+	st.checkpoints[app.WalkPublished] = app.IngestCheckpoint{Source: "vendor-a", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: day(19)}
+	st.health = &app.IngestHealth{Source: "vendor-a", LastReconciledAt: now}
+	failing := &ingestSource{page: func(pageCall, int) (app.WorldPage, error) { return app.WorldPage{}, srcErr }}
+	rep, err = app.NewPSIRTIngestService("vendor-a", failing, st, &movingClock{now: now}, 30, 2).WithoutChangesWalk().WithPause(noPause).RunOnce(context.Background())
+	if !errors.Is(err, srcErr) || !rep.PublishedUpTo.Equal(day(19)) || st.health.ConsecutiveFailures != 1 {
+		t.Fatalf("failing slice: %+v, %v, health %+v", rep, err, st.health)
+	}
+}
+
 func TestPSIRTIngest_DefaultsAndPause(t *testing.T) {
 	now := day(10)
 	st := newIngestStore()

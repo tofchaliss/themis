@@ -129,9 +129,15 @@ paths:
         is never complete beyond its coverage. The read asks no source anything: what NVD left
         without a score or names is asked of CVE.org by a background queue (EDR-PSIRT-02 I2), and
         `enrichment` says how many stored records still wait for that answer. No Themis score:
-        the team assesses after the alert and the engine decides. Unscored CVEs are listed only
-        with `min_severity=unscored`, which lists the CVEs no source has scored yet and the ones
-        whose record still waits for its second source (`incomplete`). `window` says which date
+        the team assesses after the alert and the engine decides. A CVE no source has scored is
+        listed at a floor only when a vendor rated its advisory with a severity word
+        (`vendor_severity`, EDR-PSIRT-02 I7; "important" counts as high, "moderate" as medium):
+        the word is the rating of the whole advisory, so an upper bound for each CVE it names,
+        and a score always wins over it. `named_only` says that no source holds the CVE's own
+        record yet and the row exists because an advisory names the identifier; its `published`
+        is then the advisory's date. `min_severity=unscored` lists the CVEs no source has scored
+        yet (a vendor's word is not a score, so those stay listed there too) and the ones whose
+        record still waits for its second source (`incomplete`). `window` says which date
         the `days` count: `published` (the default; when the world published the CVE), `updated`
         (a source changed its record after publishing it) or `associated` (the CVE was first
         tied to one of the estate's components, whenever it was published). `known_exploited` is
@@ -1089,6 +1095,22 @@ components:
         score_source:
           type: string
           description: Which stored source stated original_score, the highest of the line (nvd, cveorg).
+        vendor_severity:
+          type: string
+          description: >-
+            The highest severity word a live source record states WITHOUT a score, as the source
+            wrote it in lower case (a vendor's "critical", "important", "moderate", "low"). It is
+            the rating of the vendor's advisory, so for each CVE the advisory names it is an
+            upper bound, and it is never turned into a score. Absent when no record states one.
+        vendor_severity_source:
+          type: string
+          description: The source that stated vendor_severity (for example redhat).
+        named_only:
+          type: boolean
+          description: >-
+            True when no source holds this CVE's own record and the row exists because a vendor
+            advisory names the identifier (EDR-PSIRT-02 D2). `published` is then the advisory's
+            date, not the CVE's. Absent when a source holds the CVE's own record.
         sources:
           type: array
           items:

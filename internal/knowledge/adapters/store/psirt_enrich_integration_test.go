@@ -355,3 +355,40 @@ func TestMigration_EnrichmentBackfill(t *testing.T) {
 		t.Errorf("down leaves %d rows waiting", n)
 	}
 }
+
+// EDR-PSIRT-02 I7 on real Postgres: a vendor advisory waits as one item per CVE it names, all
+// with the one statement id, each saying how many CVEs the advisory names and whether the
+// CVE's own record is already stored. One result ends the wait for all of them.
+func TestEnrichQueue_AnAdvisoryIsOneItemPerCVE(t *testing.T) {
+	pool := newPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	advisory := sourceStatement(t, domain.SourceStatement{Source: "vendor-a", SourceID: "ADV-1", Severity: "important",
+		CVEs: []string{"CVE-2026-9503", "CVE-2026-9501", "CVE-2026-9502"}, Affected: []string{"vendor-a:product-a"}}, "2026-12-02T00:00:00Z", "")
+	applyWaiting(t, st, advisory, at)
+	// The own record of one of the three is already stored, complete, so it does not wait.
+	applyWaiting(t, st, sourceStatement(t, domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-9501", CVEs: []string{"CVE-2026-9501"},
+		Score: 8.0, Affected: []string{"vendor-a:product-a"}}, "2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z"), at)
+
+	items, err := st.EnrichDue(ctx, at, 100)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("items = %+v, %v", items, err)
+	}
+	for i, it := range items {
+		cve := fmt.Sprintf("CVE-2026-950%d", i+1)
+		if it.CVE != cve || it.StatementID != items[0].StatementID || it.Siblings != 3 || it.HasOwnRecord != (i == 0) ||
+			it.Target.SourceID != "ADV-1" || it.Target.OwnRecordOf(cve) {
+			t.Errorf("item %d = %+v", i, it)
+		}
+	}
+	if c, err := st.EnrichCounts(ctx); err != nil || c != (app.EnrichCounts{Pending: 1}) {
+		t.Fatalf("the advisory is one waiting record: %+v, %v", c, err)
+	}
+	if err := st.SaveEnrichResult(ctx, app.EnrichResult{StatementID: items[0].StatementID, State: domain.EnrichDone, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dueCVEs(t, st, at.Add(time.Hour), 100); len(got) != 0 {
+		t.Errorf("after its one result the advisory no longer waits: %v", got)
+	}
+}
