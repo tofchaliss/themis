@@ -450,7 +450,7 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 	judge := app.NewCandidateJudgeService(st, st, gather, st, evClient, st, sysClock{}, gatherLimit).
 		WithInferredBridge(!verdict.DisableInferredBridge).
 		WithMaxDiscards(verdict.MaxDiscards)
-	handler := knhttp.NewHandler(read, health).WithFence(fence).WithCandidateJudge(judge).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{}))
+	handler := knhttp.NewHandler(read, health).WithFence(fence).WithCandidateJudge(judge).WithGather(gather).WithPublished(published).WithPSIRT(psirtSvc).WithAliases(aliases).WithScanner(scanSvc).WithSanity(st).WithRatings(ratings).WithBulletins(app.NewBulletinService(st, idGen{}, sysClock{})).WithAnnounce(app.NewAnnounceService(st, sysClock{}))
 	kn := Knowledge{
 		Handler:     handler.Router(),
 		PSIRTWarm:   handler.WarmPSIRT,

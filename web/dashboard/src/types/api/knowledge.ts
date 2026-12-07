@@ -121,6 +121,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/associations/{id}/announce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tell one tie's current state again (admin only, EDR-PSIRT-02 D9 operation 1). A state a tie enters is told once, ever: a tie that flaps or comes back from retirement tells nothing twice. This is the one way out, for a tie whose exposure changed in a way the engine cannot see: it records a new entry with who asked and the required reason, and publishes `knowledge.psirt_associated` once more, marked as told again. Never a rule and never a sweep: one tie per call. The actor is the authenticated key. 400 when the reason is missing, 403 for a key without the admin scope, 404 when no tie has the id, 409 when the tie is retired, 503 when it is not wired on this node. */
+        post: operations["reannouncePSIRTAssociation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/checks": {
         parameters: {
             query?: never;
@@ -499,6 +516,27 @@ export interface components {
             /** @description Whether the stored matches already follow the statement. False when the background matching has not completed since the node started: its next pass applies it. */
             matches_updated: boolean;
         };
+        PSIRTReannounceInput: {
+            /** @description Why the state is told again. Required, kept with the entry. */
+            reason: string;
+        };
+        /** @description The knowledge.psirt_associated event a request to tell a state again published. */
+        PSIRTAnnouncement: {
+            /** Format: int64 */
+            association_id: number;
+            release_id: string;
+            faultline_id?: string;
+            cve: string;
+            /** @enum {string} */
+            association_state: "match" | "candidate";
+            rung: number;
+            state_key: string;
+            evidence?: string;
+            /** @enum {string} */
+            version_status: "affected" | "not_affected" | "cannot_tell" | "unknown";
+            /** Format: date-time */
+            occurred_at: string;
+        };
         PSIRTCheckInput: {
             cve: string;
             /** @description The component's version-free identity, as the match states it. */
@@ -687,6 +725,11 @@ export interface components {
         };
         /** @description One stored tie of a CVE to one component of one release. */
         PSIRTTie: {
+            /**
+             * Format: int64
+             * @description The tie's own id, stable for its whole life (EDR-PSIRT-02 D9). What POST /psirt/associations/{id}/announce names.
+             */
+            association_id?: number;
             release_id: string;
             product_id: string;
             product_name: string;
@@ -1280,6 +1323,38 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    reannouncePSIRTAssociation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTReannounceInput"];
+            };
+        };
+        responses: {
+            /** @description Told again. The event that was published. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTAnnouncement"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };
     };

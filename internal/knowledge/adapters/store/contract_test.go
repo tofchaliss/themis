@@ -129,6 +129,15 @@ func TestIntegrationContractV1_KnowledgeEvents(t *testing.T) {
 		{app.EventReleaseCorrelationCompleted, domain.NewReleaseCorrelationCompleted(
 			"8f1b6f2e-5a61-4a2e-9d0e-7c0f1f7a1b11", "2c7b1f90-3d44-4f0e-8a71-19b2c6d5e4f3",
 			domain.CauseNewSBOM, now)},
+		// EDR-PSIRT-02 D9 (step I8): a tie entered a state worth telling. Every optional field
+		// is set, a verdict transition told again, so the schema validates all of them.
+		{app.EventPSIRTAssociated, domain.AssociationAnnounced{
+			ReleaseID: "rel-1", FaultlineID: "fl-1", CVE: "CVE-2024-1001", AssociationID: 7,
+			AssociationState: domain.AssociationStateMatch, Rung: 1, PreviousRung: 3,
+			StateKey: "verdict:affected@4", Evidence: "pkg:rpm/acme/lib@1.0 matched by the engine",
+			VersionStatus: "affected", PreviousVersionStatus: "cannot_tell",
+			Reannounced: true, ReannounceReason: "the exposure changed", FirstAssociated: now, OccurredAt: now,
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.eventType, func(t *testing.T) {

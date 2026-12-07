@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/knowledge/knowledge.psirt_associated.v1.schema.json",
+  "title": "knowledge.psirt_associated.v1",
+  "description": "Integration-contract v1 for the PSIRT association event (EDR-PSIRT-02 D9, step I8): a tie of a world-index CVE to one component of one release ENTERED a state worth telling. A state is entered once, ever: the state-entry table keyed (association_id, state_key) decides, in the transaction that changes the state, so a retried write, a flapping tie or a reactivated tie publishes nothing twice. What is told is the owner's answer to O7 (2026-12-04): a match (rung 1), a name a person confirmed (rung 3), and a verdict that got worse (into affected, or not affected back to cannot tell); a person may ask to tell a tie's state again (reannounced, with the reason). It names no product and no project: the consumer resolves those from the release over its own Registry seam, and waits rather than guesses when it cannot. snake_case, additive; ids verbatim as TEXT.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["release_id", "cve", "association_id", "association_state", "rung", "state_key", "evidence", "version_status", "first_associated_at", "occurred_at"],
+  "properties": {
+    "release_id": { "type": "string", "minLength": 1 },
+    "faultline_id": { "type": "string", "description": "The card of the CVE, when Knowledge holds one. Absent on a candidate whose card was not fetched." },
+    "cve": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+    "association_id": { "type": "integer", "minimum": 1, "description": "The tie's own id, stable for its whole life." },
+    "association_state": { "type": "string", "enum": ["match", "candidate"], "description": "The first word of the message." },
+    "rung": { "type": "integer", "minimum": 1, "maximum": 4, "description": "The rung the tie is on now." },
+    "previous_rung": { "type": "integer", "minimum": 1, "maximum": 4, "description": "The rung before, when the tie moved rung. Absent on a first tie." },
+    "state_key": { "type": "string", "pattern": "^(match|candidate:[234]|verdict:(affected|not_affected|cannot_tell|unknown)@[0-9]+)$", "description": "The state the tie entered." },
+    "evidence": { "type": "string", "description": "One line: what tied what." },
+    "version_status": { "type": "string", "enum": ["affected", "not_affected", "cannot_tell", "unknown"], "description": "The engine's word on the version; unknown for a candidate. Never a Position." },
+    "previous_version_status": { "type": "string", "enum": ["affected", "not_affected", "cannot_tell", "unknown"], "description": "Set only on a verdict transition." },
+    "reannounced": { "type": "boolean", "description": "True when a person asked to tell the state again." },
+    "reannounce_reason": { "type": "string" },
+    "first_associated_at": { "type": "string", "format": "date-time", "description": "When the tie began. It does not move when the tie escalates." },
+    "occurred_at": { "type": "string", "format": "date-time" }
+  }
+}

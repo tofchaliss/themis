@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Knowledge: the PSIRT association event** (EDR-PSIRT-02 step I8 part 1, section 18).
+  Migration 20 adds `psirt_association_states`: every state a PSIRT tie enters (its rung, and
+  on rung 1 its verdict at each assessment generation) is recorded once, ever, in the
+  transaction that changes it, and the table is seeded with the state of every tie that exists,
+  so switching on replays nothing. `knowledge.psirt_associated.v1` (checked-in schema, contract
+  test) is published only for what the owner's O7 answer tells: a match, a name a person
+  confirmed (rung 3), and a verdict that got worse (into affected, or not affected back to
+  cannot tell). A tie that flaps or comes back from retirement tells nothing twice.
+  `POST /psirt/associations/{id}/announce` (admin only, also behind the GUI) tells one tie's
+  current state again, with a required reason, recorded against the key. `GET
+  /psirt/associations` gains the tie's `association_id`. Nothing consumes the event yet: the
+  Communication route is part 2.
 - **Knowledge: vendor advisories as a source of the PSIRT index** (EDR-PSIRT-02 step I7,
   section 17). With `THEMIS_PSIRT_ADVISORIES=redhat` (empty by default; it needs
   `THEMIS_PSIRT_INGEST_ENABLED=1` and is one more outbound read, of Red Hat's public list of

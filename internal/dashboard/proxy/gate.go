@@ -68,9 +68,11 @@ var statelessPosts = map[string]bool{
 // whole estate runs. A check of a name match (EDR-PSIRT-02 D5) has a CVE's card fetched, which
 // every product's page then shows. A PSIRT case and the triage state of a CVE span products
 // (EDR-PSIRT-02 D7), so a product-scoped operator may read them and not change them; the rule
-// that opens a case by itself (D13) acts on every product.
+// that opens a case by itself (D13) acts on every product. Telling a PSIRT tie's state again
+// (D9) publishes to the release's audience and is the one way out of "told once, ever".
 var adminWrites = []string{
 	"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence",
+	"/api/knowledge/psirt/associations",
 	"/api/governance/psirt/cases", "/api/governance/psirt/triage", "/api/governance/psirt/case-rule",
 }
 

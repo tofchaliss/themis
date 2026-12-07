@@ -194,17 +194,25 @@ func (s *Store) ApplyAssociationChanges(ctx context.Context, changes []domain.As
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	batch := &pgx.Batch{}
-	for _, c := range changes {
+	entered := make([]domain.Association, 0, len(changes))
+	for i := range changes {
+		c := changes[i]
 		a := c.Association
+		if c.Kind != domain.ChangeRetire {
+			entered = append(entered, a)
+		}
 		if c.Kind == domain.ChangeCreate {
+			idx := len(entered) - 1
 			batch.Queue(`
 				INSERT INTO psirt_associations (cve_id, release_id, component_key, component_name, component_purl,
 				       component_identity, product_id, product_name, rung, previous_rung, matched_on, matched_field,
 				       source_vendor, source_name, first_associated_at, rung_since, retired_at, retire_cause)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+				RETURNING association_id`,
 				a.Key.CVE, a.Key.ReleaseID, a.Key.ComponentKey, a.ComponentName, a.ComponentPURL,
 				a.ComponentIdentity, a.ProductID, a.ProductName, a.Evidence.Rung, a.PreviousRung, a.Evidence.MatchedOn, a.Evidence.Field,
-				a.Evidence.SourceVendor, a.Evidence.SourceName, a.FirstAssociatedAt, a.RungSince, zeroAsNull(a.RetiredAt), a.RetireCause)
+				a.Evidence.SourceVendor, a.Evidence.SourceName, a.FirstAssociatedAt, a.RungSince, zeroAsNull(a.RetiredAt), a.RetireCause).
+				QueryRow(func(row pgx.Row) error { return row.Scan(&entered[idx].ID) })
 			continue
 		}
 		batch.Queue(`
@@ -219,6 +227,14 @@ func (s *Store) ApplyAssociationChanges(ctx context.Context, changes []domain.As
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
+	}
+	// The state each tie is in after the pass, recorded once ever in the same transaction
+	// (D9): a new tie, a change of rung and a reactivation all land here, and a state the tie
+	// already entered stores and tells nothing.
+	for _, a := range entered {
+		if err := s.enterAssociationState(ctx, tx, a); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

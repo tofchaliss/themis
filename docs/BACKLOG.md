@@ -995,6 +995,12 @@ three angles, and two of them proposed fixes that would not have worked.
   2 ties and with them the automatic card fetch and the engine's version verdict. EDR-PSIRT-02
   section 17.3, reading 11.
 
+- [ ] **No button to tell a PSIRT tie's state again** (id `PSIRT-ANNOUNCE-GUI-1`, 2026-12-07,
+  left out of I8 part 1 on purpose, S3: the route exists). `POST
+  /psirt/associations/{id}/announce` is admin only and takes a required reason; it is called
+  with `curl`, and the tie's id is read from `GET /psirt/associations?cve=`. A button on the
+  CVE's row of the PSIRT case page, asking for the reason, would do. EDR-PSIRT-02 18.3.
+
 - [ ] **Only Red Hat's advisories are a PSIRT source** (id `PSIRT-ADVISORY-VENDORS-1`,
   2026-12-07, left out of I7 on purpose, feature). `THEMIS_PSIRT_ADVISORIES` knows one vendor.
   The generic CSAF directories of `THEMIS_VEXFEED_URLS` and the other distro feeds are read for

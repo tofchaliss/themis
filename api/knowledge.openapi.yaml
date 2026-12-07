@@ -261,6 +261,50 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/associations/{id}/announce:
+    post:
+      operationId: reannouncePSIRTAssociation
+      summary: >
+        Tell one tie's current state again (admin only, EDR-PSIRT-02 D9 operation 1). A state
+        a tie enters is told once, ever: a tie that flaps or comes back from retirement tells
+        nothing twice. This is the one way out, for a tie whose exposure changed in a way the
+        engine cannot see: it records a new entry with who asked and the required reason, and
+        publishes `knowledge.psirt_associated` once more, marked as told again. Never a rule
+        and never a sweep: one tie per call. The actor is the authenticated key. 400 when the
+        reason is missing, 403 for a key without the admin scope, 404 when no tie has the id,
+        409 when the tie is retired, 503 when it is not wired on this node.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTReannounceInput'
+      responses:
+        '200':
+          description: Told again. The event that was published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTAnnouncement'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/checks:
     post:
       operationId: checkPSIRTMatch
@@ -953,6 +997,42 @@ components:
           description: >-
             Whether the stored matches already follow the statement. False when the background
             matching has not completed since the node started: its next pass applies it.
+    PSIRTReannounceInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Why the state is told again. Required, kept with the entry.
+    PSIRTAnnouncement:
+      type: object
+      required: [association_id, release_id, cve, association_state, rung, state_key, version_status, occurred_at]
+      description: The knowledge.psirt_associated event a request to tell a state again published.
+      properties:
+        association_id:
+          type: integer
+          format: int64
+        release_id:
+          type: string
+        faultline_id:
+          type: string
+        cve:
+          type: string
+        association_state:
+          type: string
+          enum: [match, candidate]
+        rung:
+          type: integer
+        state_key:
+          type: string
+        evidence:
+          type: string
+        version_status:
+          type: string
+          enum: [affected, not_affected, cannot_tell, unknown]
+        occurred_at:
+          type: string
+          format: date-time
     PSIRTCheckInput:
       type: object
       required: [cve, component_identity]
@@ -1260,6 +1340,10 @@ components:
       required: [release_id, product_id, product_name, component_key, rung, kind, version_status, first_associated_at]
       description: One stored tie of a CVE to one component of one release.
       properties:
+        association_id:
+          type: integer
+          format: int64
+          description: The tie's own id, stable for its whole life (EDR-PSIRT-02 D9). What POST /psirt/associations/{id}/announce names.
         release_id:
           type: string
         product_id:

@@ -47,6 +47,8 @@ type Handler struct {
 	fence *app.FenceService
 	// judge serves POST /psirt/checks (EDR-PSIRT-02 D5). nil ⇒ 503.
 	judge *app.CandidateJudgeService
+	// announce serves POST /psirt/associations/{id}/announce (EDR-PSIRT-02 D9). nil ⇒ 503.
+	announce *app.AnnounceService
 }
 
 // WithSanity wires the fan-out guard's flag reader (KN-SANITY-1).

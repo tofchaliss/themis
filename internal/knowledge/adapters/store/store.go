@@ -48,6 +48,7 @@ var schemaRefByEventType = map[string]string{
 	app.EventFixPublished:            "knowledge.fix_published.v1",
 
 	app.EventReleaseCorrelationCompleted: "knowledge.release_correlation_completed.v1",
+	app.EventPSIRTAssociated:             "knowledge.psirt_associated.v1",
 }
 
 // schemaRefFor returns the pinned v1 schema_ref for a published event type. An unmapped
@@ -570,6 +571,10 @@ func (s *Store) updateOccurrence(ctx context.Context, tx pgx.Tx, m app.Match, ol
 			FaultlineID: m.FaultlineID, CVE: m.CVE, ReleaseID: m.ReleaseID,
 			Component: matchedComponentOf(m), OccurredAt: m.OccurredAt.UTC(),
 		}
+		// The PSIRT tie of this occurrence enters the new verdict (D9 write set, items 5-6).
+		if err := s.enterVerdictState(ctx, tx, m, domain.VerdictReasonCode(old.code).Status(), m.Verdict.Code.Status(), assessment); err != nil {
+			return err
+		}
 		// A re-opened row (cleared → open again) is behind whatever it is behind NOW, and the
 		// bounds it was behind before it was cleared were announced then (or were never
 		// news); so the fix alert fires only on the same-state path below.
@@ -625,6 +630,13 @@ func (s *Store) updateOccurrence(ctx context.Context, tx pgx.Tx, m app.Match, ol
 		assessment, digest, held.inventory.Version,
 		held.inventory.EvidenceID, code, origin); err != nil {
 		return err
+	}
+	// A new assessment generation is a new verdict entry of the PSIRT tie, if it holds one
+	// (D9). A detail-only correction minted nothing and records nothing.
+	if mints && !detailChanged {
+		if err := s.enterVerdictState(ctx, tx, m, domain.VerdictReasonCode(old.code).Status(), m.Verdict.Code.Status(), assessment); err != nil {
+			return err
+		}
 	}
 	// A published fix (EDR-INCIDENT-01 D1): the row stays open, but it is now behind a
 	// bound the previous judgement did not know. Announced only when the previous

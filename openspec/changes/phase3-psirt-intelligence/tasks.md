@@ -575,29 +575,31 @@ section 15. Only the look on the VM (6.6) is open.)*
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 
-- [ ] 8.1 `knowledge.psirt_associated.v1` with its **checked-in schema** beside the nine in
+- [x] 8.1 `knowledge.psirt_associated.v1` with its **checked-in schema** beside the nine in
   `internal/knowledge/adapters/store/schemas/`, registered in `schemaRefByEventType`
   (`internal/knowledge/adapters/store/store.go`) so the outbox write stamps `schema_ref`, plus its
   contract test. The event names the state — candidate or match — in its first line, and carries
   the rung, the previous rung and the previous version status, so **every answer to O7 is a
   routing rule and never a contract change**.
-- [ ] 8.2 The **state-entry table** keyed `(association_id, state_key)`. A state is announced
+- [x] 8.2 The **state-entry table** keyed `(association_id, state_key)`. A state is announced
   **once, ever**: flapping does not re-notify, and the Overview shows the current state
   continuously for anyone who wants to watch it.
-- [ ] 8.3 The identity rules the key rests on: an `association_id` is assigned once and never
+- [x] 8.3 The identity rules the key rests on: an `association_id` is assigned once and never
   changes; retirement **marks** the row and keeps the id (as `000010_match_retired` does —
   retirement is a projection change, not an erasure); reactivation keeps the same id and its
   notification history; a genuinely new `(index row, release, component)` gets a new id and an
   empty history, so its first eligible state announces normally.
-- [ ] 8.4 The way out of permanent suppression, and no third: an **explicit re-announce** of one
+- [x] 8.4 The way out of permanent suppression, and no third: an **explicit re-announce** of one
   association's state — `admin`-scoped, never a rule and never a sweep, recorded with the actor's
   key id, the time and a **required reason** — and a new assessment generation, which reopens the
   verdict family by itself. Whether the re-announce exists at all is part of O7.
-- [ ] 8.5 **Gate F4 here**: the state entry and the outbox note are written in the **same**
+- [x] 8.5 **Gate F4 here**: the state entry and the outbox note are written in the **same**
   transaction that changes the verdict and emits `knowledge.component_verdict_changed` — one
   transition, two independent consequences, neither derived from the other, so a notification can
   never be a governance decision. No second event type and no second subscription for the verdict
   family.
+  **8.1 to 8.5, 8.7 and 8.8 built 2026-12-07 as part 1** (EDR section 18); O7 answered
+  2026-12-04. Part 2 is 8.6 and 8.6a, and the Communication half of 8.10.
 - [ ] 8.6 Communication's **second subscription on the `knowledge` stream** — today
   `internal/communication/adapters/inbound/consumer.go` declares one `Subscription`, on the
   `governance` stream — following the shape of Governance's `CommunicationSubscription`
@@ -608,13 +610,13 @@ section 15. Only the look on the VM (6.6) is open.)*
   idempotency behave exactly as before, with the two readers running together. A second
   subscription that quietly changed the Position and delivery routes would be a regression in the
   part of Communication that already works.
-- [ ] 8.7 **O7 asked, and answered in all six dimensions** before the routing rule is built: which
+- [x] 8.7 **O7 asked, and answered in all six dimensions** before the routing rule is built: which
   association states are eligible, which verdict transitions are eligible, whether re-entering a
   state after a reversal re-notifies, whether reactivating a retired association re-notifies, the
   audience, and whether the explicit re-announce is permitted at all. **A partial answer leaves an
   implementer choosing the rest**, which is the one outcome the choice exists to prevent. Until it
   is answered the events publish and no route is configured, so nothing is sent.
-- [ ] 8.8 **Seed the state-entry table with the current state of every association that already
+- [x] 8.8 **Seed the state-entry table with the current state of every association that already
   exists**, so switching notification on tells people what happens next instead of replaying the
   estate's backlog.
 - [ ] 8.9 `make check` and `make vet-tags` green.
