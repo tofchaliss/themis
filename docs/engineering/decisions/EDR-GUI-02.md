@@ -373,6 +373,38 @@ the chart counts Findings, so the list shows Findings. The old GUI's chart is no
 **VM check (owner, 2026-12-03): passed.** On the test VM a click on a band opens the list, and
 the count on the chart matches the number of rows.
 
+### D17 — Estate can fold a product's projects into groups, each with a severity pie (owner, 2026-12-07)
+
+**Ask.** A product's projects are listed flat on the Estate page. When project names share a
+prefix (`group-a/project-a`, `group-a/project-b`, `group-b/project-a`, …) the owner wants to fold
+them under that prefix, see Critical/High/Medium/Low for each group in a pie, and click through.
+The same must work by tag, once projects are tagged.
+
+**Decision.**
+
+1. A **Show projects** picker on the Estate page: *as one list* (the default, today's view),
+   *grouped by name before /*, or *grouped by tag `<key>:`* for each tag key the product's
+   projects carry. The choice is kept in the browser (local storage), not on the server.
+2. **Grouped, the Projects column shows one folder row per group**, closed at first, with the
+   project count; opening it lists its projects. By name the folder shows the short name
+   (`project-a`), the full name stays in the hover title and in every editor below. By tag a
+   project falls in the group of its tag's value (`customer:a` → `a`; with two values, the
+   first in sort order). A project with no `/` or without the tag sits in **(no group)**, last:
+   nothing is hidden.
+3. **One pie per group** in a *Severity by group* card above the columns: every Finding of every
+   release of the group's projects, by the **severity that counts** (the owner-set one, else
+   Themis's own, as on the release page; *not assessed* when neither). A slice opens
+   `#/group?product=&by=&g=&sev=`, one row per CVE and release, most urgent first, with the same
+   table and drawer as D16 (the table is now one shared component).
+4. **A view only.** No API, no database, no Registry change: a group is computed in the browser
+   from the project names and tags Registry already returns, and the findings come from the same
+   per-release posture reads as D16 (one sweep per product, shared by the pies and the list, so the
+   counts cannot disagree).
+
+**Not done, on purpose.** Groups are not stored and cannot be renamed on their own: rename the
+projects (EDR-KERNEL-01 D5) or change their tags. The Overview's estate chart and the old GUI are
+not changed.
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and

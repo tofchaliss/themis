@@ -69,9 +69,10 @@ export async function sweepEstate(products: Product[]) {
   ).flat();
   // Where each release sits, so a list across the estate can name the release of every row.
   const projectName = new Map(projects.map((j) => [j.id, j.name ?? ""]));
-  const where: Record<string, { project: string; version: string }> = {};
-  for (const r of releases) if (r.id) where[r.id] = { project: projectName.get(r.project_id) ?? "", version: r.version ?? "" };
-  return { releases: releases.length, findings, where };
+  const where: Record<string, { project: string; projectId: string; version: string }> = {};
+  for (const r of releases)
+    if (r.id) where[r.id] = { project: projectName.get(r.project_id) ?? "", projectId: r.project_id ?? "", version: r.version ?? "" };
+  return { releases: releases.length, findings, where, projects };
 }
 
 export const useEstateSweep = (products: Product[] | undefined) =>

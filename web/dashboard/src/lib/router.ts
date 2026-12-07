@@ -6,6 +6,7 @@ export type Route =
   | { view: "overview" }
   | { view: "estate" }
   | { view: "risk"; band: string }
+  | { view: "group"; product: string; by: string; group: string; severity: string }
   | { view: "release"; id: string; version: string }
   | { view: "decide"; findingId: string; releaseId: string; version: string }
   | { view: "sbom" }
@@ -30,6 +31,10 @@ export function parseHash(hash: string): Route {
   if (path === "/" || path === "") return { view: "overview" };
   if (path === "/estate") return { view: "estate" };
   if (path === "/risk") return { view: "risk", band: new URLSearchParams(h.split("?")[1] ?? "").get("band") ?? "" };
+  if (path === "/group") {
+    const q = new URLSearchParams(h.split("?")[1] ?? "");
+    return { view: "group", product: q.get("product") ?? "", by: q.get("by") ?? "", group: q.get("g") ?? "", severity: q.get("sev") ?? "" };
+  }
   if (path === "/sbom") return { view: "sbom" };
   if (path === "/compare") return { view: "compare" };
   if (path === "/new") return { view: "new" };
@@ -89,6 +94,11 @@ export function releaseHash(id: string, version?: string): string {
 /** Every finding of one exploitability band across the estate (the Overview's chart links here). */
 export function riskHash(band: string): string {
   return `#/risk?band=${encodeURIComponent(band)}`;
+}
+
+/** One project group's findings at one severity (EDR-GUI-02 D17; the Estate group pies link here). */
+export function groupHash(product: string, by: string, group: string, severity: string): string {
+  return `#/group?${new URLSearchParams({ product, by, g: group, sev: severity }).toString()}`;
 }
 
 /** The decision page for one Finding (EDR-GUI-02 D14), remembering the release to return to. */

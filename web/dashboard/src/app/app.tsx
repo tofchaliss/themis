@@ -24,12 +24,14 @@ const PSIRTCases = lazy(() => import("@/routes/psirt-cases").then((m) => ({ defa
 const PSIRTCaseView = lazy(() => import("@/routes/psirt-case").then((m) => ({ default: m.PSIRTCaseView })));
 const RebuildPolicies = lazy(() => import("@/routes/rebuild-policy").then((m) => ({ default: m.RebuildPolicies })));
 const Scan = lazy(() => import("@/routes/scan").then((m) => ({ default: m.Scan })));
+const GroupRisk = lazy(() => import("@/routes/group").then((m) => ({ default: m.GroupRisk })));
 const Release = lazy(() => import("@/routes/release").then((m) => ({ default: m.Release })));
 
 const CRUMBS: Record<string, Crumb[]> = {
   overview: [{ label: "Overview" }],
   estate: [{ label: "Overview", href: "#/" }, { label: "Estate" }],
   risk: [{ label: "Overview", href: "#/" }, { label: "Estate risk" }],
+  group: [{ label: "Overview", href: "#/" }, { label: "Estate", href: "#/estate" }, { label: "Project group" }],
   sbom: [{ label: "Overview", href: "#/" }, { label: "SBOM manager" }],
   compare: [{ label: "Overview", href: "#/" }, { label: "Compare releases" }],
   new: [{ label: "Overview", href: "#/" }, { label: "What's new" }],
@@ -68,6 +70,7 @@ function railFor(route: Route): string {
   if (route.view === "release" || route.view === "decide" || route.view === "scan") return "estate";
   if (route.view === "cve") return "new";
   if (route.view === "risk") return "overview";
+  if (route.view === "group") return "estate";
   if (route.view === "watch") return "watches";
   if (route.view === "psirt-case") return "psirt-cases";
   return route.view;
@@ -109,6 +112,7 @@ export function App() {
             {route.view === "overview" && <Overview />}
             {route.view === "estate" && <Estate />}
             {route.view === "risk" && <Risk band={route.band} />}
+            {route.view === "group" && <GroupRisk product={route.product} by={route.by} group={route.group} severity={route.severity} />}
             {route.view === "decide" && <Decide key={route.findingId} findingId={route.findingId} releaseId={route.releaseId} version={route.version} />}
             {route.view === "release" && <Release key={route.id} id={route.id} version={route.version} />}
             {route.view === "sbom" && <Sbom />}
