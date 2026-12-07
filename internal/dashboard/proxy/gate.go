@@ -74,11 +74,15 @@ var adminWrites = []string{
 	"/api/governance/psirt/cases", "/api/governance/psirt/triage", "/api/governance/psirt/case-rule",
 }
 
-// isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project.
-// It is matched by METHOD as well as path, because a product-scoped operator may still PUT
-// that project's tags.
+// isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project,
+// and a project merge (D6): POST /api/registry/projects/{id}/merge. Both are matched by METHOD
+// as well as path, because a product-scoped operator may still PUT that project's tags.
 func isAdminWrite(r *http.Request) bool {
-	if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/registry/projects/") {
+	const projects = "/api/registry/projects/"
+	if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, projects) {
+		return true
+	}
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, projects) && strings.HasSuffix(r.URL.Path, "/merge") {
 		return true
 	}
 	for _, prefix := range adminWrites {

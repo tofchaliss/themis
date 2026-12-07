@@ -1,0 +1,1 @@
+import{G as e,ct as t,lt as n}from"./index-475RzUvR.js";n();var r=t();function i({className:t,...n}){return(0,r.jsx)(`div`,{className:e(`animate-pulse rounded-md bg-mono-bg`,t),...n})}export{i as t};
