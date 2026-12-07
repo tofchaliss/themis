@@ -564,7 +564,12 @@ section 15. Only the look on the VM (6.6) is open.)*
   the queue ran; 3 CVEs of the last 7 days are listed on the vendor's word alone, 2 of them
   tied to our products. O14 answered the same day, as proposed.
   **Finding:** rung 4 grew from 4,399 to 18,728 ties, 8,583 of them on a Red Hat package name
-  (`PSIRT-ADVISORY-TIES-1`); how to limit them is with the owner.
+  (`PSIRT-ADVISORY-TIES-1`); the owner chose "only for new CVEs" the same day (7.5).
+- [ ] 7.5 An advisory's names are tied only while the CVE is new: no own record yet, or an own
+  record published in the last 30 days (EDR 17.3 reading 12). **Built 2026-12-07**
+  (`domain.NamingRecordNamesTie`, the matching, the store read; domain and app at 100%).
+  Open: the look on the VM, that the rung-4 ties on a Red Hat package name drop to those of new
+  CVEs after one matching pass, and where the other 5,700 new rung-4 ties come from.
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 

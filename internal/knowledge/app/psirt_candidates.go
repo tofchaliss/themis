@@ -21,10 +21,22 @@ import (
 
 // IndexLineNames is what the live source records of one index line say the CVE affects: the
 // names ("vendor:product[:package]") and the package identities ("type/namespace/name").
+//
+// Affected and Packages are what the CVE's OWN records state (NVD's, CVE.org's). NamedAffected
+// and NamedPackages are what the records state that only name the CVE (a vendor advisory, step
+// I7); they are tied only while the CVE is new (domain.NamingRecordNamesTie), which
+// HasOwnRecord and OwnPublished decide.
 type IndexLineNames struct {
 	CVE      string
 	Affected []string
 	Packages []string
+
+	NamedAffected []string
+	NamedPackages []string
+	// HasOwnRecord reports that some source holds the CVE's own live record, and OwnPublished
+	// is the earliest publication time such a record states (zero when none states one).
+	HasOwnRecord bool
+	OwnPublished time.Time
 }
 
 // EngineTie is one live match the engine holds for a CVE that has an index line.
@@ -277,8 +289,14 @@ func (s *CandidateService) tie(ctx context.Context, snap *estateSnapshot, estate
 	book := domain.NewAliasBook(aliases)
 	desired := map[domain.AssociationKey]domain.DesiredAssociation{}
 	rejectedOnly := map[domain.AssociationKey]struct{}{}
+	now := s.clock.Now()
 	for _, l := range lines {
-		found, rejected := snap.index.Candidates(domain.LineNames{Refs: domain.AffectedRefs(l.Affected), Packages: l.Packages}, book)
+		affected, packages := l.Affected, l.Packages
+		if domain.NamingRecordNamesTie(l.HasOwnRecord, l.OwnPublished, now) {
+			affected = append(append([]string(nil), affected...), l.NamedAffected...)
+			packages = append(append([]string(nil), packages...), l.NamedPackages...)
+		}
+		found, rejected := snap.index.Candidates(domain.LineNames{Refs: domain.AffectedRefs(affected), Packages: packages}, book)
 		for i, e := range found {
 			c := snap.index.Component(i)
 			ref := snap.productOf[c.ReleaseID]

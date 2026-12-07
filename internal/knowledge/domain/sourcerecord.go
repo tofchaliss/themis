@@ -372,3 +372,24 @@ func DecideStatement(incomingDigest string, incoming StatementOrder, hasCurrent 
 		return StatementHistory
 	}
 }
+
+// NamingRecordNamesWindow is how long after a CVE's own publication the names of a record that
+// only names the CVE (a vendor advisory) are tied to the estate's components. It is the widest
+// window the alert lists.
+const NamingRecordNamesWindow = 30 * 24 * time.Hour
+
+// NamingRecordNamesTie reports whether the names of the records that only NAME a CVE are tied
+// to components (EDR-PSIRT-02 step I7, owner choice of 2026-12-07). They are while the CVE is
+// new: no source holds the CVE's own live record yet, or that record was published inside
+// NamingRecordNamesWindow. An advisory of today names the packages it ships for every CVE it
+// fixes, however old; for an old CVE the engine's own match is the exact answer and a tie by
+// package name would only say "may be present" about what the engine already judged. An own
+// record with no readable publication time cannot be shown to be new, so it does not tie.
+// ownPublished is the earliest publication time a live own record states (zero when none
+// states one).
+func NamingRecordNamesTie(hasOwnRecord bool, ownPublished, now time.Time) bool {
+	if !hasOwnRecord {
+		return true
+	}
+	return !ownPublished.IsZero() && now.Sub(ownPublished) < NamingRecordNamesWindow
+}

@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   advisory fixes does not read as new. The advisory's package names make "Name only" matches,
   which are never judged by themselves. The list cannot be read by change date, so the last 14
   days are read again once a day. No table and no migration.
+- **Knowledge: an advisory's package names match only new CVEs** (`PSIRT-ADVISORY-TIES-1`,
+  owner choice 2026-12-07). The first VM run of the advisory source added thousands of "Name
+  only" matches for old CVEs, because an advisory names the packages it ships for every CVE it
+  fixes. The background matching now ties the names of a record that only names a CVE while
+  the CVE is new: no source holds its own record yet, or that record was published in the last
+  30 days. The names of the CVE's own records tie as before. Matches that no longer qualify are
+  retired by the next pass. No table, no API change, no setting.
 - **GUI: the vendor's rating on the PSIRT card.** A row a vendor rated shows the word beside
   the vendor: under the score when there is one, in place of it when no source has scored the
   CVE yet. A "named only" mark says that the CVE's own record is not stored yet.

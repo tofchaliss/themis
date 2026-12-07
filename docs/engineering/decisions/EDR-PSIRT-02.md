@@ -104,7 +104,9 @@ vendor's word start an alert when no source has a score), which the owner **answ
 **section 17**. **Its VM check (task 7.4) passed 2026-12-07** (section 17.6): 1,869 advisories
 of 30 days were stored with no error, and three CVEs of the last 7 days are listed on the word
 of the vendor alone, two of them tied to our products. **One finding:** the source adds many
-"Name only" ties for old CVEs (`PSIRT-ADVISORY-TIES-1`, put to the owner as a choice).
+"Name only" ties for old CVEs (`PSIRT-ADVISORY-TIES-1`). The owner chose the same day to tie an
+advisory's names only while the CVE is new; that is built (section 17.3, reading 12) and **its
+look on the VM is open** (task 7.5).
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4707,6 +4709,15 @@ What a person sees on the PSIRT card:
     bounds the effect on the views: a tie on rung 4 opens no Finding and raises no case signal;
     a component the engine already matched keeps rung 1; and the default view lists only CVEs
     published in the window.
+    **Changed after the VM check (17.6, owner choice of 2026-12-07): an advisory's names are
+    tied only while the CVE is new.** New means that no source holds the CVE's own live record
+    yet, or that this record was published in the last 30 days
+    (`domain.NamingRecordNamesTie`). For an older CVE the names of its own records still tie
+    as before, and the engine's match is the exact answer. An own record with no readable date
+    cannot be shown to be new, so the advisory's names do not tie for it. When a CVE grows
+    older than 30 days, or its own record arrives and says it is old, the tie is retired by
+    the next pass like any tie that is no longer wanted. The advisory's record, its link to
+    the CVE and its severity word are untouched by this: only the name ties are limited.
 13. **Its own switch.** `THEMIS_PSIRT_ADVISORIES=redhat`, empty by default, and only with
     `THEMIS_PSIRT_INGEST_ENABLED=1`: it is one more outbound host. The node logs whether it is
     on. A vendor name it does not know is logged and ignored, never read as "off" in silence.
@@ -4854,7 +4865,13 @@ Readings of these numbers:
 
 The owner was asked how to limit these ties (2026-12-07): only for a CVE published in the last
 30 days or one no other source holds yet (proposed); or leave it for a week and look again; or
-no name ties from advisories at all. Nothing is changed until that is answered.
+no name ties from advisories at all. **The owner chose the first, the same day**, and it is
+built (17.3, reading 12): the matching keeps the names of a CVE's own records apart from the
+names of the records that only name it, and ties the second kind only while the CVE is new.
+No table, no API change, no setting. **Its look on the VM is open** (task 7.5): after one
+matching pass on the new build, the rung-4 ties that rest on a Red Hat package name should be
+those of new CVEs only, and the rest retired with the cause `no_longer_tied`. The 5,700 ties of
+reading 3 above are not touched by the change and are still to be traced.
 
 ## Appendix A — Review record
 

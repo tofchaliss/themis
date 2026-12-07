@@ -978,10 +978,11 @@ three angles, and two of them proposed fixes that would not have worked.
   the CNA names of the CVE.org records fetched for the named CVEs). Rung 1 went from 2,181 to
   10,184 with no new match: engine matches of old CVEs that now have an index line. Such a
   rung-4 tie opens no Finding, raises no case signal and is not judged by itself, and the
-  default 7-day view is not flooded (20 rows tied to our products). **Put to the owner
-  2026-12-07:** tie an advisory's names only for a CVE published in the last 30 days or one
-  no other source holds yet (proposed); or wait a week and look again; or no name ties from
-  advisories. To do with it: trace the 5,700. EDR-PSIRT-02 section 17.3 reading 12, and 17.6.
+  default 7-day view is not flooded (20 rows tied to our products). **Owner choice
+  2026-12-07: tie an advisory's names only for a CVE published in the last 30 days or one no
+  other source holds yet. Built the same day** (`domain.NamingRecordNamesTie`). **Open:** the
+  look on the VM after one matching pass (task 7.5), and tracing the 5,700, which the change
+  does not touch. EDR-PSIRT-02 section 17.3 reading 12, and 17.6.
 
 - [ ] **An advisory gives no package identity, so its names are never judged automatically**
   (id `PSIRT-ADVISORY-IDENTITY-1`, 2026-12-07, left out of I7 on purpose, feature). The list

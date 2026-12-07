@@ -25,36 +25,61 @@ var (
 // record that is rejected or withdrawn names nothing, and a CVE none of whose live records
 // names anything is left out. The canonical content omits an absent list, so both keys are
 // read as optional.
+//
+// The names of the CVE's own records are kept apart from the names of the records that only
+// name the CVE (a vendor advisory), with whether an own record is live and its earliest
+// publication time: the pass ties an advisory's names only while the CVE is new. Every live
+// record is read for that, also one that names nothing, because an own record without names
+// is still what says the CVE is old.
 func (s *Store) IndexNames(ctx context.Context) ([]app.IndexLineNames, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT a.cve_id,
+		SELECT a.cve_id, st.source_id, st.published_at,
 		       ARRAY(SELECT jsonb_array_elements_text(st.content::jsonb -> 'affected')),
 		       ARRAY(SELECT jsonb_array_elements_text(st.content::jsonb -> 'packages'))
 		  FROM psirt_statement_cves a
 		  JOIN psirt_source_statements st ON st.statement_id = a.statement_id
 		 WHERE st.superseded_at IS NULL AND st.status = $1
-		   AND (jsonb_exists(st.content::jsonb, 'affected') OR jsonb_exists(st.content::jsonb, 'packages'))
 		 ORDER BY a.cve_id, st.source, st.source_id`, domain.SourceStatusPublished)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []app.IndexLineNames
+	// keep drops the last line when no record of it named anything.
+	keep := func() {
+		if n := len(out); n > 0 {
+			if l := out[n-1]; len(l.Affected)+len(l.Packages)+len(l.NamedAffected)+len(l.NamedPackages) == 0 {
+				out = out[:n-1]
+			}
+		}
+	}
 	for rows.Next() {
 		var (
-			cve                string
+			cve, sourceID      string
+			published          *time.Time
 			affected, packages []string
 		)
-		if err := rows.Scan(&cve, &affected, &packages); err != nil {
+		if err := rows.Scan(&cve, &sourceID, &published, &affected, &packages); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].CVE != cve {
+			keep()
 			out = append(out, app.IndexLineNames{CVE: cve})
 		}
 		line := &out[len(out)-1]
+		if !(domain.SourceStatement{SourceID: sourceID}).OwnRecordOf(cve) {
+			line.NamedAffected = append(line.NamedAffected, affected...)
+			line.NamedPackages = append(line.NamedPackages, packages...)
+			continue
+		}
+		line.HasOwnRecord = true
+		if published != nil && (line.OwnPublished.IsZero() || published.Before(line.OwnPublished)) {
+			line.OwnPublished = published.UTC()
+		}
 		line.Affected = append(line.Affected, affected...)
 		line.Packages = append(line.Packages, packages...)
 	}
+	keep()
 	return out, rows.Err()
 }
 
