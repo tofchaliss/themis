@@ -106,7 +106,8 @@ of 30 days were stored with no error, and three CVEs of the last 7 days are list
 of the vendor alone, two of them tied to our products. **One finding:** the source adds many
 "Name only" ties for old CVEs (`PSIRT-ADVISORY-TIES-1`). The owner chose the same day to tie an
 advisory's names only while the CVE is new; that is built (section 17.3, reading 12) and **its
-look on the VM is open** (task 7.5).
+look on the VM passed the same day** (task 7.5): the ties on a Red Hat package name fell from
+8,583 to 1,475.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4868,10 +4869,34 @@ The owner was asked how to limit these ties (2026-12-07): only for a CVE publish
 no name ties from advisories at all. **The owner chose the first, the same day**, and it is
 built (17.3, reading 12): the matching keeps the names of a CVE's own records apart from the
 names of the records that only name it, and ties the second kind only while the CVE is new.
-No table, no API change, no setting. **Its look on the VM is open** (task 7.5): after one
-matching pass on the new build, the rung-4 ties that rest on a Red Hat package name should be
-those of new CVEs only, and the rest retired with the cause `no_longer_tied`. The 5,700 ties of
-reading 3 above are not touched by the change and are still to be traced.
+No table, no API change, no setting.
+
+**Its look on the VM (task 7.5) passed 2026-12-07**, one matching pass after the restart on the
+new build:
+
+| Ties now (retired_at empty) | Before | After |
+|---|---|---|
+| Rung 1, 2, 3 | 10,184 · 19 · 110 | 10,184 · 19 · 110 (unchanged) |
+| Rung 4 | 18,728 | 13,092 |
+| Rung 4 on a Red Hat package name | 8,583 | 1,475 |
+| Retired in the pass, cause `no_longer_tied` | | 5,636, all on a Red Hat package name |
+
+Rung 4 fell by exactly the 5,636 retired ties. The other 1,472 ties that rested on a Red Hat
+name were not retired and no longer name Red Hat as their source: read as the same tie now
+carried by a name of the CVE's own record (one row per CVE, release and component). That is
+inferred from the counts, not traced row by row. The 1,475 that stay are ties of new CVEs, as
+chosen.
+
+**The 5,700 of reading 3 are traced: they are own-record names, as guessed.** The rung-4 ties
+not on a Red Hat package name, grouped by the vendor that names them, are led by CNA vendor
+names of CVE.org records (Red Hat as a CNA, an SSL library, a transfer tool, a C library, and
+so on), first made on two days: the card fetch of 2026-12-04, and 2026-12-07, when the
+enrichment queue fetched the CVE.org record of each CVE an advisory named. The CVEs of the ties
+made 2026-12-07 have current records at CVE.org (326 CVEs), Red Hat (263) and NVD (106). So an
+advisory adds such a tie indirectly: it brings an old CVE into the index, the queue fetches that
+CVE's own record, and the own record's names tie like any line. The change of reading 12 does
+not touch them, by design (own-record names always tie). Whether to limit them too is left to
+the owner (`PSIRT-ADVISORY-TIES-1`). Such a tie opens no Finding and raises no case signal.
 
 ## Appendix A — Review record
 
