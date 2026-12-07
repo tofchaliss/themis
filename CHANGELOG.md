@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Communication: PSIRT summaries** (EDR-PSIRT-02 step I8 part 2, section 19). A second
+  reader on the `knowledge` stream keeps every `knowledge.psirt_associated.v1` in Communication
+  (migration 13, `psirt_notices`), and each release gets **one summary at most every hour**
+  (`THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL`, default 1h): new matches, ties by a confirmed
+  name, verdicts that got worse, and ties told again, with one line per tie. It goes as a mail to
+  the evaluation audience and, when routed (`psirt_associated=<audience>` in
+  `THEMIS_COMMUNICATION_WEBHOOK_ROUTES`), as a webhook / Teams card. A release the Registry
+  cannot name **waits** (never dropped, never sent to a guessed audience), retried after 5
+  minutes doubling to an hour; `GET /psirt-notices/waiting` shows the wait with its age, and
+  `POST /psirt-notices/releases/{release_id}/undeliverable` (admin only, with a reason) closes it.
+  The governance reader is unchanged.
 - **Knowledge: the PSIRT association event** (EDR-PSIRT-02 step I8 part 1, section 18).
   Migration 20 adds `psirt_association_states`: every state a PSIRT tie enters (its rung, and
   on rung 1 its verdict at each assessment generation) is recorded once, ever, in the

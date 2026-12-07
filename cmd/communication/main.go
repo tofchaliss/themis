@@ -156,6 +156,14 @@ func main() {
 			store.NewInboxConsumer(pool, comm.Consumer))
 		go readerLoop(reader, logger.Component("reader"))
 		logger.Info("governance-stream reader enabled")
+		// The second binding (EDR-PSIRT-02 D9, task 8.6): the knowledge stream, for the PSIRT
+		// tie event only. Its own cursor, the same inbox. On its first start it reads the
+		// knowledge stream from the beginning, skipping every other type, so each tick drains
+		// until a batch comes back short.
+		psirtReader := inbound.KnowledgeSubscription.NewReader(busPool, logger.Component("knowledge-reader"),
+			store.NewInboxConsumer(pool, comm.Consumer))
+		go catchUpReaderLoop(psirtReader, logger.Component("knowledge-reader"))
+		logger.Info("knowledge-stream reader enabled (PSIRT ties)")
 	}
 
 	router := chi.NewRouter()
@@ -330,6 +338,33 @@ func readerLoop(reader *eventbus.Reader, logger *observability.Logger) {
 			if reader.Halted() {
 				logger.Error("stream halted — reader loop stopping until restart")
 				return
+			}
+		}
+	}
+}
+
+// catchUpBatch is the reader's batch size (eventbus' default): a drain that applied this many
+// may have more waiting.
+const catchUpBatch = 100
+
+// catchUpReaderLoop is readerLoop for a stream read from far behind: each tick drains until a
+// batch comes back short, so a first start over a long stream catches up in minutes, not hours.
+func catchUpReaderLoop(reader *eventbus.Reader, logger *observability.Logger) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		for {
+			n, err := reader.Drain(context.Background())
+			if err != nil {
+				logger.Error("reader drain failed", observability.Err(err))
+				if reader.Halted() {
+					logger.Error("stream halted — reader loop stopping until restart")
+					return
+				}
+				break
+			}
+			if n < catchUpBatch {
+				break
 			}
 		}
 	}

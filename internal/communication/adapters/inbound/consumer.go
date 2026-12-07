@@ -88,6 +88,7 @@ type Consumer struct {
 	intents *app.DeliveryIntentService
 	loop    *app.RebuildLoop // the rebuild loop (N-M2i); nil = no cycles, no rebuilds
 	digest  *app.SLADigest   // the SLA breach digest (D4); nil = breaches are not collected
+	psirt   *app.PSIRTDigest // the PSIRT summary (EDR-PSIRT-02 D9); nil = told ties are not kept
 }
 
 // WithSLADigest attaches the per-Product SLA breach digest (EDR-REMEDIATION-01 D4).
@@ -154,6 +155,8 @@ func (c *Consumer) Handle(ctx context.Context, env event.Envelope) error {
 		return c.recordRebuildRecommended(ctx, env)
 	case eventRebuildRecommendationExpired:
 		return c.recordRebuildRecommendationExpired(ctx, env)
+	case eventPSIRTAssociated:
+		return c.recordPSIRTAssociated(ctx, env)
 	default:
 		return nil // not a Communication-consumed event — ignore
 	}

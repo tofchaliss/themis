@@ -310,6 +310,9 @@ type Config struct {
 	WebhookRoutes map[string]string
 	// SLADigestInterval is the cadence of the per-Product SLA breach digest (default 24h).
 	SLADigestInterval time.Duration
+	// PSIRTDigestInterval is the shortest time between two PSIRT summaries of one release
+	// (EDR-PSIRT-02 D9; the owner's choice of 2026-12-07: one summary per release per hour).
+	PSIRTDigestInterval time.Duration
 	// MetricsReportInterval is the cadence of the remediation-metrics summary webhook (D6,
 	// default 168h — weekly). It sends only while the remediation_metrics route is configured.
 	MetricsReportInterval time.Duration
@@ -338,6 +341,8 @@ const (
 	defaultRebuildMaxAttempts = 2
 	// defaultSLADigestInterval is D4's daily digest.
 	defaultSLADigestInterval = 24 * time.Hour
+	// defaultPSIRTDigestInterval is one PSIRT summary per release per hour.
+	defaultPSIRTDigestInterval = time.Hour
 	// defaultMetricsReportInterval is a weekly remediation summary.
 	defaultMetricsReportInterval = 7 * 24 * time.Hour
 )
@@ -356,6 +361,7 @@ const (
 //	THEMIS_COMMUNICATION_EVALUATION_AUDIENCE        audience told a Release's posture after a new SBOM (default "security-decisions")
 //	THEMIS_COMMUNICATION_REBUILD_MAX_ATTEMPTS       rebuild cycles per Release before the loop stops (default 2)
 //	THEMIS_COMMUNICATION_REBUILD_OPEN_FROM          what opens a rebuild cycle: "evaluation" (default) or "decision"
+//	THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL      shortest time between two PSIRT summaries of one release (default 1h)
 //
 // The real senders are read by jiraFromEnv / mailFromEnv (see jira.go / mail.go), both OFF by
 // default. Every SECRET among their knobs — the Jira API token, the SMTP password — is read from
@@ -370,6 +376,7 @@ func ConfigFromEnv() Config {
 		Webhook:               webhookFromEnv(),
 		WebhookRoutes:         ParseWebhookPairs(getenv("THEMIS_COMMUNICATION_WEBHOOK_ROUTES")),
 		SLADigestInterval:     envDuration("THEMIS_COMMUNICATION_SLA_DIGEST_INTERVAL", defaultSLADigestInterval),
+		PSIRTDigestInterval:   envDuration("THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL", defaultPSIRTDigestInterval),
 		MetricsReportInterval: envDuration("THEMIS_COMMUNICATION_METRICS_REPORT_INTERVAL", defaultMetricsReportInterval),
 		DashboardURL:          getenv("THEMIS_COMMUNICATION_DASHBOARD_URL"),
 		RebuildMaxAttempts:    envInt("THEMIS_COMMUNICATION_REBUILD_MAX_ATTEMPTS", defaultRebuildMaxAttempts),
@@ -417,6 +424,9 @@ func (c Config) withDefaults() Config {
 	if c.SLADigestInterval <= 0 {
 		c.SLADigestInterval = defaultSLADigestInterval
 	}
+	if c.PSIRTDigestInterval <= 0 {
+		c.PSIRTDigestInterval = defaultPSIRTDigestInterval
+	}
 	if c.MetricsReportInterval <= 0 {
 		c.MetricsReportInterval = defaultMetricsReportInterval
 	}
@@ -427,9 +437,9 @@ func (c Config) withDefaults() Config {
 // to tell what the node will do. It prints whether each credential is SET, never its value: a
 // startup line is telemetry, and telemetry is not a place a token may appear even once.
 func (c Config) String() string {
-	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s",
+	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s psirt_digest_interval=%s",
 		c.Enabled, c.Workers, c.Batch, c.MaxAttempts, c.BackoffInitial, c.BackoffMax, c.Interval, c.DeadLetterAudience,
-		c.DecisionAudience, c.EvaluationAudience, c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval)
+		c.DecisionAudience, c.EvaluationAudience, c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval, c.PSIRTDigestInterval)
 }
 
 func firstOf(v, fallback string) string {

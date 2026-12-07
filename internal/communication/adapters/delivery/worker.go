@@ -41,6 +41,33 @@ type Worker struct {
 	metrics *app.MetricsSchedule
 	// silent, when wired, turns rebuild requests nobody reported on into uncertain (D28 item 3).
 	silent SilentRequestSweeper
+	// psirt, when wired, sends the per-release PSIRT summaries (EDR-PSIRT-02 D9).
+	psirt *app.PSIRTDigest
+}
+
+// psirtTick is how often the PSIRT summary looks for releases that are due, and so the longest a
+// release waits past its window, or past a retry pause, before it is tried.
+const psirtTick = 5 * time.Minute
+
+// WithPSIRTDigest runs the PSIRT summary beside the delivery loop (EDR-PSIRT-02 D9).
+func (w *Worker) WithPSIRTDigest(d *app.PSIRTDigest) *Worker {
+	w.psirt = d
+	return w
+}
+
+// reportPSIRT logs one pass of the PSIRT summary.
+func (w *Worker) reportPSIRT(p app.PSIRTDigestPass, err error) {
+	if err != nil {
+		w.logger.Error("PSIRT summary pass failed", observability.Err(err))
+		return
+	}
+	if p.Sent > 0 {
+		w.logger.Info("PSIRT summaries sent", observability.Int("releases", p.Sent))
+	}
+	if p.Waiting > 0 {
+		w.logger.Error("PSIRT summaries waiting: the Registry could not name the release; nothing is sent blind (see GET /psirt-notices/waiting)",
+			observability.Int("releases", p.Waiting))
+	}
 }
 
 // SilentRequestSweeper finds delivered rebuild requests with no status call and no build
@@ -144,6 +171,9 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 	if w.silent != nil {
 		go w.runSilentSweep(ctx, rebuildSweepInterval)
+	}
+	if w.psirt != nil {
+		go w.psirt.RunEvery(ctx, psirtTick, w.reportPSIRT)
 	}
 	if w.digest != nil {
 		go w.digest.RunEvery(ctx, w.cfg.SLADigestInterval, func(sent int, err error) {

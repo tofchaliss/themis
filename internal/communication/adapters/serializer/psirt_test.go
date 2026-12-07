@@ -1,0 +1,56 @@
+package serializer_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/themis-project/themis/internal/communication/adapters/serializer"
+	"github.com/themis-project/themis/internal/communication/app"
+	"github.com/themis-project/themis/internal/communication/domain"
+)
+
+// EDR-PSIRT-02 D9 (step I8 part 2): the release's PSIRT summary as a webhook line.
+func TestRenderWebhook_PSIRTSummary(t *testing.T) {
+	r := serializer.NewOutwardRenderer(nil).WithDashboardURL("https://themis.example")
+	doc := renderHook(t, r, hook(app.WebhookPSIRTAssociated, map[string]string{
+		app.SnapshotPSIRTLabel: "P1 / alpha v1.0", app.SnapshotPSIRTCount: "4", app.SnapshotPSIRTMatches: "2",
+		app.SnapshotPSIRTConfirmed: "0", app.SnapshotPSIRTEscalations: "1", app.SnapshotPSIRTToldAgain: "1",
+		app.SnapshotPSIRTCVEs: "CVE-1,CVE-2"}))
+	want := "PSIRT on P1 / alpha v1.0: 2 new match(es), 1 verdict(s) got worse, 1 told again: CVE-1, CVE-2. " + serializer.PSIRTLimit
+	if doc.Summary != want || doc.Event != "psirt_associated" || doc.Link == "" {
+		t.Fatalf("summary = %+v", doc)
+	}
+	// No counts and no label in the snapshot: the release's own label, the bare count.
+	doc = renderHook(t, serializer.NewOutwardRenderer(nil), hook(app.WebhookPSIRTAssociated, nil))
+	if doc.Summary != "PSIRT on Release rel-1: 0 change(s). "+serializer.PSIRTLimit {
+		t.Fatalf("bare = %q", doc.Summary)
+	}
+}
+
+func TestRenderPSIRTSummaryEmail(t *testing.T) {
+	r := serializer.NewOutwardRenderer(nil).WithIdentity(identitySource{ref: domain.RollupProductRef{Product: "P1", Project: "alpha", Version: "1.0", ReleaseID: "rel-1"}})
+	in := app.Intent{Type: app.IntentEmail, ReleaseID: "rel-1", Lineage: app.IntentLineage{EventType: "knowledge.psirt_associated", EventID: "psirt-digest:1"},
+		Snapshot: map[string]string{"notification": "psirt_summary", app.SnapshotPSIRTLabel: "P1 / alpha v1.0",
+			app.SnapshotPSIRTCount: "31", app.SnapshotPSIRTMatches: "31",
+			app.SnapshotPSIRTLines: "CVE-1: matched, version affected; pkg:rpm/x@1 matched by the engine\nCVE-2: matched, version cannot tell"}}
+	payload, err := r.RenderIntentPayload(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, body := app.SplitPayload(payload)
+	if subject != "Themis: 31 PSIRT change(s) on P1 / alpha v1.0" {
+		t.Fatalf("subject = %q", subject)
+	}
+	for _, want := range []string{"New matches:", "Verdicts that got worse:", "  CVE-1: matched, version affected", "  CVE-2: matched",
+		"and 1 more on the release's PSIRT page", "knowledge.psirt_associated (psirt-digest:1)", serializer.PSIRTLimit} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	// Bare: no identity, no lines.
+	subject, body = serializer.NewOutwardRenderer(nil).RenderPSIRTSummaryEmail(context.Background(), app.Intent{Type: app.IntentEmail, ReleaseID: "rel-9", Snapshot: map[string]string{"notification": "psirt_summary"}})
+	if subject != "Themis: 0 PSIRT change(s) on Release rel-9" || strings.Contains(string(body), "What changed") {
+		t.Errorf("bare = %q\n%s", subject, body)
+	}
+}

@@ -409,6 +409,63 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt-notices/waiting:
+    get:
+      operationId: getPSIRTNoticesWaiting
+      summary: >
+        The releases whose PSIRT ties are waiting to be told (EDR-PSIRT-02 D9, step I8 part 2):
+        how many, since when, and, when the Registry could not name the release, how often it
+        was tried, since when, why and when it is tried next. A release is `stuck` after three
+        failed tries. Nothing waiting is ever dropped or sent to a guessed audience.
+      responses:
+        '200':
+          description: OK, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTWaitingRelease'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt-notices/releases/{release_id}/undeliverable:
+    post:
+      operationId: closePSIRTNoticesUndeliverable
+      summary: >
+        Close a release's waiting PSIRT notices as undeliverable (EDR-PSIRT-02 D9): a person
+        decides that nobody will be told, and why. Admin key only. The notices stay on record,
+        marked with the key and the reason; nothing is sent.
+      parameters:
+        - name: release_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCloseInput'
+      responses:
+        '200':
+          description: The notices closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCloseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /publishable-positions:
     get:
       operationId: getPublishableQueue
@@ -433,6 +490,50 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    PSIRTWaitingRelease:
+      type: object
+      required: [release_id, notices, oldest_recorded_at, resolve_attempts, stuck]
+      properties:
+        release_id:
+          type: string
+        notices:
+          type: integer
+          description: Told ties waiting for this release's summary.
+        oldest_recorded_at:
+          type: string
+          format: date-time
+        resolve_attempts:
+          type: integer
+          description: Failed tries to name the release; 0 while it was never tried or never failed.
+        first_failed_at:
+          type: string
+          format: date-time
+        failing_for_seconds:
+          type: integer
+          description: The age of the failure, from the first failed try.
+        last_error:
+          type: string
+        next_attempt_at:
+          type: string
+          format: date-time
+        stuck:
+          type: boolean
+          description: Three or more failed tries; a person should look.
+    PSIRTCloseInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Why nobody will be told. Required.
+    PSIRTCloseResult:
+      type: object
+      required: [release_id, closed]
+      properties:
+        release_id:
+          type: string
+        closed:
+          type: integer
     WebhookHealth:
       type: object
       required: [destination, state, consecutive_failures]

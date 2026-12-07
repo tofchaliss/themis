@@ -69,11 +69,13 @@ var statelessPosts = map[string]bool{
 // every product's page then shows. A PSIRT case and the triage state of a CVE span products
 // (EDR-PSIRT-02 D7), so a product-scoped operator may read them and not change them; the rule
 // that opens a case by itself (D13) acts on every product. Telling a PSIRT tie's state again
-// (D9) publishes to the release's audience and is the one way out of "told once, ever".
+// (D9) publishes to the release's audience and is the one way out of "told once, ever"; closing
+// a release's waiting PSIRT notices unsent (D9) decides that nobody will be told.
 var adminWrites = []string{
 	"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence",
 	"/api/knowledge/psirt/associations",
 	"/api/governance/psirt/cases", "/api/governance/psirt/triage", "/api/governance/psirt/case-rule",
+	"/api/communication/psirt-notices",
 }
 
 // isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project,

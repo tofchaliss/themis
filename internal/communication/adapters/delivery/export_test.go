@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"github.com/themis-project/themis/internal/communication/app"
 	"time"
 )
 
@@ -21,3 +22,6 @@ func (w *Worker) RunSilentSweepForTest(ctx context.Context, every time.Duration)
 
 // ConfigForTest returns the worker's configuration after defaults.
 func (w *Worker) ConfigForTest() Config { return w.cfg }
+
+// ReportPSIRTForTest logs one PSIRT summary pass as the loop does.
+func (w *Worker) ReportPSIRTForTest(p app.PSIRTDigestPass, err error) { w.reportPSIRT(p, err) }

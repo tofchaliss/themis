@@ -116,7 +116,16 @@ Knowledge half of D9: every state a tie enters is recorded once, ever, in a new 
 name a person confirmed, a verdict that got worse. One admin-only route tells a tie's state
 again, with a reason. **Nothing consumes the event yet**: Communication's subscription and route
 are part 2. What was built and every reading made while building it are in **section 18**;
-its VM check is open (task 8.10, part-1 half).
+**its VM check (task 8.10, part-1 half) passed 2026-12-07** (section 18.5): every one of the
+29,041 ties was seeded, nothing was told at the switch-on, and a told-again tie published once.
+
+**Step I8 part 2 is built (2026-12-07)** — Communication's half of D9: a second subscription on
+the `knowledge` stream keeps each told tie, and each release gets **one summary at most every
+hour** (the owner's choice of 2026-12-07 on the delivery shape), as a webhook on the opt-in
+`psirt_associated` route and a mail to the evaluation audience. **A release the Registry cannot
+name waits** — never dropped, never sent to a guessed audience — and the wait is shown with its
+age; an admin can close it as undeliverable, with a reason. What was built and the readings made
+while building it are in **section 19**; its VM check (task 8.10, part-2 half) is next.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4985,6 +4994,107 @@ What is told, and what is only recorded:
 | `TestMigration_PSIRTAssociationStates` | The seeding: every tie (a retired one too) and every rung-1 verdict, told to nobody; down and up; a pass after the seeding tells nothing |
 | `TestIntegrationContractV1_KnowledgeEvents` | The event validates against its checked-in schema, which is pinned |
 | `TestReannouncePSIRTAssociation`, `_Refusals`; the dashboard gate test | The route: admin only (also behind the GUI), the actor is the key, 400 / 404 / 409 / 503 |
+
+### 18.5 VM check (task 8.10, the part-1 half) — passed 2026-12-07
+
+Run by the owner on the test VM right after the merge, with one block: restart Knowledge,
+wait one matching pass (12 minutes), tell one tie again by the API.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Knowledge migration | 20, not dirty | 20, not dirty |
+| The seeding | one rung state per tie; one verdict per rung-1 tie; nothing told | 29,041 ties, 29,041 rung states; 10,184 verdicts (the rung-1 ties of 17.6); 0 told |
+| One matching pass and the verdict sweep after the restart | entries for what moved, nothing told for old ties | 3 new candidate entries (rungs 2 and 4) and 255 verdict entries, none told; 0 events |
+| Tell one rung-1 tie again, with a reason | 200, the event, a numbered entry with the key and the reason | 200; `match`, version status `cannot_tell`, the card's id; entry `match` / 1 / told, with the key and the reason |
+| The same without a reason | 400 | 400 |
+
+**Reading.** In steady state the told set is small: no event in the 12 minutes after the
+restart. The 255 verdict entries are the sweep re-judging occurrences on new inputs, each to a
+status that is not an escalation. **What part 2 must size for is a new SBOM**: every component
+the engine newly matches enters `match` and is told, so one upload with many new matches is many
+events at once. That is put to the owner before part 2 is built.
+
+## 19. Step I8 (part 2) as built (2026-12-07)
+
+Built on the same go as part 1. **Before building, the owner chose the delivery shape**
+(decision card, 2026-12-07): *one summary per release per hour*, over "one message per match"
+and "Teams only, one per match", because section 18.5 showed that one new SBOM can tell hundreds
+of matches at once. **No reading here changes section 4**, except reading 1, which is how D9's
+"retried, not acknowledged" is kept on this bus.
+
+### 19.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The second binding: the `knowledge` stream, for `knowledge.psirt_associated` only, same consumer name, own cursor, same inbox (task 8.6) | `internal/communication/adapters/inbound/psirt.go`; a second reader in `cmd/communication/main.go` |
+| The kept facts, one row per event, waiting until sent or closed | `internal/communication/adapters/store/migrations/000013_psirt_notices.up.sql`, `adapters/store/psirt_notices.go` |
+| The summary: due per release, names read from the Registry, one webhook on `psirt_associated` (opt-in) and one mail to the evaluation audience | `internal/communication/app/psirt_notice.go`, `app/delivery_intent.go` (`EnqueuePSIRTSummaryMail`) |
+| The words: a one-line summary for the webhook and a Teams card titled "PSIRT: new ties"; a mail with the counts and one line per tie | `adapters/serializer/webhook.go`, `adapters/serializer/outward.go`, `adapters/delivery/webhook_teams.go` |
+| Where the wait is seen, and the one way to close it: `GET /psirt-notices/waiting`; `POST /psirt-notices/releases/{release_id}/undeliverable` (admin only, also behind the GUI, with a reason) | `api/communication.openapi.yaml`, `adapters/http/psirt_notices.go`, `internal/dashboard/proxy/gate.go` |
+| The window, `THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL` (default 1h) | `adapters/delivery/delivery.go`, `deploy/node.env.example` |
+
+What one summary says:
+
+| Line | From |
+| --- | --- |
+| Product / project / version of the release | the Registry, read once when the summary is made, and kept in the message |
+| New matches; ties by a confirmed name; verdicts that got worse; told again by a person | the counts of the kept events, whole |
+| One line per tie: the CVE, what happened, what tied what | up to 30 lines and 30 CVEs; the mail says how many more |
+| "Nothing was decided: a person triages these in Themis." | every summary |
+
+### 19.2 Readings made while building
+
+1. **The fact is kept, not left unacknowledged on the bus.** D9 says an event whose release
+   cannot be named is "not acknowledged as applied" and retried. On this bus a reader that fails
+   one event five times **halts its whole stream** (EDR-EVENTBUS-01 D8, the M5 cut: there is no
+   per-subject isolation yet), so a Registry outage would have stopped every later PSIRT event,
+   and a release that never resolves would have stopped them for good. So the reader only
+   writes the fact into Communication's own table (no other system is read on the reader path)
+   and the wait happens there. Every rule of D9 still holds: the fact stays durable, nothing is
+   sent before the names resolve, the failure is counted with its age, and the two moves are
+   there (repair the Registry, or close as undeliverable with who and why). Nothing expires.
+2. **When is a release due.** Once its oldest waiting tie is one window old (one hour). So a
+   burst is one message, the first tie of a burst waits at most an hour (plus one 5-minute
+   tick), and a release gets at most one summary per hour. The worker looks every 5 minutes.
+3. **The retry pause doubles**: 5, 10, 20, 40 minutes, then hourly. A Registry outage is
+   retried soon; a release that never resolves costs one read an hour. A release is **stuck**
+   on the waiting read after 3 failed tries, and every pass that leaves a release waiting is
+   logged at ERROR.
+4. **A route by tag needs the tags.** The other webhooks fall back to the plain route when the
+   release's tags cannot be read; the PSIRT summary waits instead, because D9 forbids a route
+   chosen blind.
+5. **The mail always goes; the webhook only when routed.** Same as the fix-available alert
+   (EDR-INCIDENT-01 D1): the mail goes to `THEMIS_COMMUNICATION_EVALUATION_AUDIENCE`, the
+   release's readers; the Teams card needs `psirt_associated=<audience>` in
+   `THEMIS_COMMUNICATION_WEBHOOK_ROUTES`. With outward delivery off, the reader keeps nothing
+   (a node that will not send must not pile up a queue), like every other delivery fact.
+6. **On its first start the second reader reads the whole `knowledge` stream** from the
+   beginning and skips every other type, so it drains until a batch comes back short each tick.
+   The one event told before part 2 (section 18.5's told-again tie) is therefore kept and sent
+   in the first summary an hour later.
+7. **A summary that was enqueued but not marked** (a database error between the two writes) is
+   sent again on the next pass under a new id: a duplicate, never a loss.
+8. **No new event, no change to the governance binding** (task 8.6a): the governance reader
+   keeps its interest set, its cursor, its retries and its inbox; the test below runs both
+   readers over one bus.
+
+### 19.3 Not done, on purpose
+
+1. **No page for the waiting summaries.** The read is `curl` (`PSIRT-NOTICE-GUI-1`).
+2. **No Jira ticket** for a PSIRT tie; the owner chose a Teams card and a mail.
+3. **No per-match message**, by the owner's choice.
+
+### 19.4 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestPSIRTDigest_OneSummaryPerReleasePerWindow` | Nothing before the window; one webhook and one mail per release; the counts, the label, the lines; nothing twice; a new tie after a summary starts a new window |
+| `TestPSIRTDigest_WaitsNeverBlind`, `_TagRouteAndNoSeam` | A release the Registry cannot name waits, with the first-failure time kept and the pause doubling to an hour; stuck after 3 tries; sent once it resolves; a route by tag waits for the tags; no Registry seam sends nothing |
+| `TestPSIRTDigest_CloseUndeliverable`, `TestClosePSIRTNoticesUndeliverable`, the dashboard gate test | The close needs a release, a person and a reason; admin only, also behind the GUI; recorded against the key |
+| `TestConsumer_PSIRTAssociated`, `TestKnowledgeSubscription` | The reader keeps every field of the event and reads no other system; with delivery off it keeps nothing; a malformed event is an error (retried) |
+| `TestPSIRTNotices_OverPostgres` | Once per event; a failed try written on all waiting rows of the release; the database refuses a close with nobody named, and a notice both sent and closed |
+| `TestPSIRTNotices_SecondBindingLeavesGovernanceUntouched` | Task 8.6a over one bus: each reader applies only its own types on its own cursor; a redelivery of either is a no-op; a poison PSIRT event halts the knowledge reader and the governance reader keeps going |
+| `TestRenderWebhook_PSIRTSummary`, `TestRenderPSIRTSummaryEmail` | The words of the summary and the mail |
 
 ## Appendix A — Review record
 

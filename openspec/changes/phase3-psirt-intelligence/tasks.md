@@ -600,16 +600,18 @@ section 15. Only the look on the VM (6.6) is open.)*
   family.
   **8.1 to 8.5, 8.7 and 8.8 built 2026-12-07 as part 1** (EDR section 18); O7 answered
   2026-12-04. Part 2 is 8.6 and 8.6a, and the Communication half of 8.10.
-- [ ] 8.6 Communication's **second subscription on the `knowledge` stream** — today
+- [x] 8.6 Communication's **second subscription on the `knowledge` stream** — today
   `internal/communication/adapters/inbound/consumer.go` declares one `Subscription`, on the
   `governance` stream — following the shape of Governance's `CommunicationSubscription`
   (`internal/governance/adapters/inbound/consumer.go`), with a second reader in
   `cmd/communication/main.go` beside the `readerLoop` it starts today.
-- [ ] 8.6a Prove the **existing** `governance` binding is untouched by the second one (owner's
+- [x] 8.6a Prove the **existing** `governance` binding is untouched by the second one (owner's
   review, 2026-12-03): its interest filter, its cursor, its retry handling and its delivery
   idempotency behave exactly as before, with the two readers running together. A second
   subscription that quietly changed the Position and delivery routes would be a regression in the
   part of Communication that already works.
+  **8.6 and 8.6a built 2026-12-07 as part 2** (EDR section 19), on the owner's choice of the
+  delivery shape: one summary per release per hour, a Teams card when routed and a mail.
 - [x] 8.7 **O7 asked, and answered in all six dimensions** before the routing rule is built: which
   association states are eligible, which verdict transitions are eligible, whether re-entering a
   state after a reversal re-notifies, whether reactivating a retired association re-notifies, the
