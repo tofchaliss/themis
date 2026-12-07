@@ -33,7 +33,7 @@ func TestRedHatAdvisorySource_Page(t *testing.T) {
 		_, _ = fmt.Fprint(w, `[
 		  {"RHSA":"rhsa-2026:0002","severity":"important","released_on":"2026-11-19T10:00:00+00:00",
 		   "CVEs":["CVE-2026-1001","cve-2026-1000","not a cve"],
-		   "released_packages":["libfoo-1.2.3-4.el9_5.x86_64","libfoo-devel-1.2.3-4.el9_5","1.2.3-4.el9"]},
+		   "released_packages":["libfoo-0:1.2.3-4.el9_5.x86_64","libfoo-0:1.2.3-4.el9_5.aarch64","libfoo-devel-1.2.3-4.el9_5","1.2.3-4.el9"]},
 		  {"RHSA":"RHSA-2026:0001","severity":"moderate","released_on":"2026-11-19","CVEs":[],"released_packages":[]},
 		  {"RHSA":"RHSA-2026:0003","severity":"low","released_on":"2026-11-19T23:59:59","CVEs":["CVE-2026-1002"]},
 		  {"RHSA":"RHSA-2026:0009","severity":"critical","released_on":"2026-11-18T23:59:59Z","CVEs":["CVE-2026-1009"]},
@@ -56,7 +56,8 @@ func TestRedHatAdvisorySource_Page(t *testing.T) {
 	if page.Total != 5 || page.Next != 5 || len(page.Statements) != 3 {
 		t.Fatalf("page = total %d next %d statements %d", page.Total, page.Next, len(page.Statements))
 	}
-	if len(queries) != 2 || queries[0]["page"] != "1" || queries[1]["page"] != "2" {
+	// The first page is asked without a number: it is the list's own first page.
+	if _, numbered := queries[0]["page"]; len(queries) != 2 || numbered || queries[1]["page"] != "2" {
 		t.Fatalf("the read ends on the first page that brings nothing new: %v", queries)
 	}
 	if q := queries[0]; q["after"] != "2026-11-18" || q["before"] != "2026-11-21" || q["per_page"] != "1000" {
@@ -97,7 +98,7 @@ func TestRedHatAdvisorySource_Page(t *testing.T) {
 func TestRedHatAdvisorySource_ReadsEveryPage(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("page") {
-		case "1":
+		case "":
 			_, _ = fmt.Fprint(w, `[{"RHSA":"RHSA-2026:0001","released_on":"2026-11-19T10:00:00Z","CVEs":["CVE-2026-1000"]}]`)
 		case "2":
 			_, _ = fmt.Fprint(w, `[{"RHSA":"RHSA-2026:0002","released_on":"2026-11-19T11:00:00Z","CVEs":["CVE-2026-1000"]}]`)

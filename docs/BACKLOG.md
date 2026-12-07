@@ -779,8 +779,9 @@ three angles, and two of them proposed fixes that would not have worked.
   beside the vendor and never turned into a score; a CVE no source has scored is listed at the
   band of the word (**O14, open for the owner**, built as proposed). A CVE that only an
   advisory names is asked about at CVE.org and takes its own date once known. No table; three
-  optional fields on `GET /psirt/alerts`. **Its VM check (task 7.4) is not done yet**, and it
-  also confirms the shape of the vendor's list, which the reader was written without seeing.
+  optional fields on `GET /psirt/alerts`. **The shape of the vendor's list was confirmed on
+  the VM 2026-12-07** (section 17.6, part 1); **the rest of its VM check (task 7.4) is not done
+  yet.**
   Next: I8 (not in the owner's go for I4 to I7).
 
 - [x] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
@@ -953,10 +954,19 @@ three angles, and two of them proposed fixes that would not have worked.
   `PSIRT-ADVISORY-CHANGES-1`, 2026-12-07, left out of I7 on purpose, S3). The vendor's advisory
   list cannot be walked by change date, so the worker reads by release date only and reads the
   last 14 days again once a day. An advisory that gains a CVE or changes its severity later
-  than that keeps its old statement. Red Hat publishes a list of changed advisories
-  (`changes.csv` of its CSAF directory); a changes walk over it, with the advisory then read
-  again by its id, would close this. Decide after the I7 VM check shows the shape of both.
-  EDR-PSIRT-02 section 17.3, reading 5.
+  than that keeps its old statement. Red Hat publishes a list of changed advisory files with
+  the time of each change (`changes.csv` of its CSAF directory, about 33,000 lines on
+  2026-12-07), and the advisory list answers for one advisory id (both seen on the VM that
+  day). A changes walk over the first, with the advisory then read again by its id, would
+  close this. EDR-PSIRT-02 section 17.3, reading 5, and 17.6.
+
+- [ ] **Red Hat's own CVE list is not a PSIRT source** (id `PSIRT-REDHAT-CVE-LIST-1`,
+  2026-12-07, seen in the I7 probe, feature). Red Hat lists the CVEs it tracks with its own
+  score and severity, most of them long before an advisory ships: in 3 days, 86 CVEs, all
+  scored, 3 with an advisory. Read as a source it would give a vendor score beside NVD's for a
+  CVE NVD has not scored yet. It is one more outbound read and one more reader behind
+  `app.WorldSource`; its records would be the CVE's own (keyed by the CVE id). EDR-PSIRT-02
+  section 17.6.
 
 - [ ] **How many "Name only" ties do vendor advisories add** (id `PSIRT-ADVISORY-TIES-1`,
   2026-12-07, to be measured by the I7 VM check, S3 until measured). The matching ties every

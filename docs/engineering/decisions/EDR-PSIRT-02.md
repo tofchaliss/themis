@@ -100,8 +100,9 @@ score. A CVE that only an advisory names is asked about at CVE.org, and its own 
 once it is known, so an old CVE does not read as new. No new table; three optional fields on
 the alert; one new setting, off by default; one more outbound read. It raises **O14** (does a
 vendor's word start an alert when no source has a score), built as proposed and open for the
-owner. What was built and every reading made while building it are in **section 17**. **Its VM
-check (task 7.4) is not done yet**, and it is also what confirms the shape of Red Hat's list.
+owner. What was built and every reading made while building it are in **section 17**. **The
+shape of Red Hat's list was confirmed on the VM on 2026-12-07** (section 17.6, part 1); **the
+rest of its VM check (task 7.4) is not done yet.**
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4573,10 +4574,11 @@ card, and a card for which another source states a range first.
 
 Built on the owner's go of 2026-12-04 for I4 to I7. What the step adds was shown to the owner on
 2026-12-05 and again on 2026-12-07, with one choice (**O14**, section 5) and a read-only probe
-of Red Hat's list for the VM. The probe's answer had not come back when the step was built. The
-reader is therefore written from Red Hat's published description of the list and reads it
-defensively (reading 3); **the VM check confirms the shape before anything else** (17.6). The
-source is off by default, so a wrong guess stores nothing on a node that did not ask for it.
+of Red Hat's list for the VM. The probe's answer had not come back when the step was built, so
+the reader was written from Red Hat's published description of the list and reads it
+defensively (reading 3). **The answer came the same day and confirmed the shape** (17.6, part
+1); one small thing was changed for it (the first page is asked without a page number). The
+source is off by default.
 The step adds no table and no migration: the many-to-many link of D2 (`psirt_statement_cves`)
 was built for this in I1.
 **No reading here changes section 4.** Where one looks wrong, it is the code that changes.
@@ -4645,7 +4647,9 @@ What a person sees on the PSIRT card:
    side than the slice and cuts the rows to the slice by their own release time, so it does not
    matter whether the list reads its bounds as inclusive. It asks page after page until a page
    brings no row it has not seen: that ends on an empty page, and it also ends when the list
-   ignores the page number. More than 50 pages for one day is an error, not a cut. An answer
+   ignores the page number. The first page is asked without a page number, so it is the list's
+   own first page whatever number the list gives it. More than 50 pages for one day is an
+   error, not a cut. An answer
    that is not a list is an error the source's health shows. A release time with no zone is read
    as UTC and a bare day as that day's first second; any other spelling is not a time.
 4. **A row with no id or no readable time is counted and gives no record.** The slice's total
@@ -4654,7 +4658,9 @@ What a person sees on the PSIRT card:
    the publish walk only and keeps no changes checkpoint, so the coverage never claims that
    changes were read. The daily reconcile reaches back at least 14 days for such a source
    (`AdvisoryReconcileLookbackDays`) instead of 3. A change to an advisory released longer ago
-   is not seen (`PSIRT-ADVISORY-CHANGES-1`).
+   is not seen (`PSIRT-ADVISORY-CHANGES-1`). The probe showed what a changes walk could be
+   built on: Red Hat publishes a list of changed advisory files with the time of each change,
+   and the advisory list answers for one advisory id.
 6. **Reading 20 of section 8.3, built: one queue item per named CVE, one state per record.**
    The state of an advisory is written once in a pass, after the last of its CVEs was looked
    at. One failed lookup makes the whole advisory wait with the usual backoff, whatever its
@@ -4685,7 +4691,8 @@ What a person sees on the PSIRT card:
     a severity word only as the band of their score. The rule is written for any source all
     the same: it reads "a live record with a word and no score".
 11. **The names are package names, and that is all they are.** Each shipped build
-    (`name-version-release`) gives `redhat:<name>`; a bare version names nothing. No package
+    (the list writes `name-epoch:version-release.arch`) gives `redhat:<name>`, once per name
+    however many architectures shipped; a bare version names nothing. No package
     identity is made from it: the list names builds, not package URLs, and an identity made up
     here would put the tie on a rung the source did not earn (D4). So an advisory's names tie
     on rung 4 only and are never judged automatically. The card path is untouched: the per-CVE
@@ -4749,18 +4756,34 @@ What a person sees on the PSIRT card:
 
 `make vet-tags`, the lint, the architecture checks and the coverage gate of CI are green.
 
-### 17.6 VM check (task 7.4) — not done yet
+### 17.6 VM check (task 7.4) — the shape of the list confirmed 2026-12-07, the rest not done yet
 
-To be run by the owner on the test VM with the merged build. In this order:
+**Part 1, the shape of the list — confirmed 2026-12-07.** Run by the owner on the test VM, read
+only, before the step was merged. What the live list answered:
 
-1. **The shape of the list**, read-only, before the switch is set: the field names of one row,
-   the spelling of the release time, and whether the date bounds and the page number are
-   honoured. If the list differs from what the reader expects, the reader changes first.
-2. The ties per rung before the switch, as the number to compare with.
-3. The switch on and one run of the worker: the advisories stored, the links, the lines that
+| Asked | Answer | What it means for the reader |
+| --- | --- | --- |
+| The fields of one row | the advisory id, the severity word, the release time, the CVEs, the released packages, and three fields the reader does not use (bug ids twice, a link to the full document) | The five fields the reader reads are there, under the names it expects |
+| The release time | a full time with its zone (`...T04:41:23Z`) | Read as it is. The two other spellings the reader accepts are not used by the list today |
+| The released packages | `name-epoch:version-release.arch`, one entry per architecture | The existing name rule gives the package name; the same name from several architectures is kept once |
+| CVEs in one advisory | of 12 advisories in 3 days, 5 name more than one CVE and one names 43; none names no CVE | One record with many links is the common case, not the rare one |
+| Severity words | `critical` and `important` in those 3 days | Words, as expected. Red Hat's own CVE list uses `critical`, `important`, `moderate`, `low` |
+| 30 days, 1,000 rows asked | exactly 1,000 came back | More than 1,000 advisories in 30 days, so one request cannot hold a first run. The reader asks one day at a time and pages |
+| `before`, and page 2 of 5 rows | 5 rows, all before the bound, newest first | The date bounds and the page number are honoured |
+| One advisory by its id | 1 row, the same id | A changed advisory could be read again by id (`PSIRT-ADVISORY-CHANGES-1`) |
+| The list of changed advisory files | about 33,000 lines, each a file name and the time of its last change | A changes walk has something to walk (`PSIRT-ADVISORY-CHANGES-1`) |
+| Red Hat's own CVE list, 3 days | 86 CVEs, every one with a score, 3 with an advisory | Red Hat scores CVEs long before it ships a fix. It is not read by this step (`PSIRT-REDHAT-CVE-LIST-1`) |
+
+One thing the probe could not tell is whether the list counts its pages from 1. The reader no
+longer depends on it: the first page is asked without a page number (reading 3).
+
+**Part 2, on the merged build — not done yet.** In this order:
+
+1. The ties per rung before the switch, as the number to compare with.
+2. The switch on and one run of the worker: the advisories stored, the links, the lines that
    are `named_only`, and how the enrichment queue moves.
-4. The ties per rung after one matching pass (reading 12).
-5. The alert rows that carry a vendor's word, and whether any CVE is listed that no other
+3. The ties per rung after one matching pass (reading 12).
+4. The alert rows that carry a vendor's word, and whether any CVE is listed that no other
    source had scored yet, which is what task 7.4 asks.
 
 ## Appendix A — Review record

@@ -78,7 +78,10 @@ type redhatAdvisoryRow struct {
 // each side than the slice, and the rows are cut to the slice here by their own release time,
 // so it does not matter whether the list reads its bounds as inclusive. The list is paged
 // until a page brings no row not seen before: that ends on an empty page, and it also ends
-// when the list ignores the page number, whatever page size it really serves. A row with no
+// when the list ignores the page number, whatever page size it really serves. The shape
+// (the fields, the release time with its zone, builds as name-epoch:version-release.arch, and
+// that the date bounds and the page number are honoured) was confirmed against the live list
+// on 2026-12-07 (EDR-PSIRT-02 section 17.6). A row with no
 // id or no readable release time counts toward the total and gives no statement.
 //
 // The list cannot be walked by change date, so the worker runs this source without a changes
@@ -131,7 +134,11 @@ func (s *RedHatAdvisorySource) list(ctx context.Context, from, to time.Time, pag
 	q.Set("after", from.UTC().AddDate(0, 0, -1).Format(redhatDateLayout))
 	q.Set("before", to.UTC().AddDate(0, 0, 1).Format(redhatDateLayout))
 	q.Set("per_page", strconv.Itoa(redhatAdvisoryPageSize))
-	q.Set("page", strconv.Itoa(page))
+	// The first page is asked without a page number, so it is the list's own first page
+	// whatever number the list gives it.
+	if page > 1 {
+		q.Set("page", strconv.Itoa(page))
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/csaf.json?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err

@@ -559,8 +559,9 @@ section 15. Only the look on the VM (6.6) is open.)*
   checks and the CI coverage gate green; domain and app at 100%.)
 - [ ] 7.4 VM check: an advisory starts an alert **before NVD has the details**, with the vendor's
   severity shown beside the vendor. Result recorded in the EDR as "Step I7 as built".
-  It first confirms the shape of the vendor's list, which the reader was written without
-  seeing, and it measures how many "Name only" ties the source adds (EDR 17.6).
+  **The shape of the vendor's list was confirmed on the VM 2026-12-07** (EDR 17.6, part 1).
+  Open: the check on the merged build, which also measures how many "Name only" ties the
+  source adds (EDR 17.6, part 2).
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 
