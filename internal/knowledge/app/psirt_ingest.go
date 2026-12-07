@@ -151,6 +151,8 @@ type PSIRTIngestService struct {
 	backfill time.Duration
 	lookback time.Duration
 	pause    func(ctx context.Context, attempt int) error
+	// noChanges: the source cannot be walked by its last-modified date (WithoutChangesWalk).
+	noChanges bool
 }
 
 // NewPSIRTIngestService wires the worker. backfillDays is how far back the first run reaches
@@ -174,6 +176,23 @@ func NewPSIRTIngestService(source string, src WorldSource, store SourceRecordSto
 // WithPause replaces the wait between two tries of one slice (tests).
 func (s *PSIRTIngestService) WithPause(p func(ctx context.Context, attempt int) error) *PSIRTIngestService {
 	s.pause = p
+	return s
+}
+
+// AdvisoryReconcileLookbackDays is how many days the daily reconcile walks again for a source
+// with no changes walk. A vendor adds a CVE to an advisory it has already released now and
+// then; the re-read of the last two weeks is what sees it.
+const AdvisoryReconcileLookbackDays = 14
+
+// WithoutChangesWalk says the source offers no walk by last-modified date: only the publish
+// walk runs, no changes checkpoint is kept (so the coverage never claims that changes were
+// read), and the daily reconcile reaches back at least AdvisoryReconcileLookbackDays, because
+// the re-read of recent slices is then the only way a later change of a record is seen.
+func (s *PSIRTIngestService) WithoutChangesWalk() *PSIRTIngestService {
+	s.noChanges = true
+	if least := AdvisoryReconcileLookbackDays * 24 * time.Hour; s.lookback < least {
+		s.lookback = least
+	}
 	return s
 }
 
@@ -227,6 +246,13 @@ func (s *PSIRTIngestService) run(ctx context.Context, now, lastReconciled time.T
 		pub = IngestCheckpoint{Source: s.source, Walk: WalkPublished, CoveredFrom: start, CoveredUpTo: start}
 		rep.FirstBackfill, rep.BackfilledFrom = true, start
 	}
+	// The first run reads everything, so it counts as a reconcile; after that, once a day.
+	rep.Reconciled = rep.FirstBackfill || now.Sub(lastReconciled) >= IngestReconcileEvery
+	if s.noChanges {
+		err := s.walk(ctx, &pub, now, time.Time{}, &rep)
+		rep.PublishedUpTo = pub.CoveredUpTo
+		return rep, err
+	}
 	mod, found, err := s.store.IngestCheckpoint(ctx, s.source, WalkModified)
 	if err != nil {
 		return rep, err
@@ -241,9 +267,6 @@ func (s *PSIRTIngestService) run(ctx context.Context, now, lastReconciled time.T
 			return rep, err
 		}
 	}
-	// The first run reads everything, so it counts as a reconcile; after that, once a day.
-	rep.Reconciled = rep.FirstBackfill || now.Sub(lastReconciled) >= IngestReconcileEvery
-
 	if err := s.walk(ctx, &pub, now, time.Time{}, &rep); err != nil {
 		return rep, err
 	}

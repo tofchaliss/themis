@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,6 +104,7 @@ type config struct {
 	cveorgPollInterval time.Duration // THEMIS_CVEORG_POLL_INTERVAL — Go duration between CVE.org sweeps (default 24h; falls back to 24h if unparseable).
 
 	psirtIngestEnabled bool          // THEMIS_PSIRT_INGEST_ENABLED=1 — run the worker that stores the world's CVE records for the PSIRT index (EDR-PSIRT-02 I1; default off: no silent outbound calls). It walks NVD in one-day slices with THEMIS_NVD_URL / THEMIS_NVD_API_KEY (a key is needed in practice: without one NVD allows 5 calls in 30 seconds). Off ⇒ GET /psirt/alerts answers fed=false with whatever an earlier run stored.
+	psirtAdvisories    []string      // THEMIS_PSIRT_ADVISORIES — the vendors whose security advisories are read into the PSIRT index as one more source (EDR-PSIRT-02 I7), comma-separated; "redhat" is the one known. Empty (the default) reads none: it is another outbound host. It runs only with THEMIS_PSIRT_INGEST_ENABLED=1 and reads the list under THEMIS_REDHAT_URL.
 	psirtBackfillDays  int           // THEMIS_PSIRT_BACKFILL_DAYS — how many days back the worker's FIRST run reaches (default 30). Only the first run reads it; a longer history is a separate, operator-started run.
 	psirtLookbackDays  int           // THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS — how many days the once-a-day reconcile walks again, to catch a late change (default 3).
 	psirtEnrichLimit   int           // THEMIS_PSIRT_ENRICH_LIMIT — how many waiting records one pass of the PSIRT enrichment queue asks CVE.org about (default 2000; EDR-PSIRT-02 I2). The queue runs under THEMIS_PSIRT_INGEST_ENABLED and asks THEMIS_CVEORG_URL, at most five lookups a second; a pass that leaves records due is followed by the next after a few seconds.
@@ -189,6 +191,7 @@ func loadConfig() config {
 		cveorgPollInterval: parseDurationDefault(os.Getenv("THEMIS_CVEORG_POLL_INTERVAL"), 24*time.Hour),
 
 		psirtIngestEnabled: os.Getenv("THEMIS_PSIRT_INGEST_ENABLED") == "1",
+		psirtAdvisories:    advisoryVendors(os.Getenv("THEMIS_PSIRT_ADVISORIES")),
 		psirtBackfillDays:  envIntDefault("THEMIS_PSIRT_BACKFILL_DAYS", app.DefaultPSIRTBackfillDays),
 		psirtLookbackDays:  envIntDefault("THEMIS_PSIRT_RECONCILE_LOOKBACK_DAYS", app.DefaultPSIRTReconcileLookbackDays),
 		psirtEnrichLimit:   envIntDefault("THEMIS_PSIRT_ENRICH_LIMIT", app.DefaultPSIRTEnrichLimit),
@@ -327,6 +330,7 @@ func main() {
 		HTTP:        &http.Client{Timeout: 30 * time.Second},
 
 		IngestEnabled:         cfg.psirtIngestEnabled,
+		RedHatAdvisories:      slices.Contains(cfg.psirtAdvisories, feed.RedHatAdvisorySourceName),
 		BackfillDays:          cfg.psirtBackfillDays,
 		ReconcileLookbackDays: cfg.psirtLookbackDays,
 		PollInterval:          cfg.psirtPollInterval,
@@ -478,7 +482,7 @@ func main() {
 	// THEMIS_PSIRT_INGEST_ENABLED=1 — and said so either way, because "not fed" and "nothing
 	// published" must not look alike.
 	if kn.PSIRTIngest != nil {
-		go psirtIngestLoop(kn.PSIRTIngest, cfg.psirtPollInterval, logger.Component("psirt-ingest"))
+		go psirtIngestLoop(kn.PSIRTIngest, "psirt-nvd", cfg.psirtPollInterval, logger.Component("psirt-ingest"))
 		logger.Info("psirt ingest worker enabled",
 			observability.String("interval", cfg.psirtPollInterval.String()),
 			observability.Int("backfill_days", cfg.psirtBackfillDays),
@@ -488,6 +492,21 @@ func main() {
 		// it has nothing to do on a node whose index is not fed.
 		go psirtEnrichLoop(kn.PSIRTEnrich, cfg.psirtEnrichLimit, logger.Component("psirt-enrich"))
 		logger.Info("psirt enrichment queue enabled", observability.Int("limit_per_pass", cfg.psirtEnrichLimit))
+		// Vendor advisories as one more source (I7): its own opt-in, because it is another
+		// outbound host. A name the node does not know is said, never read as "off".
+		if kn.PSIRTAdvisories != nil {
+			go psirtIngestLoop(kn.PSIRTAdvisories, "psirt-redhat", cfg.psirtPollInterval, logger.Component("psirt-advisories"))
+			logger.Info("psirt vendor advisories enabled", observability.String("vendor", feed.RedHatAdvisorySourceName),
+				observability.String("interval", cfg.psirtPollInterval.String()))
+		} else {
+			logger.Info("psirt vendor advisories DISABLED — no advisory starts an alert (set THEMIS_PSIRT_ADVISORIES=redhat)")
+		}
+		for _, v := range cfg.psirtAdvisories {
+			if v != feed.RedHatAdvisorySourceName {
+				logger.Warn("THEMIS_PSIRT_ADVISORIES names a vendor this node cannot read; it is ignored",
+					observability.String("vendor", v), observability.String("known", feed.RedHatAdvisorySourceName))
+			}
+		}
 	} else {
 		logger.Info("psirt ingest worker DISABLED — the PSIRT alert lists only what an earlier run stored (set THEMIS_PSIRT_INGEST_ENABLED=1)")
 	}
@@ -912,8 +931,7 @@ func backfillLoop(source string, bf *app.BackfillService, health *app.FeedHealth
 // slice; it is tried again sooner (one minute, doubling up to the interval), never skipped.
 // Every run is logged, a quiet one included: "nothing new" and "stopped working" must not look
 // alike (the NVD-WATCH-1 reasoning).
-func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger *observability.Logger) {
-	const source = "psirt-nvd"
+func psirtIngestLoop(svc *app.PSIRTIngestService, source string, interval time.Duration, logger *observability.Logger) {
 	failures := 0
 	time.Sleep(20 * time.Second) // let the service settle before the first run
 	for {
@@ -940,6 +958,18 @@ func psirtIngestLoop(svc *app.PSIRTIngestService, interval time.Duration, logger
 		}
 		time.Sleep(app.NextIngestDelay(interval, failures))
 	}
+}
+
+// advisoryVendors reads THEMIS_PSIRT_ADVISORIES: vendor names, comma-separated, in lower case,
+// each once. Empty reads none.
+func advisoryVendors(raw string) []string {
+	var out []string
+	for _, v := range strings.Split(raw, ",") {
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // defaultPSIRTWarmInterval is under the five minutes an alert answer is kept, so the answer of

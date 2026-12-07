@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { enrichmentNote, filterNote, indexGaps, PSIRTCard, sourceName, sourcesBehind } from "./psirt-card";
+import { enrichmentNote, filterNote, indexGaps, PSIRTCard, sourceName, sourcesBehind, vendorAdvisories } from "./psirt-card";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
 
 const URL7 = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
@@ -113,6 +113,7 @@ describe("enrichmentNote", () => {
   it("names a source by what people call it", () => {
     expect(sourceName("cveorg")).toBe("cve.org");
     expect(sourceName("nvd")).toBe("nvd");
+    expect(sourceName("redhat")).toBe("Red Hat");
   });
 });
 
@@ -223,6 +224,49 @@ describe("PSIRTCard", () => {
     expect(within(row).getByText("not yet")).toBeInTheDocument();
     expect(within(row).getByText("not stated")).toBeInTheDocument();
     expect(screen.queryByLabelText("Product")).not.toBeInTheDocument();
+  });
+
+  it("shows a vendor's severity word beside the vendor, never as a score, and says when a CVE is only named", async () => {
+    const namedOnly = {
+      cve: "CVE-2026-1007",
+      published: "2026-11-23T09:00:00Z",
+      original_score: 0,
+      original_severity: "",
+      score_source: "",
+      vendor_severity: "important",
+      vendor_severity_source: "redhat",
+      named_only: true,
+      sources: [
+        { source: "redhat", source_id: "ADV-2026:0002", status: "published" },
+        { source: "redhat", source_id: "ADV-2026:0001", status: "published" },
+      ],
+      matches: [],
+      carded: false,
+    };
+    const scored = { ...worldOnly, vendor_severity: "moderate", vendor_severity_source: "redhat", sources: [{ source: "cveorg", source_id: "CVE-2026-1002", status: "published" }] };
+    const unknownWord = { ...namedOnly, cve: "CVE-2026-1008", vendor_severity: "urgent", vendor_severity_source: undefined, named_only: false, sources: undefined };
+    mockFetch({ [URL7]: [200, { alerts: [namedOnly, scored, unknownWord], estate_unavailable: false, issue_type_table: "1" }] });
+    renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "All world (3)" }));
+
+    // No score yet: the word stands where the score would, with the vendor and its advisories.
+    const row = screen.getByText("CVE-2026-1007").closest("tr") as HTMLElement;
+    expect(within(row).getByText("important")).toBeInTheDocument();
+    expect(within(row).getByText("Red Hat advisory, no score yet")).toBeInTheDocument();
+    expect(within(row).getByTitle(/Red Hat rated its advisory important \(ADV-2026:0002, ADV-2026:0001\)\. This is the rating of the whole advisory/)).toBeInTheDocument();
+    expect(within(row).getByText("named only")).toBeInTheDocument();
+    expect(within(row).queryByText("not scored yet")).not.toBeInTheDocument();
+
+    // A real score stays the score; the word is a small line under it.
+    const scoredRow = screen.getByText("CVE-2026-1002").closest("tr") as HTMLElement;
+    expect(within(scoredRow).getByText("Red Hat: moderate")).toBeInTheDocument();
+    expect(within(scoredRow).queryByText("named only")).not.toBeInTheDocument();
+
+    // A word outside the known ones is shown as it is, in no severity colour.
+    const odd = screen.getByText("CVE-2026-1008").closest("tr") as HTMLElement;
+    expect(within(odd).getByText("urgent")).toBeInTheDocument();
+    expect(vendorAdvisories(unknownWord as never)).toEqual([]);
+    expect(vendorAdvisories(scored as never)).toEqual([]);
   });
 
   it("asks again for another window and floor", async () => {

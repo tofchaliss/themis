@@ -145,6 +145,10 @@ type Knowledge struct {
 	// (EDR-PSIRT-02 I1); nil unless THEMIS_PSIRT_INGEST_ENABLED=1. The composition root runs
 	// its loop.
 	PSIRTIngest *app.PSIRTIngestService
+	// PSIRTAdvisories is the same worker over a vendor's advisory list (EDR-PSIRT-02 I7): one
+	// advisory is one source record that names its CVEs. nil unless the ingest worker is on
+	// and THEMIS_PSIRT_ADVISORIES names the vendor; the composition root runs its loop.
+	PSIRTAdvisories *app.PSIRTIngestService
 	// PSIRTEnrich is the worker of the enrichment queue (EDR-PSIRT-02 I2): it asks CVE.org
 	// about the stored records NVD left without a score or names. nil unless the ingest
 	// worker is on; the composition root runs its loop.
@@ -232,6 +236,10 @@ type PSIRTConfig struct {
 	HTTP        *http.Client // optional; nil → http.DefaultClient
 
 	IngestEnabled bool
+	// RedHatAdvisories adds Red Hat's public list of security advisories as a source of the
+	// world index (EDR-PSIRT-02 I7). It is its own opt-in on top of IngestEnabled: another
+	// outbound host, read under the Red Hat base URL of RedHatConfig.
+	RedHatAdvisories bool
 	// BackfillDays is how far back the worker's first run reaches (0 → 30, owner choice O2).
 	BackfillDays int
 	// ReconcileLookbackDays is how many days the daily reconcile walks again (0 → 3).
@@ -524,6 +532,13 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		kn.PSIRTIngest = app.NewPSIRTIngestService(feed.NVDSourceName,
 			feed.NewNVDWorldSource(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP)),
 			st, sysClock{}, psirt.BackfillDays, psirt.ReconcileLookbackDays)
+		if psirt.RedHatAdvisories {
+			// The list cannot be walked by change date, so only the publish walk runs and
+			// the daily reconcile reaches further back (WithoutChangesWalk).
+			kn.PSIRTAdvisories = app.NewPSIRTIngestService(feed.RedHatAdvisorySourceName,
+				feed.NewRedHatAdvisorySource(redhat.BaseURL, psirt.HTTP),
+				st, sysClock{}, psirt.BackfillDays, psirt.ReconcileLookbackDays).WithoutChangesWalk()
+		}
 		// The enrichment queue (I2): CVE.org is asked in the background, one record at a time.
 		kn.PSIRTEnrich = app.NewPSIRTEnrichService(feed.CVEOrgSourceName,
 			feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), st, sysClock{}, psirt.EnrichLimit)

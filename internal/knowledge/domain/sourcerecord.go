@@ -168,6 +168,15 @@ func NewSourceStatement(s SourceStatement) (SourceStatement, error) {
 	return s, nil
 }
 
+// OwnRecordOf reports whether this statement is the source's own record OF the given CVE: the
+// source's id for the record is the CVE id itself, as for an NVD or a CVE.org record. A vendor
+// advisory is keyed by the vendor's advisory id and only NAMES its CVEs (EDR-PSIRT-02 D2, D3
+// item 9), so it is the own record of none of them. What it states — its date, its rating —
+// is said about the advisory, never about one CVE of it.
+func (s SourceStatement) OwnRecordOf(cve string) bool {
+	return s.SourceID != "" && strings.EqualFold(s.SourceID, strings.TrimSpace(cve))
+}
+
 func sortedSet(in []string) []string {
 	seen := map[string]struct{}{}
 	var out []string

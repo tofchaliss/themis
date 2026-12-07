@@ -288,6 +288,164 @@ func TestPSIRTEnrich_StoreErrors(t *testing.T) {
 	}
 }
 
+// naming is a queue item of a record that only NAMES its CVE: a vendor advisory, one item per
+// CVE it names. of is how many CVEs the advisory names.
+func naming(t *testing.T, id int64, advisory, cve string, published time.Time, of int) app.EnrichItem {
+	t.Helper()
+	st, err := domain.NewSourceStatement(domain.SourceStatement{Source: "vendor-a", SourceID: advisory, CVEs: []string{cve},
+		Published: domain.CanonicalTime(published.Format(time.RFC3339)), Severity: "important", Affected: []string{"vendor-a:widget"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app.EnrichItem{StatementID: id, CVE: cve, Target: st, State: domain.EnrichPending, Siblings: of}
+}
+
+// A vendor advisory waits for the own record of each CVE it names, and has ONE state: it is
+// written once, after the last of its CVEs (EDR-PSIRT-02 section 8.3, reading 20). A CVE whose
+// own record is already stored costs no lookup; a CVE two advisories name is asked about once
+// in a pass; a CVE with no record yet keeps a young advisory asked again, and an old one done.
+func TestPSIRTEnrich_AnAdvisoryWaitsForTheRecordsOfItsCVEs(t *testing.T) {
+	now := day(10)
+	known := naming(t, 1, "ADV-1", "CVE-2026-1", day(9), 3)
+	known.HasOwnRecord = true
+	st := newEnrichStore(
+		known,
+		naming(t, 1, "ADV-1", "CVE-2026-2", day(9), 3),                    // asked: the source has it
+		naming(t, 1, "ADV-1", "CVE-2026-3", day(9), 3),                    // asked: no record yet
+		naming(t, 2, "ADV-2", "CVE-2026-2", day(9), 1),                    // the pass already got it
+		naming(t, 3, "ADV-3", "CVE-2026-3", day(9), 0),                    // the pass already saw there is none
+		naming(t, 4, "ADV-4", "CVE-2026-4", now.Add(-40*24*time.Hour), 1), // old, and no record
+	)
+	src := &enrichSource{answer: func(cve string) (domain.SourceStatement, bool, error) {
+		if cve == "CVE-2026-2" {
+			return cnaRecord(t, cve, 8.1, "acme:gadget"), true, nil
+		}
+		return domain.SourceStatement{}, false, nil
+	}}
+	rep, err := app.NewPSIRTEnrichService("cveorg", src, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(src.asked) != "[CVE-2026-2 CVE-2026-3 CVE-2026-4]" {
+		t.Errorf("asked %v", src.asked)
+	}
+	if rep.Picked != 6 || rep.Answered != 1 || rep.NotFound != 2 || rep.Known != 2 || rep.Failed != 0 || rep.Done != 2 || rep.Recheck != 2 {
+		t.Errorf("report = %+v", rep)
+	}
+	if len(st.writes) != 1 || st.writes[0].Statement.Source != "cveorg" || st.writes[0].Statement.SourceID != "CVE-2026-2" {
+		t.Errorf("stored answers = %+v", st.writes)
+	}
+	want := []app.EnrichResult{
+		{StatementID: 1, State: domain.EnrichRecheck, At: now, NextAt: now.Add(domain.EnrichRecheckEvery)},
+		{StatementID: 2, State: domain.EnrichDone, At: now},
+		{StatementID: 3, State: domain.EnrichRecheck, At: now, NextAt: now.Add(domain.EnrichRecheckEvery)},
+		{StatementID: 4, State: domain.EnrichDone, At: now},
+	}
+	if fmt.Sprint(st.results) != fmt.Sprint(want) {
+		t.Errorf("results:\n got %+v\nwant %+v", st.results, want)
+	}
+}
+
+// One failed lookup makes the whole advisory wait and be tried again, whatever its other CVEs
+// answered. An advisory the pass's limit cut, so that not all of its CVEs were looked at, is
+// left as it is.
+func TestPSIRTEnrich_AnAdvisoryWaitsAsOne(t *testing.T) {
+	now := day(10)
+	failed := naming(t, 1, "ADV-1", "CVE-2026-1", day(9), 2)
+	failed.State, failed.Failures = domain.EnrichRecheck, 1
+	st := newEnrichStore(
+		failed,
+		naming(t, 1, "ADV-1", "CVE-2026-2", day(9), 2),
+		naming(t, 2, "ADV-2", "CVE-2026-2", day(9), 3), // two more CVEs lie behind the limit
+	)
+	src := &enrichSource{answer: func(cve string) (domain.SourceStatement, bool, error) {
+		if cve == "CVE-2026-1" {
+			return domain.SourceStatement{}, false, errors.New("status 429")
+		}
+		return cnaRecord(t, cve, 7.5, "acme:widget"), true, nil
+	}}
+	rep, err := app.NewPSIRTEnrichService("cveorg", src, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Picked != 3 || rep.Failed != 1 || rep.Answered != 1 || rep.Known != 1 || rep.Done != 0 || rep.Recheck != 0 {
+		t.Errorf("report = %+v", rep)
+	}
+	if len(st.results) != 1 {
+		t.Fatalf("results = %+v", st.results)
+	}
+	if r := st.results[0]; r.StatementID != 1 || r.State != domain.EnrichRecheck || r.Failures != 2 || r.Error != "status 429" || !r.NextAt.Equal(now.Add(10*time.Minute)) {
+		t.Errorf("the advisory with a failed lookup = %+v", r)
+	}
+}
+
+// A source that is down stops the pass for advisories too, and what the pass learned up to
+// there is still written. A pass that is cut off writes nothing.
+func TestPSIRTEnrich_AdvisoriesWhenThePassStops(t *testing.T) {
+	now := day(10)
+	down := func(string) (domain.SourceStatement, bool, error) {
+		return domain.SourceStatement{}, false, errors.New("connection refused")
+	}
+	items := func() []app.EnrichItem {
+		var out []app.EnrichItem
+		for i := 1; i <= 7; i++ {
+			out = append(out, naming(t, int64(i), fmt.Sprintf("ADV-%d", i), fmt.Sprintf("CVE-2026-%d", i), day(9), 1))
+		}
+		return out
+	}
+	st := newEnrichStore(items()...)
+	st.counts = app.EnrichCounts{Pending: 7}
+	src := &enrichSource{answer: down}
+	rep, err := app.NewPSIRTEnrichService("cveorg", src, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "5 lookups failed in a row") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(src.asked) != 5 || rep.Failed != 5 || len(st.results) != 5 || rep.Waiting != 7 {
+		t.Errorf("asked %d, report %+v, results %d", len(src.asked), rep, len(st.results))
+	}
+	for _, r := range st.results {
+		if r.State != domain.EnrichPending || r.Failures != 1 || !r.NextAt.Equal(now.Add(5*time.Minute)) {
+			t.Errorf("result = %+v", r)
+		}
+	}
+
+	// The store fails while the stopped pass writes: both errors are reported.
+	st = newEnrichStore(items()...)
+	st.failOn = "save-result"
+	_, err = app.NewPSIRTEnrichService("cveorg", &enrichSource{answer: down}, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(context.Background())
+	if !errors.Is(err, errStore) || !strings.Contains(err.Error(), "5 lookups failed in a row") {
+		t.Errorf("stopped pass with a failing store: %v", err)
+	}
+
+	// The store fails at the end of a good pass, or while an answer is stored.
+	for _, failOn := range []string{"save-result", "apply"} {
+		st = newEnrichStore(naming(t, 1, "ADV-1", "CVE-2026-1", day(9), 1))
+		st.failOn = failOn
+		found := &enrichSource{answer: func(cve string) (domain.SourceStatement, bool, error) {
+			return cnaRecord(t, cve, 9.0, "acme:widget"), true, nil
+		}}
+		if _, err := app.NewPSIRTEnrichService("cveorg", found, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(context.Background()); !errors.Is(err, errStore) {
+			t.Errorf("%s: err = %v", failOn, err)
+		}
+	}
+
+	// Cut off inside a lookup: nothing is written on the advisory, not even for the CVE it
+	// had already been answered about.
+	ctx, cancel := context.WithCancel(context.Background())
+	st = newEnrichStore(naming(t, 1, "ADV-1", "CVE-2026-1", day(9), 2), naming(t, 1, "ADV-1", "CVE-2026-2", day(9), 2))
+	cut := &enrichSource{answer: func(cve string) (domain.SourceStatement, bool, error) {
+		if cve == "CVE-2026-1" {
+			return domain.SourceStatement{}, false, nil
+		}
+		cancel()
+		return domain.SourceStatement{}, false, context.Canceled
+	}}
+	rep, err = app.NewPSIRTEnrichService("cveorg", cut, st, &movingClock{now: now}, 0).WithWait(noWait).RunOnce(ctx)
+	if !errors.Is(err, context.Canceled) || len(st.results) != 0 || rep.Picked != 1 {
+		t.Errorf("cancelled lookup: err %v, results %+v, report %+v", err, st.results, rep)
+	}
+}
+
 // The walking worker puts a statement that lacks a score or names into the queue as it stores
 // it, and no other.
 func TestPSIRTIngest_MarksWhatNeedsEnrichment(t *testing.T) {

@@ -226,6 +226,13 @@ func (h *Handler) GetPSIRTAlerts(w http.ResponseWriter, r *http.Request, params 
 		if a.Incomplete {
 			item.Incomplete = &a.Incomplete
 		}
+		if a.NamedOnly {
+			item.NamedOnly = &a.NamedOnly
+		}
+		if a.VendorSeverity != "" {
+			item.VendorSeverity = strptr(a.VendorSeverity)
+			item.VendorSeveritySource = strptr(a.VendorSeveritySource)
+		}
 		if a.FirstNamedBy != "" {
 			item.FirstNamedBy = strptr(a.FirstNamedBy)
 			item.FirstNamedAt = timeptr(a.FirstNamedAt)

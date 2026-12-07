@@ -26,6 +26,10 @@ type psirtWorld struct {
 	exploited  map[string]bool
 	now        time.Time
 	ofAsked    []string
+	// vendor is, per CVE, the severity word a vendor gave its advisory; namedOnly marks the
+	// rows no source holds an own record for.
+	vendor    map[string]string
+	namedOnly map[string]bool
 }
 
 func (w *psirtWorld) ListingUpdated(context.Context, int) (app.WorldListing, error) {
@@ -61,7 +65,10 @@ func (w *psirtWorld) lines(rows []app.PublishedCVE) app.WorldListing {
 	out := app.WorldListing{Fed: w.fed, Coverage: w.coverage, Enrichment: w.enrichment}
 	for _, r := range rows {
 		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: []app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}},
-			Incomplete: w.incomplete[r.CVE], KnownExploited: w.exploited[r.CVE]}
+			Incomplete: w.incomplete[r.CVE], KnownExploited: w.exploited[r.CVE], NamedOnly: w.namedOnly[r.CVE]}
+		if word := w.vendor[r.CVE]; word != "" {
+			l.VendorSeverity, l.VendorSeveritySource = word, "vendor-a"
+		}
 		if r.Score > 0 {
 			l.ScoreSource = "nvd"
 			if src, ok := w.scoreSource[r.CVE]; ok {
@@ -510,5 +517,61 @@ func TestPSIRT_UnscoredListsWhatIsNotComplete(t *testing.T) {
 	res, err = svc.Alerts(context.Background(), 7, "high")
 	if err != nil || len(res.Alerts) != 1 || !res.Alerts[0].KnownExploited {
 		t.Errorf("high: %+v, %v", res.Alerts, err)
+	}
+}
+
+// EDR-PSIRT-02 step I7: a CVE no source has scored is listed at the severity word a vendor gave
+// its advisory ("important" is high, "moderate" medium). A score always wins over the word,
+// whichever is higher, because the word rates a whole advisory. A row listed by its word sits
+// with its band, below the scored rows of that band. A word nobody knows lists nothing.
+func TestPSIRT_AVendorWordStartsAnAlert(t *testing.T) {
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	world := &psirtWorld{
+		rows: []app.PublishedCVE{
+			{CVE: "CVE-2026-1", Score: 7.5, Published: now},
+			{CVE: "CVE-2026-2", Published: now},                               // important, no score
+			{CVE: "CVE-2026-3", Published: now},                               // critical, no score
+			{CVE: "CVE-2026-4", Published: now},                               // moderate, no score
+			{CVE: "CVE-2026-5", Score: 4.0, Published: now},                   // scored medium, the vendor says critical
+			{CVE: "CVE-2026-6", Published: now},                               // a word nobody knows
+			{CVE: "CVE-2026-7", Score: 9.1, Published: now},                   // scored critical
+			{CVE: "CVE-2026-8", Published: now.Add(time.Hour), Summary: "s8"}, // important, no score, newer
+		},
+		vendor: map[string]string{"CVE-2026-2": "important", "CVE-2026-3": "critical", "CVE-2026-4": "moderate",
+			"CVE-2026-5": "critical", "CVE-2026-6": "urgent", "CVE-2026-8": "important"},
+		namedOnly: map[string]bool{"CVE-2026-3": true},
+	}
+	svc := app.NewPSIRTService(world, &psirtTies{})
+	ids := func(min string) string {
+		t.Helper()
+		res, err := svc.AlertsIn(context.Background(), app.AlertQuery{MinSeverity: min})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range res.Alerts {
+			out = append(out, a.CVE[len("CVE-2026-"):])
+		}
+		return fmt.Sprint(out)
+	}
+	if got := ids("high"); got != "[7 3 1 8 2]" {
+		t.Errorf("high and above = %v", got)
+	}
+	if got := ids("critical"); got != "[7 3]" {
+		t.Errorf("critical = %v", got)
+	}
+	if got := ids("medium"); got != "[7 3 1 8 2 5 4]" {
+		t.Errorf("medium and above = %v", got)
+	}
+	// The rows with no score stay what they are: unscored. The word does not hide them.
+	if got := ids("unscored"); got != "[3 8 2 4 6]" {
+		t.Errorf("unscored = %v", got)
+	}
+	res, err := svc.Alerts(context.Background(), 7, "critical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := res.Alerts[1]; a.CVE != "CVE-2026-3" || !a.NamedOnly || a.VendorSeverity != "critical" || a.VendorSeveritySource != "vendor-a" || a.Score != 0 {
+		t.Errorf("the row a vendor rated: %+v", a)
 	}
 }

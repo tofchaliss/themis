@@ -78,8 +78,10 @@ func record(t *testing.T, cve string, st domain.SourceStatement) app.WorldRecord
 }
 
 // One line per CVE, each source beside its own score, nothing merged: the line shows the
-// highest stated score and names its source, the earliest publish date and the latest change.
-// A line with no live record is left out, and so is one published before the window.
+// highest stated score and names its source. Its dates and its text are the CVE's own record's
+// (step I7): an advisory that names the CVE says when a vendor shipped a fix, not when the CVE
+// was published. A line only an advisory names takes the advisory's date and says so. A line
+// with no live record is left out, and so is one published before the window.
 func TestWorldIndex_ListingPutsSourcesSideBySide(t *testing.T) {
 	now := day(10)
 	st := &indexStore{carded: map[string]struct{}{"CVE-2026-1": {}}}
@@ -116,15 +118,17 @@ func TestWorldIndex_ListingPutsSourcesSideBySide(t *testing.T) {
 	for _, l := range got.Lines {
 		ids = append(ids, l.CVE)
 	}
-	if fmt.Sprint(ids) != "[CVE-2026-5 CVE-2026-1 CVE-2026-2]" {
+	if fmt.Sprint(ids) != "[CVE-2026-1 CVE-2026-5 CVE-2026-2]" {
 		t.Fatalf("lines = %v (newest first, then by id)", ids)
 	}
-	one := got.Lines[1]
+	one := got.Lines[0]
 	if one.Score != 9.1 || one.ScoreSource != "vendor-a" || one.Severity != "critical" || !one.Carded {
 		t.Errorf("score = %v from %q, carded %v", one.Score, one.ScoreSource, one.Carded)
 	}
-	if !one.Published.Equal(day(8)) || !one.Modified.Equal(day(9).Add(12*time.Hour)) || one.Summary != "the NVD text" {
-		t.Errorf("published %v modified %v summary %q", one.Published, one.Modified, one.Summary)
+	// The advisory was released a day before NVD published the CVE and changed after it:
+	// neither date is the CVE's.
+	if !one.Published.Equal(day(9)) || !one.Modified.Equal(day(9).Add(6*time.Hour)) || one.Summary != "the NVD text" || one.NamedOnly {
+		t.Errorf("published %v modified %v summary %q named only %v", one.Published, one.Modified, one.Summary, one.NamedOnly)
 	}
 	if fmt.Sprint(one.Weaknesses) != "[CWE-20 CWE-79]" || fmt.Sprint(one.AffectedRefs) != "[vendor-a:product-a vendor-b:product-b]" || fmt.Sprint(one.Affected) != "[product-a product-b]" {
 		t.Errorf("weaknesses %v refs %v names %v", one.Weaknesses, one.AffectedRefs, one.Affected)
@@ -133,15 +137,77 @@ func TestWorldIndex_ListingPutsSourcesSideBySide(t *testing.T) {
 		!one.Sources[0].LastSeenAt.Equal(day(9)) || one.FirstNamedBy != "nvd" || !one.FirstNamedAt.Equal(day(2)) {
 		t.Errorf("sources = %+v", one.Sources)
 	}
-	if two := got.Lines[2]; len(two.Sources) != 2 || two.Sources[0].SourceID != "ADV-0" || two.Sources[1].SourceID != "ADV-1" || !two.Published.Equal(day(8)) {
-		t.Errorf("two records of one source on one line: %+v", two)
+	if two := got.Lines[2]; len(two.Sources) != 2 || two.Sources[0].SourceID != "ADV-0" || two.Sources[1].SourceID != "ADV-1" ||
+		!two.Published.Equal(day(8)) || !two.NamedOnly || !two.Modified.IsZero() {
+		t.Errorf("two records of one source on one line, named only: %+v", two)
 	}
-	if five := got.Lines[0]; five.Carded || five.ScoreSource != "" || five.AffectedRefs != nil || five.Weaknesses != nil {
+	if five := got.Lines[1]; five.Carded || five.ScoreSource != "" || five.AffectedRefs != nil || five.Weaknesses != nil || five.NamedOnly || five.VendorSeverity != "" {
 		t.Errorf("an unscored line: %+v", five)
 	}
 	// The window is clamped like the live read was.
 	if _, err := svc.Listing(context.Background(), 999); err != nil || !st.since.Equal(now.Add(-30*24*time.Hour)) {
 		t.Errorf("clamp: since = %v, %v", st.since, err)
+	}
+}
+
+// EDR-PSIRT-02 step I7: a vendor advisory is a record that NAMES its CVEs. It rates itself with
+// a word and no score. The line keeps the word apart from the scores, beside the vendor, and
+// takes the highest word of the advisories that give one. An advisory waits in the queue for
+// the own record of a CVE it names: that makes a line incomplete only while the line has no
+// own record.
+func TestWorldIndex_AnAdvisoryNamesItsCVEs(t *testing.T) {
+	now := day(10)
+	advisory := func(id, severity string, released int, modified string, cves ...string) domain.SourceStatement {
+		return domain.SourceStatement{Source: "vendor-a", SourceID: id, CVEs: cves, Severity: severity,
+			Published: domain.CanonicalTime(day(released).Format(time.RFC3339)), Modified: domain.CanonicalTime(modified),
+			Summary: "the text of " + id, Affected: []string{"vendor-a:" + id}}
+	}
+	waiting := func(r app.WorldRecord) app.WorldRecord { r.Waiting = true; return r }
+	st := &indexStore{}
+	st.records = []app.WorldRecord{
+		// Scored by NVD, and named by an advisory that still waits for another CVE of its own.
+		record(t, "CVE-2026-1", domain.SourceStatement{Source: "nvd", SourceID: "cve-2026-1", CVEs: []string{"CVE-2026-1"},
+			Published: domain.CanonicalTime("2026-12-07T00:00:00Z"), Score: 5.3, Severity: "medium", Summary: "the NVD text"}),
+		waiting(record(t, "CVE-2026-1", advisory("ADV-1", "important", 9, "", "CVE-2026-1", "CVE-2026-2"))),
+		// Only advisories name it: two words, the higher one is the line's; the earliest
+		// release and the latest change are all the dates there are.
+		waiting(record(t, "CVE-2026-2", advisory("ADV-1", "important", 9, "", "CVE-2026-1", "CVE-2026-2"))),
+		record(t, "CVE-2026-2", advisory("ADV-2", "critical", 8, "2026-12-09T03:00:00Z", "CVE-2026-2")),
+		record(t, "CVE-2026-2", advisory("ADV-3", "moderate", 9, "2026-12-09T01:00:00Z", "CVE-2026-2")),
+		// NVD holds it and rejected it; an advisory still names it. The own record is there,
+		// so the line is not "named only", and the advisory's date is what is left.
+		record(t, "CVE-2026-3", domain.SourceStatement{Source: "nvd", SourceID: "CVE-2026-3", CVEs: []string{"CVE-2026-3"},
+			Published: domain.CanonicalTime("2026-12-06T00:00:00Z"), Status: "rejected"}),
+		record(t, "CVE-2026-3", advisory("ADV-4", "a word nobody knows", 9, "", "CVE-2026-3")),
+		// An advisory that states no release time: the line has no date, and the window
+		// leaves it out.
+		record(t, "CVE-2026-4", domain.SourceStatement{Source: "vendor-a", SourceID: "ADV-5", CVEs: []string{"CVE-2026-4"}, Severity: "low"}),
+	}
+	got, err := app.NewWorldIndexService(st, &movingClock{now: now}, true, 0).ListingOf(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]app.WorldLine{}
+	for _, l := range got.Lines {
+		by[l.CVE] = l
+	}
+	if len(by) != 4 {
+		t.Fatalf("lines = %+v", got.Lines)
+	}
+	if one := by["CVE-2026-1"]; one.NamedOnly || one.Incomplete || !one.Published.Equal(day(7)) || one.Summary != "the NVD text" ||
+		one.Score != 5.3 || one.ScoreSource != "nvd" || one.VendorSeverity != "important" || one.VendorSeveritySource != "vendor-a" ||
+		fmt.Sprint(one.AffectedRefs) != "[vendor-a:ADV-1]" {
+		t.Errorf("an own record and an advisory: %+v", one)
+	}
+	if two := by["CVE-2026-2"]; !two.NamedOnly || !two.Incomplete || !two.Published.Equal(day(8)) || !two.Modified.Equal(day(9).Add(3*time.Hour)) ||
+		two.Summary != "the text of ADV-1" || two.Score != 0 || two.ScoreSource != "" || two.VendorSeverity != "critical" || len(two.Sources) != 3 {
+		t.Errorf("only advisories: %+v", two)
+	}
+	if three := by["CVE-2026-3"]; three.NamedOnly || !three.Published.Equal(day(9)) || three.VendorSeverity != "" || three.Summary != "the text of ADV-4" {
+		t.Errorf("a rejected own record and an advisory: %+v", three)
+	}
+	if four := by["CVE-2026-4"]; !four.NamedOnly || !four.Published.IsZero() || four.VendorSeverity != "low" {
+		t.Errorf("an advisory with no release time: %+v", four)
 	}
 }
 
