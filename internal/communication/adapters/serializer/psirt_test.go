@@ -17,9 +17,22 @@ func TestRenderWebhook_PSIRTSummary(t *testing.T) {
 		app.SnapshotPSIRTLabel: "P1 / alpha v1.0", app.SnapshotPSIRTCount: "4", app.SnapshotPSIRTMatches: "2",
 		app.SnapshotPSIRTConfirmed: "0", app.SnapshotPSIRTEscalations: "1", app.SnapshotPSIRTToldAgain: "1",
 		app.SnapshotPSIRTCVEs: "CVE-1,CVE-2"}))
-	want := "PSIRT on P1 / alpha v1.0: 2 new match(es), 1 verdict(s) got worse, 1 told again: CVE-1, CVE-2. " + serializer.PSIRTLimit
+	want := "PSIRT on P1 / alpha v1.0: 2 new match(es), 1 verdict(s) got worse, 1 sent again by an admin. CVE-1, CVE-2. " + serializer.PSIRTLimit
 	if doc.Summary != want || doc.Event != "psirt_associated" || doc.Link == "" {
 		t.Fatalf("summary = %+v", doc)
+	}
+	// With lines: each tie is named (five at most), and the rest are counted.
+	lines := []string{"CVE-1: matched, version affected; pkg:rpm/x@1 matched by the engine", "CVE-2: a", "CVE-3: b", "CVE-4: c", "CVE-5: d", "CVE-6: e"}
+	doc = renderHook(t, r, hook(app.WebhookPSIRTAssociated, map[string]string{
+		app.SnapshotPSIRTLabel: "P1 / alpha v1.0", app.SnapshotPSIRTCount: "40", app.SnapshotPSIRTMatches: "40",
+		app.SnapshotPSIRTLines: strings.Join(lines, "\n")}))
+	want = "PSIRT on P1 / alpha v1.0: 40 new match(es). CVE-1: matched, version affected; pkg:rpm/x@1 matched by the engine. CVE-2: a. CVE-3: b. CVE-4: c. CVE-5: d. And 35 more in the mail. " + serializer.PSIRTLimit
+	if doc.Summary != want {
+		t.Fatalf("lines = %q", doc.Summary)
+	}
+	doc = renderHook(t, r, hook(app.WebhookPSIRTAssociated, map[string]string{app.SnapshotPSIRTCount: "1", app.SnapshotPSIRTLines: "CVE-1: a"}))
+	if strings.Contains(doc.Summary, "more") {
+		t.Fatalf("one line = %q", doc.Summary)
 	}
 	// No counts and no label in the snapshot: the release's own label, the bare count.
 	doc = renderHook(t, serializer.NewOutwardRenderer(nil), hook(app.WebhookPSIRTAssociated, nil))

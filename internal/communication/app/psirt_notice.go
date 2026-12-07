@@ -400,7 +400,7 @@ func PSIRTLine(n PSIRTNotice) string {
 		line += "; " + e
 	}
 	if n.Reannounced {
-		line += "; told again: " + firstNonBlank(strings.TrimSpace(n.ReannounceReason), "no reason given")
+		line += "; sent again by an admin, reason: " + firstNonBlank(strings.TrimSpace(n.ReannounceReason), "none given")
 	}
 	return line
 }
