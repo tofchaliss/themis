@@ -116,7 +116,8 @@ Knowledge half of D9: every state a tie enters is recorded once, ever, in a new 
 name a person confirmed, a verdict that got worse. One admin-only route tells a tie's state
 again, with a reason. **Nothing consumes the event yet**: Communication's subscription and route
 are part 2. What was built and every reading made while building it are in **section 18**;
-its VM check is open (task 8.10, part-1 half).
+**its VM check (task 8.10, part-1 half) passed 2026-12-07** (section 18.5): every one of the
+29,041 ties was seeded, nothing was told at the switch-on, and a told-again tie published once.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -4985,6 +4986,25 @@ What is told, and what is only recorded:
 | `TestMigration_PSIRTAssociationStates` | The seeding: every tie (a retired one too) and every rung-1 verdict, told to nobody; down and up; a pass after the seeding tells nothing |
 | `TestIntegrationContractV1_KnowledgeEvents` | The event validates against its checked-in schema, which is pinned |
 | `TestReannouncePSIRTAssociation`, `_Refusals`; the dashboard gate test | The route: admin only (also behind the GUI), the actor is the key, 400 / 404 / 409 / 503 |
+
+### 18.5 VM check (task 8.10, the part-1 half) — passed 2026-12-07
+
+Run by the owner on the test VM right after the merge, with one block: restart Knowledge,
+wait one matching pass (12 minutes), tell one tie again by the API.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Knowledge migration | 20, not dirty | 20, not dirty |
+| The seeding | one rung state per tie; one verdict per rung-1 tie; nothing told | 29,041 ties, 29,041 rung states; 10,184 verdicts (the rung-1 ties of 17.6); 0 told |
+| One matching pass and the verdict sweep after the restart | entries for what moved, nothing told for old ties | 3 new candidate entries (rungs 2 and 4) and 255 verdict entries, none told; 0 events |
+| Tell one rung-1 tie again, with a reason | 200, the event, a numbered entry with the key and the reason | 200; `match`, version status `cannot_tell`, the card's id; entry `match` / 1 / told, with the key and the reason |
+| The same without a reason | 400 | 400 |
+
+**Reading.** In steady state the told set is small: no event in the 12 minutes after the
+restart. The 255 verdict entries are the sweep re-judging occurrences on new inputs, each to a
+status that is not an escalation. **What part 2 must size for is a new SBOM**: every component
+the engine newly matches enters `match` and is told, so one upload with many new matches is many
+events at once. That is put to the owner before part 2 is built.
 
 ## Appendix A — Review record
 
