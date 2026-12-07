@@ -9,11 +9,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { bandSlices } from "@/components/bands";
-import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, packageSummary, priorityTitle } from "@/components/finding-bits";
+import { EstateFindingTable, byUrgency, releaseLabel } from "@/components/estate-findings";
 import { FindingDrawer } from "@/components/finding-drawer";
 import { Empty, ErrorPanel } from "@/components/states";
 import { useEstateSweep, useProducts, type PostureEntry } from "@/lib/queries";
-import { releaseHash, riskHash } from "@/lib/router";
+import { riskHash } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 export function Risk({ band }: { band: string }) {
@@ -26,17 +26,14 @@ export function Risk({ band }: { band: string }) {
   // The same slices as the chart, so the buttons carry the chart's own ids and counts.
   const slices = useMemo(() => bandSlices(all.map((f) => f.band)), [all]);
   const where = sweep.data?.where ?? {};
-  const releaseName = (id?: string) => {
-    const w = where[id ?? ""];
-    return w ? `${w.project} v${w.version}`.trim() : "unknown release";
-  };
+  const releaseName = (id?: string) => releaseLabel(where, id);
 
   const needle = text.trim().toLowerCase();
   const rows = useMemo(() => {
     const known = new Set(slices.filter((s) => s.id !== "unbanded").map((s) => s.id));
     return all
       .filter((f) => (band === "unbanded" ? !f.band || !known.has(f.band) : f.band === band))
-      .sort((a, b) => (b.residual_priority ?? 0) - (a.residual_priority ?? 0) || (b.effective_priority ?? 0) - (a.effective_priority ?? 0));
+      .sort(byUrgency);
   }, [all, band, slices]);
   const shown = rows.filter(
     (f) =>
@@ -92,69 +89,7 @@ export function Risk({ band }: { band: string }) {
             ) : shown.length === 0 ? (
               <Empty title="Nothing matches">Change the search.</Empty>
             ) : (
-              <table className="w-full min-w-[980px] text-left">
-                <thead className="border-y border-line text-xs text-ink-2">
-                  <tr>
-                    <th className="py-2 pr-3 pl-4 font-medium">CVE</th>
-                    <th className="py-2 pr-3 font-medium">Release</th>
-                    <th className="py-2 pr-3 font-medium" title="The source's own CVSS rating">
-                      Original severity
-                    </th>
-                    <th className="py-2 pr-3 font-medium" title="Themis's CVSS score after the assessment">
-                      Expert severity
-                    </th>
-                    <th className="py-2 pr-3 font-medium">Package</th>
-                    <th className="py-2 pr-3 font-medium">Decision</th>
-                    <th className="py-2 pr-3 font-medium">Fix</th>
-                    <th className="py-2 pr-3 font-medium">Next SLA</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((f) => (
-                    <tr
-                      key={`${f.release_id}/${f.finding_id ?? f.cve}`}
-                      className="cursor-pointer border-b border-line hover:bg-hover"
-                      onClick={() => setDrawer(f)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && e.target === e.currentTarget) setDrawer(f);
-                      }}
-                      tabIndex={0}
-                      title={priorityTitle(f)}
-                      aria-label={`${f.cve}, ${releaseName(f.release_id)}, ${packageSummary(f.components).name}`}
-                    >
-                      <td className="py-2 pr-3 pl-4 font-mono text-xs font-medium">
-                        {f.cve}
-                        <span className="ml-1.5 font-sans">
-                          <BandBadge band={f.band} />
-                        </span>
-                      </td>
-                      <td className="py-2 pr-3 text-xs">
-                        <a className="hover:underline" href={releaseHash(f.release_id ?? "", where[f.release_id ?? ""]?.version)} onClick={(e) => e.stopPropagation()}>
-                          {releaseName(f.release_id)}
-                        </a>
-                      </td>
-                      <td className="py-2 pr-3">
-                        <OriginalSeverity entry={f} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <ExpertSeverity entry={f} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <PackageCell components={f.components} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <StanceBadge stance={f.stance} decided={f.has_position} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <FixCell entry={f} />
-                      </td>
-                      <td className="py-2 pr-3">
-                        <SlaCell sla={f.sla} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <EstateFindingTable rows={shown} where={where} onOpen={setDrawer} />
             )}
           </CardContent>
         </Card>

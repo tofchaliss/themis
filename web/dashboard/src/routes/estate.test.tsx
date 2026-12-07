@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Estate } from "./estate";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
 
@@ -35,6 +35,8 @@ const estate = {
 };
 
 describe("Estate", () => {
+  beforeEach(() => window.localStorage.clear());
+
   it("walks products → projects → releases and links the posture", async () => {
     mockFetch(estate);
     renderWithQuery(<Estate />);
@@ -371,5 +373,60 @@ describe("Estate", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
     expect(await screen.findByText("No releases")).toBeInTheDocument();
+  });
+  const grouped = {
+    ...estate,
+    "GET /api/registry/products/p1-aaaaaaaa/projects": [
+      200,
+      [
+        { id: "j1-bbbbbbbb", name: "group-a/project-a", tags: ["customer:one"] },
+        { id: "j2-bbbbbbbb", name: "group-a/project-b" },
+        { id: "j3-bbbbbbbb", name: "solo" },
+      ],
+    ] as [number, unknown],
+    "GET /api/registry/projects/j1-bbbbbbbb/releases": [200, [{ id: "r1-cccccccc", project_id: "j1-bbbbbbbb", version: "1.4.0" }]] as [number, unknown],
+    "GET /api/registry/projects/j2-bbbbbbbb/releases": [200, []] as [number, unknown],
+    "GET /api/registry/projects/j3-bbbbbbbb/releases": [200, []] as [number, unknown],
+    "GET /api/governance/releases/r1-cccccccc/posture": [
+      200,
+      [
+        { finding_id: "f1", cve: "CVE-2026-0001", expert_severity: "high" },
+        { finding_id: "f2", cve: "CVE-2026-0002", expert_severity: "critical" },
+      ],
+    ] as [number, unknown],
+  };
+
+  it("folds projects into groups by name, with a severity pie per group", async () => {
+    mockFetch(grouped);
+    renderWithQuery(<Estate />);
+    fireEvent.click(await screen.findByRole("button", { name: /example-product/ }));
+    await screen.findByRole("button", { name: /group-a\/project-a/ });
+    fireEvent.change(screen.getByLabelText("Show projects"), { target: { value: "name" } });
+    const head = screen.getByRole("button", { name: /group-a\s*2 projects/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /project-a/ })).not.toBeInTheDocument();
+    fireEvent.click(head);
+    fireEvent.click(screen.getByRole("button", { name: /^project-a/ }));
+    expect(screen.getByText(/Tags — project group-a\/project-a/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /\(no group\)\s*1 project/ })).toBeInTheDocument();
+    const pie = await screen.findByRole("region", { name: "Group group-a" });
+    expect(await within(pie).findByRole("link", { name: /critical/ })).toHaveAttribute("href", "#/group?product=p1-aaaaaaaa&by=name&g=group-a&sev=critical");
+    expect(within(screen.getByRole("region", { name: "Group (no group)" })).getByText("No findings.")).toBeInTheDocument();
+    expect(window.localStorage.getItem("themis.estate.groupBy")).toBe("name");
+    fireEvent.click(screen.getByRole("button", { name: /group-a\s*2 projects/ }));
+    expect(screen.queryByRole("button", { name: /^project-a/ })).not.toBeInTheDocument();
+  });
+
+  it("groups by a tag key the projects carry, and goes back to one list", async () => {
+    window.localStorage.setItem("themis.estate.groupBy", "tag:customer");
+    mockFetch(grouped);
+    renderWithQuery(<Estate />);
+    fireEvent.click(await screen.findByRole("button", { name: /example-product/ }));
+    expect(await screen.findByRole("button", { name: /one\s*1 project/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "grouped by tag customer:" })).toBeInTheDocument();
+    expect(screen.getByText(/grouped by their customer: tag/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Show projects"), { target: { value: "flat" } });
+    expect(screen.getByRole("button", { name: /group-a\/project-b/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Severity by group/)).not.toBeInTheDocument();
   });
 });

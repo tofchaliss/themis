@@ -3,8 +3,11 @@
 // profile editor (EDR-REBUILD-01 D10) and, for a product or a release, the rebuild policy (D11). A release opens its posture.
 // An admin can correct a project's name (EDR-KERNEL-01 D5): only the name changes, everything
 // keyed to it stays. When the name belongs to another project of the product, the page offers
-// to move this project's releases into that one instead (D6), after a preview.
-import { useState, type FormEvent, type ReactNode } from "react";
+// to move this project's releases into that one instead (D6), after a preview. The projects can
+// also be folded into groups, by the name before "/" or by a tag key, each group with one
+// severity pie that opens its list (EDR-GUI-02 D17); flat is the default.
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuildConnectionEditor } from "@/components/build-connection";
 import { BuildProfileEditor } from "@/components/build-profile";
@@ -19,9 +22,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { severitySlices } from "@/components/bands";
+import { Donut } from "@/components/donut";
+import { countingSeverity } from "@/components/finding-bits";
 import { Empty, ErrorPanel, Loading } from "@/components/states";
 import { apiGet, apiPatch, apiPost, apiPut, ApiError } from "@/lib/api";
+import { NO_GROUP, groupByString, groupProjects, loadGroupBy, parseGroupBy, saveGroupBy, shortName, tagKeys, type GroupBy } from "@/lib/groups";
 import {
+  useEstateSweep,
   useProducts,
   useProjects,
   useReleases,
@@ -31,7 +41,7 @@ import {
   type TagKind,
   type TagSet,
 } from "@/lib/queries";
-import { releaseHash } from "@/lib/router";
+import { groupHash, releaseHash } from "@/lib/router";
 import type { components } from "@/types/api/registry";
 import { cn } from "@/lib/utils";
 
@@ -420,6 +430,60 @@ function RenameProject({
   );
 }
 
+/** One pie per project group: the findings of every release of the group's projects, by the
+ * severity that counts (the owner-set one, else Themis's own), each slice a link to its list. */
+function GroupSeverity({ product, projects, by }: { product: { id: string; name: string }; projects: Project[]; by: GroupBy }) {
+  const sweep = useEstateSweep([{ id: product.id, name: product.name }]);
+  const groups = useMemo(() => groupProjects(projects, by), [projects, by]);
+  const projectOf = sweep.data?.where ?? {};
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Severity by group — {product.name}</CardTitle>
+        <CardDescription>
+          {by.kind === "tag" ? `Projects grouped by their ${by.key}: tag.` : "Projects grouped by the part of the name before the first /."} A slice opens that
+          group's findings at that severity.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {sweep.isError ? (
+          <ErrorPanel error={sweep.error} />
+        ) : !sweep.data ? (
+          <Skeleton className="h-20 w-full" />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {groups.map((g) => {
+              const ids = new Set(g.projects.map((p) => p.id));
+              const sevs = sweep.data.findings.filter((f) => ids.has(projectOf[f.release_id ?? ""]?.projectId)).map(countingSeverity);
+              return (
+                <section key={g.name} aria-label={`Group ${g.name}`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-line p-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-medium">{g.name}</span>
+                    <span className="shrink-0 text-xs text-muted">
+                      {g.projects.length} {g.projects.length === 1 ? "project" : "projects"}
+                    </span>
+                  </div>
+                  {sevs.length === 0 ? (
+                    <span className="text-xs text-ink-2">No findings.</span>
+                  ) : (
+                    <Donut
+                      compact
+                      label="findings by severity"
+                      slices={severitySlices(sevs)}
+                      total={sevs.length}
+                      hrefFor={(sl) => groupHash(product.id, groupByString(by), g.name, sl.id)}
+                    />
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Estate() {
   const who = useWhoAmI();
   const [tag, setTag] = useState("");
@@ -431,10 +495,43 @@ export function Estate() {
     null,
   );
   const [target, setTarget] = useState<Target | null>(null);
+  const [groupBy, setGroupBy] = useState<GroupBy>(loadGroupBy);
+  const [open, setOpen] = useState<Set<string>>(new Set());
 
   const products = useProducts(tag);
   const projects = useProjects(product?.id ?? null, tag);
   const releases = useReleases(project?.id ?? null, tag);
+  const keys = tagKeys(projects.data ?? []);
+  if (groupBy.kind === "tag" && !keys.includes(groupBy.key)) keys.push(groupBy.key);
+  const pickGroupBy = (v: string) => {
+    const by = parseGroupBy(v);
+    setGroupBy(by);
+    saveGroupBy(by);
+    setOpen(new Set());
+  };
+  const toggle = (g: string) =>
+    setOpen((cur) => {
+      const next = new Set(cur);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      return next;
+    });
+  const projectRow = (p: Project, short: boolean) => (
+    <Row
+      key={p.id}
+      id={p.id}
+      active={project?.id === p.id}
+      onClick={() => {
+        setProject({ id: p.id ?? "", name: p.name ?? "" });
+        setTarget({ kind: "project", id: p.id ?? "", name: p.name ?? "" });
+      }}
+    >
+      <span className="font-medium" title={short ? p.name : undefined}>
+        {short ? shortName(p, groupBy) : p.name}
+      </span>
+      <Tags tags={p.tags} />
+    </Row>
+  );
 
   const applyTag = (e: FormEvent) => {
     e.preventDefault();
@@ -482,8 +579,27 @@ export function Estate() {
               A release carries its project's and product's tags too.
             </span>
           </form>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="estate-group-by" className="text-ink-2">
+              Show projects
+            </label>
+            <Select id="estate-group-by" className="w-64" value={groupByString(groupBy)} onChange={(e) => pickGroupBy(e.target.value)}>
+              <option value="flat">as one list</option>
+              <option value="name">grouped by name before /</option>
+              {keys.map((k) => (
+                <option key={k} value={`tag:${k}`}>
+                  grouped by tag {k}:
+                </option>
+              ))}
+            </Select>
+            <span className="text-muted">A view only: nothing about a project changes.</span>
+          </div>
         </CardContent>
       </Card>
+
+      {product && groupBy.kind !== "flat" && projects.data && projects.data.length > 0 && (
+        <GroupSeverity product={product} projects={projects.data} by={groupBy} />
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         <Column title="Products">
@@ -537,25 +653,30 @@ export function Estate() {
             <ErrorPanel error={projects.error} />
           ) : projects.data.length === 0 ? (
             <Empty title="No projects">under {product.name}</Empty>
+          ) : groupBy.kind === "flat" ? (
+            projects.data.map((p) => projectRow(p, false))
           ) : (
-            projects.data.map((p) => (
-              <Row
-                key={p.id}
-                id={p.id}
-                active={project?.id === p.id}
-                onClick={() => {
-                  setProject({ id: p.id ?? "", name: p.name ?? "" });
-                  setTarget({
-                    kind: "project",
-                    id: p.id ?? "",
-                    name: p.name ?? "",
-                  });
-                }}
-              >
-                <span className="font-medium">{p.name}</span>
-                <Tags tags={p.tags} />
-              </Row>
-            ))
+            groupProjects(projects.data, groupBy).map((g) => {
+              const isOpen = open.has(g.name);
+              const Chevron = isOpen ? ChevronDown : ChevronRight;
+              return (
+                <div key={g.name} className="flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => toggle(g.name)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-2 text-left font-medium hover:bg-hover"
+                  >
+                    <Chevron className="size-4 shrink-0 text-ink-2" aria-hidden />
+                    <span className={g.name === NO_GROUP ? "text-ink-2" : undefined}>{g.name}</span>
+                    <span className="ml-auto text-xs font-normal text-muted">
+                      {g.projects.length} {g.projects.length === 1 ? "project" : "projects"}
+                    </span>
+                  </button>
+                  {isOpen && <div className="flex flex-col gap-0.5 pl-5">{g.projects.map((p) => projectRow(p, true))}</div>}
+                </div>
+              );
+            })
           )}
         </Column>
 
