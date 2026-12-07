@@ -405,6 +405,9 @@ The same must work by tag, once projects are tagged.
 projects (EDR-KERNEL-01 D5) or change their tags. The Overview's estate chart and the old GUI are
 not changed.
 
+**VM check (owner, 2026-12-07): passed.** On the test VM the picker folds the product's projects
+by name prefix, each group shows its pie, and the owner confirmed it is the intended view.
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and
