@@ -169,8 +169,15 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 	// The SLA breach digest (EDR-REMEDIATION-01 D4) collects only while its route is configured.
 	digest := app.NewSLADigest(comm.Store, intents, comm.Identity, idGen{}, sysClock{})
 	comm.Consumer.WithSLADigest(digest)
+	// The PSIRT summary (EDR-PSIRT-02 D9, step I8 part 2): told ties are kept, and each release
+	// gets one summary at most every cfg.PSIRTDigestInterval, never to a route chosen blind.
+	psirt := app.NewPSIRTDigest(comm.Store, intents, comm.Identity, idGen{}, sysClock{}, cfg.PSIRTDigestInterval)
+	comm.Consumer.WithPSIRTDigest(psirt)
+	if comm.API != nil {
+		comm.API.WithPSIRTNotices(psirt)
+	}
 	worker := delivery.NewWorker(cfg, comm.Store, intents, delivery.NewDeliverersWithHealth(cfg, comm.Store, comm.Store, logger), logger).
-		WithSLADigest(digest)
+		WithSLADigest(digest).WithPSIRTDigest(psirt)
 	if loop != nil {
 		worker = worker.WithRebuildSweep(loop)
 	}

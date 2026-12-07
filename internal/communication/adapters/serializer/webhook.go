@@ -114,6 +114,8 @@ func (r OutwardRenderer) RenderWebhook(ctx context.Context, in app.Intent) (stri
 		doc.Summary += ". " + FixAvailableLimit
 	case app.WebhookRebuildRecommended:
 		doc.Summary = rebuildRecommendedSummary(label, s)
+	case app.WebhookPSIRTAssociated:
+		doc.Summary = psirtSummary(firstNonEmpty(s[app.SnapshotPSIRTLabel], label), s)
 	case app.WebhookRemediationMetrics:
 		doc.Product = ""
 		doc.Summary = fmt.Sprintf("Remediation: %s open findings; %s of %s running SLA clocks within SLA, %s breached",
@@ -141,6 +143,30 @@ func (r OutwardRenderer) RenderWebhook(ctx context.Context, in app.Intent) (stri
 		return "", nil, err
 	}
 	return doc.Summary, body, nil
+}
+
+// PSIRTLimit is the sentence every PSIRT summary carries (EDR-PSIRT-02 D9): a tie is Themis's
+// finding, not a decision.
+const PSIRTLimit = "Nothing was decided: a person triages these in Themis."
+
+// psirtSummary is the one-line PSIRT summary of a release (EDR-PSIRT-02 D9, step I8 part 2).
+func psirtSummary(label string, s map[string]string) string {
+	var parts []string
+	for _, c := range []struct{ key, word string }{
+		{app.SnapshotPSIRTMatches, "new match(es)"},
+		{app.SnapshotPSIRTConfirmed, "tie(s) by a confirmed name"},
+		{app.SnapshotPSIRTEscalations, "verdict(s) got worse"},
+		{app.SnapshotPSIRTToldAgain, "told again"},
+	} {
+		if n := s[c.key]; n != "" && n != "0" {
+			parts = append(parts, n+" "+c.word)
+		}
+	}
+	out := fmt.Sprintf("PSIRT on %s: %s", label, firstNonEmpty(strings.Join(parts, ", "), firstNonEmpty(s[app.SnapshotPSIRTCount], "0")+" change(s)"))
+	if c := listed(s[app.SnapshotPSIRTCVEs]); c != "" {
+		out += ": " + c
+	}
+	return out + ". " + PSIRTLimit
 }
 
 // FixAvailableLimit is the sentence every fix-available surface carries (EDR-INCIDENT-01 D5):

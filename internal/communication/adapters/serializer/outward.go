@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/themis-project/themis/internal/communication/app"
@@ -124,6 +125,9 @@ func (r OutwardRenderer) RenderIntentPayload(ctx context.Context, in app.Intent)
 		return app.BuildPayload(subject, body), nil
 	case in.Type == app.IntentEmail && in.IsFixAvailableNotification():
 		subject, body := r.RenderFixAvailableEmail(ctx, in)
+		return app.BuildPayload(subject, body), nil
+	case in.Type == app.IntentEmail && in.IsPSIRTSummaryNotification():
+		subject, body := r.RenderPSIRTSummaryEmail(ctx, in)
 		return app.BuildPayload(subject, body), nil
 	case in.Type == app.IntentEmail && in.IsEvaluationNotification():
 		subject, body, err := r.RenderEvaluationEmail(ctx, in)
@@ -438,6 +442,38 @@ func (r OutwardRenderer) RenderFixAvailableEmail(ctx context.Context, in app.Int
 	b.WriteString("\n" + FixAvailableLimit + "\n")
 	b.WriteString("Upload the patched host's scan or SBOM to the same release and Themis clears what the fix\n")
 	b.WriteString("covers. No Themis decision follows from this mail.\n")
+	return subject, []byte(b.String())
+}
+
+// RenderPSIRTSummaryEmail renders the mail that carries one release's PSIRT summary (EDR-PSIRT-02
+// D9, step I8 part 2): the counts, one line per tie (capped), and what the mail is not.
+func (r OutwardRenderer) RenderPSIRTSummaryEmail(ctx context.Context, in app.Intent) (string, []byte) {
+	s := in.Snapshot
+	label, who := r.releaseLabel(ctx, in)
+	label = firstNonEmpty(s[app.SnapshotPSIRTLabel], label)
+	subject := fmt.Sprintf("Themis: %s PSIRT change(s) on %s", firstNonEmpty(s[app.SnapshotPSIRTCount], "0"), label)
+
+	var b strings.Builder
+	b.WriteString("Themis tied vulnerabilities to this release since its last PSIRT summary. Each line is\n")
+	b.WriteString("told once: a tie that comes back, or a verdict that gets better, is not told again.\n\n")
+	writeFacts(&b, append(who,
+		fact{"Changes", firstNonEmpty(s[app.SnapshotPSIRTCount], "0")},
+		fact{"New matches", firstNonEmpty(s[app.SnapshotPSIRTMatches], "0")},
+		fact{"Ties by a confirmed name", firstNonEmpty(s[app.SnapshotPSIRTConfirmed], "0")},
+		fact{"Verdicts that got worse", firstNonEmpty(s[app.SnapshotPSIRTEscalations], "0")},
+		fact{"Told again by a person", firstNonEmpty(s[app.SnapshotPSIRTToldAgain], "0")},
+		fact{"Event", eventFact(in)},
+	))
+	if lines := s[app.SnapshotPSIRTLines]; lines != "" {
+		b.WriteString("\nWhat changed\n")
+		for _, line := range strings.Split(lines, "\n") {
+			b.WriteString("  " + line + "\n")
+		}
+		if n, err := strconv.Atoi(s[app.SnapshotPSIRTCount]); err == nil && n > app.PSIRTSummaryLineLimit {
+			b.WriteString(fmt.Sprintf("  ... and %d more on the release's PSIRT page\n", n-app.PSIRTSummaryLineLimit))
+		}
+	}
+	b.WriteString("\n" + PSIRTLimit + "\n")
 	return subject, []byte(b.String())
 }
 

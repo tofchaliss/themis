@@ -28,6 +28,7 @@ type Handler struct {
 	health  app.WebhookHealthStore     // webhook destination health (D4); nil = 503
 	reports *app.RemediationReports    // remediation metrics report (D6); nil = 503
 	loop    *app.RebuildLoop           // rebuild cycles and requests (EDR-REBUILD-01 R3); nil = 503
+	psirt   *app.PSIRTDigest           // PSIRT notices waiting (EDR-PSIRT-02 D9); nil = 503
 }
 
 // WithRemediationReports wires the remediation-metrics report (EDR-REMEDIATION-01 D6).

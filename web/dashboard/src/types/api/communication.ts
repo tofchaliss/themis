@@ -223,6 +223,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt-notices/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The releases whose PSIRT ties are waiting to be told (EDR-PSIRT-02 D9, step I8 part 2): how many, since when, and, when the Registry could not name the release, how often it was tried, since when, why and when it is tried next. A release is `stuck` after three failed tries. Nothing waiting is ever dropped or sent to a guessed audience. */
+        get: operations["getPSIRTNoticesWaiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt-notices/releases/{release_id}/undeliverable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a release's waiting PSIRT notices as undeliverable (EDR-PSIRT-02 D9): a person decides that nobody will be told, and why. Admin key only. The notices stay on record, marked with the key and the reason; nothing is sent. */
+        post: operations["closePSIRTNoticesUndeliverable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/publishable-positions": {
         parameters: {
             query?: never;
@@ -244,6 +278,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PSIRTWaitingRelease: {
+            release_id: string;
+            /** @description Told ties waiting for this release's summary. */
+            notices: number;
+            /** Format: date-time */
+            oldest_recorded_at: string;
+            /** @description Failed tries to name the release; 0 while it was never tried or never failed. */
+            resolve_attempts: number;
+            /** Format: date-time */
+            first_failed_at?: string;
+            /** @description The age of the failure, from the first failed try. */
+            failing_for_seconds?: number;
+            last_error?: string;
+            /** Format: date-time */
+            next_attempt_at?: string;
+            /** @description Three or more failed tries; a person should look. */
+            stuck: boolean;
+        };
+        PSIRTCloseInput: {
+            /** @description Why nobody will be told. Required. */
+            reason: string;
+        };
+        PSIRTCloseResult: {
+            release_id: string;
+            closed: number;
+        };
         WebhookHealth: {
             destination: string;
             /** @enum {string} */
@@ -853,6 +913,59 @@ export interface operations {
                     "application/json": components["schemas"]["WebhookHealth"][];
                 };
             };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTNoticesWaiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTWaitingRelease"][];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    closePSIRTNoticesUndeliverable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCloseInput"];
+            };
+        };
+        responses: {
+            /** @description The notices closed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCloseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

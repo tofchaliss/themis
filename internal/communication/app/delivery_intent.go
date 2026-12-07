@@ -670,6 +670,30 @@ func (s *DeliveryIntentService) EnqueueFixAvailableMail(ctx context.Context, lin
 	return s.create(ctx, in)
 }
 
+// EnqueuePSIRTSummaryMail records the mail that carries one release's PSIRT summary (EDR-PSIRT-02
+// D9, step I8 part 2) to the evaluation audience: the release's readers. No Release is no subject.
+func (s *DeliveryIntentService) EnqueuePSIRTSummaryMail(ctx context.Context, lineage IntentLineage, originEventID, releaseID string, snapshot map[string]string) (Intent, error) {
+	if strings.TrimSpace(releaseID) == "" {
+		return Intent{}, ErrNoSubject
+	}
+	in := s.newIntent(IntentEmail, s.cfg.EvaluationAudience, lineage, originEventID, snapshot)
+	in.ReleaseID = releaseID
+	in.Snapshot[snapshotKeyNotification] = notificationPSIRTSummary
+	in.Snapshot["release_id"] = releaseID
+	return s.create(ctx, in)
+}
+
+// webhookTagsReadable returns the error of reading the Release's tags when kind has a route by
+// tag, and nil otherwise. webhookRoute falls back to the plain route when the tags cannot be
+// read; a caller that must never pick a route blind asks this first.
+func (s *DeliveryIntentService) webhookTagsReadable(ctx context.Context, kind, releaseID string) error {
+	if s.tags == nil || !s.hasTagRoutes(kind) {
+		return nil
+	}
+	_, err := s.tags.ReleaseTags(ctx, releaseID)
+	return err
+}
+
 // WebhookAudience returns the audience a webhook event kind is routed to, if any.
 func (s *DeliveryIntentService) WebhookAudience(kind string) (string, bool) {
 	a := strings.TrimSpace(s.cfg.WebhookRoutes[kind])

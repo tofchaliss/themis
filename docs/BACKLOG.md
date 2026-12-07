@@ -995,6 +995,13 @@ three angles, and two of them proposed fixes that would not have worked.
   2 ties and with them the automatic card fetch and the engine's version verdict. EDR-PSIRT-02
   section 17.3, reading 11.
 
+- [ ] **No page for PSIRT summaries that wait** (id `PSIRT-NOTICE-GUI-1`, 2026-12-07, left out
+  of I8 part 2 on purpose, S3: the routes exist). `GET /api/v1/psirt-notices/waiting` on
+  Communication lists the releases whose PSIRT summary waits because the Registry cannot name
+  them, with the tries, the first failure, its age and `stuck`; `POST
+  /psirt-notices/releases/{release_id}/undeliverable` (admin, reason) closes them. A row on the
+  Feeds page beside webhook health would do. EDR-PSIRT-02 19.3.
+
 - [ ] **No button to tell a PSIRT tie's state again** (id `PSIRT-ANNOUNCE-GUI-1`, 2026-12-07,
   left out of I8 part 1 on purpose, S3: the route exists). `POST
   /psirt/associations/{id}/announce` is admin only and takes a required reason; it is called

@@ -1,0 +1,469 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/themis-project/themis/internal/communication/app"
+	"github.com/themis-project/themis/internal/communication/domain"
+)
+
+// fakePSIRTStore is an in-memory PSIRTNoticeStore with the store's rules: once per event id,
+// waiting = neither sent nor closed, oldest first.
+type fakePSIRTStore struct {
+	rows      []app.PSIRTNotice
+	sent      map[string]string
+	closed    map[string]string
+	failures  []app.PSIRTResolveFailure
+	recErr    error
+	listErr   error
+	markErr   error
+	failErr   error
+	closeErr  error
+	closeSeen [3]string
+}
+
+func newPSIRTStore() *fakePSIRTStore {
+	return &fakePSIRTStore{sent: map[string]string{}, closed: map[string]string{}}
+}
+
+func (f *fakePSIRTStore) RecordPSIRTNotice(_ context.Context, n app.PSIRTNotice) error {
+	if f.recErr != nil {
+		return f.recErr
+	}
+	for _, r := range f.rows {
+		if r.EventID == n.EventID {
+			return nil
+		}
+	}
+	f.rows = append(f.rows, n)
+	return nil
+}
+
+func (f *fakePSIRTStore) WaitingPSIRTNotices(context.Context) ([]app.PSIRTNotice, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []app.PSIRTNotice
+	for _, r := range f.rows {
+		if _, s := f.sent[r.EventID]; s {
+			continue
+		}
+		if _, c := f.closed[r.EventID]; c {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (f *fakePSIRTStore) MarkPSIRTNoticesSent(_ context.Context, ids []string, digest string, _ time.Time) error {
+	if f.markErr != nil {
+		return f.markErr
+	}
+	for _, id := range ids {
+		f.sent[id] = digest
+	}
+	return nil
+}
+
+func (f *fakePSIRTStore) RecordPSIRTResolveFailure(_ context.Context, fl app.PSIRTResolveFailure) error {
+	if f.failErr != nil {
+		return f.failErr
+	}
+	f.failures = append(f.failures, fl)
+	for i := range f.rows {
+		if f.rows[i].ReleaseID == fl.ReleaseID {
+			f.rows[i].ResolveAttempts, f.rows[i].FirstFailedAt = fl.Attempts, fl.FirstFailedAt
+			f.rows[i].LastError, f.rows[i].NextAttemptAt = fl.Reason, fl.NextAttemptAt
+		}
+	}
+	return nil
+}
+
+func (f *fakePSIRTStore) ClosePSIRTNoticesUndeliverable(ctx context.Context, rel, actor, reason string, _ time.Time) (int, error) {
+	if f.closeErr != nil {
+		return 0, f.closeErr
+	}
+	f.closeSeen = [3]string{rel, actor, reason}
+	waiting, _ := f.WaitingPSIRTNotices(ctx)
+	n := 0
+	for _, r := range waiting {
+		if r.ReleaseID == rel {
+			f.closed[r.EventID] = actor
+			n++
+		}
+	}
+	return n, nil
+}
+
+type psirtClock struct{ now time.Time }
+
+func (c *psirtClock) Now() time.Time { return c.now }
+
+// flakyIdentity names releases from a map; a release in fail answers its error.
+type flakyIdentity struct {
+	names map[string]domain.RollupProductRef
+	fail  map[string]error
+}
+
+func (f flakyIdentity) ReleaseIdentity(_ context.Context, id string) (domain.RollupProductRef, error) {
+	if err := f.fail[id]; err != nil {
+		return domain.RollupProductRef{}, err
+	}
+	if r, ok := f.names[id]; ok {
+		return r, nil
+	}
+	return domain.RollupProductRef{}, errors.New("unknown release")
+}
+
+func notice(id, rel, cve, state, key string) app.PSIRTNotice {
+	return app.PSIRTNotice{EventID: id, ReleaseID: rel, CVE: cve, AssociationState: state, StateKey: key,
+		Evidence: "pkg:rpm/x@1 matched by the engine", VersionStatus: "affected", OccurredAt: intentEpoch, RecordedAt: intentEpoch}
+}
+
+func psirtRouted(store *intentStore) *app.DeliveryIntentService {
+	return intentSvc(store, app.DeliveryIntentConfig{EvaluationAudience: "security",
+		WebhookRoutes: map[string]string{app.WebhookPSIRTAssociated: "teams-sec"}})
+}
+
+// The owner's choice (2026-12-07): one summary per release per window, a Teams card when routed
+// and a mail to the evaluation audience; nothing before the window; nothing twice.
+func TestPSIRTDigest_OneSummaryPerReleasePerWindow(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: intentEpoch}
+	intents := newIntentStore()
+	ps := newPSIRTStore()
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{
+		"rel-1": {Product: "P1", Project: "alpha", Version: "1.0"}, "rel-2": {Product: "P1", Project: "beta", Version: "2.0"}}}
+	d := app.NewPSIRTDigest(ps, psirtRouted(intents), ident, &intentIDs{}, clock, 0)
+
+	reann := notice("e4", "rel-1", "CVE-3", "match", "match")
+	reann.Reannounced, reann.ReannounceReason = true, "VM check"
+	esc := notice("e3", "rel-1", "CVE-2", "match", "verdict:affected@4")
+	esc.PreviousVersionStatus = "not_affected"
+	first := notice("e1", "rel-1", "CVE-1", "match", "match")
+	first.RecordedAt = time.Time{} // stamped by Record
+	for _, n := range []app.PSIRTNotice{
+		first, notice("e2", "rel-1", "CVE-1", "candidate", "candidate:3"),
+		esc, reann, notice("e5", "rel-2", "CVE-9", "match", "match"),
+		notice("e1", "rel-1", "CVE-1", "match", "match"), // a redelivery keeps nothing new
+		{EventID: "e6", ReleaseID: " ", CVE: "CVE-1"},    // no release: not kept
+		{EventID: "e7", ReleaseID: "rel-1"},              // no CVE: not kept
+	} {
+		if err := d.Record(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(ps.rows) != 5 || ps.rows[0].RecordedAt != intentEpoch {
+		t.Fatalf("kept %d rows, first %+v", len(ps.rows), ps.rows[0])
+	}
+	// Before the window: nothing.
+	clock.now = intentEpoch.Add(59 * time.Minute)
+	if p, err := d.Run(ctx); err != nil || p.Sent != 0 || len(intents.created) != 0 {
+		t.Fatalf("before the window = %+v %v", p, err)
+	}
+	clock.now = intentEpoch.Add(time.Hour)
+	p, err := d.Run(ctx)
+	if err != nil || p.Sent != 2 || p.Waiting != 0 || len(intents.created) != 4 {
+		t.Fatalf("run = %+v %v, %d intents", p, err, len(intents.created))
+	}
+	var hook, mail app.Intent
+	for _, in := range intents.created {
+		if in.ReleaseID != "rel-1" {
+			continue
+		}
+		if in.Type == app.IntentWebhook {
+			hook = in
+		} else {
+			mail = in
+		}
+	}
+	s := hook.Snapshot
+	if hook.Destination != "teams-sec" || s[app.SnapshotWebhookEvent] != app.WebhookPSIRTAssociated ||
+		s[app.SnapshotPSIRTLabel] != "P1 / alpha v1.0" || s[app.SnapshotPSIRTCount] != "4" ||
+		s[app.SnapshotPSIRTMatches] != "1" || s[app.SnapshotPSIRTConfirmed] != "1" || s[app.SnapshotPSIRTEscalations] != "1" ||
+		s[app.SnapshotPSIRTToldAgain] != "1" || s[app.SnapshotPSIRTCVEs] != "CVE-1,CVE-2,CVE-3" ||
+		!strings.HasPrefix(hook.OriginEventID, "psirt-digest:") {
+		t.Fatalf("webhook = %+v", hook)
+	}
+	lines := strings.Split(s[app.SnapshotPSIRTLines], "\n")
+	if len(lines) != 4 || lines[0] != "CVE-1: matched, version affected; pkg:rpm/x@1 matched by the engine" ||
+		!strings.Contains(lines[1], "tied by a confirmed name") ||
+		!strings.Contains(lines[2], "version verdict now affected (was not affected)") ||
+		!strings.HasSuffix(lines[3], "told again: VM check") {
+		t.Fatalf("lines = %q", lines)
+	}
+	if mail.Type != app.IntentEmail || mail.Destination != "security" || !mail.IsPSIRTSummaryNotification() ||
+		mail.OriginEventID != hook.OriginEventID || mail.Snapshot[app.SnapshotPSIRTCount] != "4" {
+		t.Fatalf("mail = %+v", mail)
+	}
+	if ps.sent["e1"] == "" || ps.sent["e1"] != ps.sent["e4"] || ps.sent["e5"] == ps.sent["e1"] {
+		t.Fatalf("sent = %v", ps.sent)
+	}
+	// Nothing waiting: nothing sent again.
+	if p, _ := d.Run(ctx); p.Sent != 0 {
+		t.Fatalf("second run = %+v", p)
+	}
+	// A new tie after the summary starts a new window.
+	later := notice("e8", "rel-1", "CVE-4", "match", "match")
+	later.RecordedAt = time.Time{}
+	if err := d.Record(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := d.Run(ctx); p.Sent != 0 {
+		t.Fatalf("inside the new window = %+v", p)
+	}
+	clock.now = clock.now.Add(time.Hour)
+	if p, _ := d.Run(ctx); p.Sent != 1 {
+		t.Fatalf("after the new window = %+v", p)
+	}
+}
+
+// D9: a release the Registry cannot name waits, says since when and why, is tried again after a
+// growing pause, and is sent once it resolves. Unrouted, the mail alone goes.
+func TestPSIRTDigest_WaitsNeverBlind(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: intentEpoch}
+	intents := newIntentStore()
+	ps := newPSIRTStore()
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{}, fail: map[string]error{"rel-1": errors.New("registry: 503")}}
+	svc := intentSvc(intents, app.DeliveryIntentConfig{})
+	d := app.NewPSIRTDigest(ps, svc, ident, &intentIDs{}, clock, time.Hour)
+	if err := d.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match")); err != nil {
+		t.Fatal(err)
+	}
+	clock.now = intentEpoch.Add(time.Hour)
+	p, err := d.Run(ctx)
+	if err != nil || p.Sent != 0 || p.Waiting != 1 || len(intents.created) != 0 {
+		t.Fatalf("first try = %+v %v", p, err)
+	}
+	f := ps.failures[0]
+	if f.Attempts != 1 || !f.FirstFailedAt.Equal(clock.now) || f.Reason != "registry: 503" || f.NextAttemptAt.Sub(clock.now) != 5*time.Minute {
+		t.Fatalf("failure = %+v", f)
+	}
+	// Inside the pause: not tried.
+	clock.now = clock.now.Add(4 * time.Minute)
+	if p, _ := d.Run(ctx); p.Waiting != 0 || len(ps.failures) != 1 {
+		t.Fatalf("inside the pause = %+v", p)
+	}
+	// The pause doubles; the first failure time stays.
+	first := f.FirstFailedAt
+	for i, want := range []time.Duration{10 * time.Minute, 20 * time.Minute, 40 * time.Minute, time.Hour, time.Hour} {
+		clock.now = ps.rows[0].NextAttemptAt
+		if _, err := d.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := ps.failures[len(ps.failures)-1]
+		if got.Attempts != i+2 || got.NextAttemptAt.Sub(clock.now) != want || !got.FirstFailedAt.Equal(first) {
+			t.Fatalf("try %d = %+v", i+2, got)
+		}
+	}
+	// The waiting read: age, tries, why, stuck.
+	ws, err := d.Waiting(ctx)
+	if err != nil || len(ws) != 1 || ws[0].Notices != 1 || ws[0].ResolveAttempts != 6 || !ws[0].Stuck ||
+		ws[0].LastError != "registry: 503" || ws[0].FailingFor != clock.now.Sub(first) || ws[0].NextAttemptAt.IsZero() {
+		t.Fatalf("waiting = %+v %v", ws, err)
+	}
+	// A new notice of the same release joins the wait; it does not reset the count.
+	if err := d.Record(ctx, notice("e2", "rel-1", "CVE-2", "match", "match")); err != nil {
+		t.Fatal(err)
+	}
+	// Registry answers: sent, mail only (no route).
+	delete(ident.fail, "rel-1")
+	ident.names["rel-1"] = domain.RollupProductRef{Product: "P1", Project: "alpha", Version: "1.0"}
+	clock.now = ps.rows[0].NextAttemptAt
+	p, err = d.Run(ctx)
+	if err != nil || p.Sent != 1 || len(intents.created) != 1 || intents.created[0].Type != app.IntentEmail ||
+		intents.created[0].Snapshot[app.SnapshotPSIRTCount] != "2" {
+		t.Fatalf("resolved = %+v %v %+v", p, err, intents.created)
+	}
+	if ws, _ := d.Waiting(ctx); len(ws) != 0 {
+		t.Fatalf("still waiting = %+v", ws)
+	}
+}
+
+// D9: with a route by tag, a release whose tags cannot be read waits too; no route is chosen
+// blind. With no Registry seam at all, nothing is sent either.
+func TestPSIRTDigest_TagRouteAndNoSeam(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: intentEpoch.Add(2 * time.Hour)}
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{"rel-1": {Product: "P1", Project: "alpha", Version: "1.0"}}}
+	cfg := app.DeliveryIntentConfig{WebhookRoutes: map[string]string{
+		app.WebhookPSIRTAssociated: "teams", app.WebhookPSIRTAssociated + "#team:pay": "teams-pay"}}
+
+	ps := newPSIRTStore()
+	intents := newIntentStore()
+	svc := intentSvc(intents, cfg).WithReleaseTags(tagReader{err: errors.New("tags down")})
+	d := app.NewPSIRTDigest(ps, svc, ident, &intentIDs{}, clock, time.Hour)
+	_ = d.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+	if p, err := d.Run(ctx); err != nil || p.Waiting != 1 || len(intents.created) != 0 || ps.failures[0].Reason != "tags down" {
+		t.Fatalf("tags down = %+v %v", p, err)
+	}
+
+	ps2 := newPSIRTStore()
+	intents2 := newIntentStore()
+	svc2 := intentSvc(intents2, cfg).WithReleaseTags(tagReader{tags: []string{"team:pay"}})
+	d2 := app.NewPSIRTDigest(ps2, svc2, ident, &intentIDs{}, clock, time.Hour)
+	_ = d2.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+	if p, err := d2.Run(ctx); err != nil || p.Sent != 1 || intents2.created[0].Destination != "teams-pay" {
+		t.Fatalf("tag route = %+v %v %+v", p, err, intents2.created)
+	}
+
+	ps3 := newPSIRTStore()
+	d3 := app.NewPSIRTDigest(ps3, intentSvc(newIntentStore(), cfg), nil, &intentIDs{}, clock, time.Hour)
+	_ = d3.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+	if p, err := d3.Run(ctx); err != nil || p.Waiting != 1 || ps3.failures[0].Reason != "no Registry read seam on this node" {
+		t.Fatalf("no seam = %+v %v", p, err)
+	}
+}
+
+// D9's second move: a person closes a release's waiting notices unsent, with a reason.
+func TestPSIRTDigest_CloseUndeliverable(t *testing.T) {
+	ctx := context.Background()
+	ps := newPSIRTStore()
+	d := app.NewPSIRTDigest(ps, intentSvc(newIntentStore(), app.DeliveryIntentConfig{}), nil, &intentIDs{}, &psirtClock{now: intentEpoch}, time.Hour)
+	_ = d.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+	_ = d.Record(ctx, notice("e2", "rel-1", "CVE-2", "match", "match"))
+	for _, c := range [][3]string{{" ", "key:a", "gone"}, {"rel-1", " ", "gone"}, {"rel-1", "key:a", " "}} {
+		if _, err := d.CloseUndeliverable(ctx, c[0], c[1], c[2]); !errors.Is(err, app.ErrPSIRTResolveInvalid) {
+			t.Fatalf("%q = %v", c, err)
+		}
+	}
+	if _, err := d.CloseUndeliverable(ctx, "rel-9", "key:a", "gone"); !errors.Is(err, app.ErrPSIRTNothingWaiting) {
+		t.Fatalf("nothing waiting = %v", err)
+	}
+	n, err := d.CloseUndeliverable(ctx, " rel-1 ", " key:a ", " release deleted ")
+	if err != nil || n != 2 || ps.closeSeen != [3]string{"rel-1", "key:a", "release deleted"} {
+		t.Fatalf("close = %d %v %v", n, err, ps.closeSeen)
+	}
+	if ws, _ := d.Waiting(ctx); len(ws) != 0 {
+		t.Fatalf("waiting after close = %+v", ws)
+	}
+	ps.closeErr = errors.New("db down")
+	if _, err := d.CloseUndeliverable(ctx, "rel-1", "key:a", "x"); err == nil {
+		t.Fatal("store error swallowed")
+	}
+}
+
+// Every store failure is returned, never swallowed.
+func TestPSIRTDigest_StoreErrors(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: intentEpoch.Add(2 * time.Hour)}
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{"rel-1": {Product: "P1", Project: "alpha", Version: "1.0"}},
+		fail: map[string]error{"rel-2": errors.New("down")}}
+	boom := errors.New("boom")
+
+	mk := func(intents *intentStore) (*fakePSIRTStore, *app.PSIRTDigest) {
+		ps := newPSIRTStore()
+		d := app.NewPSIRTDigest(ps, psirtRouted(intents), ident, &intentIDs{}, clock, time.Hour)
+		_ = d.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+		return ps, d
+	}
+	ps, d := mk(newIntentStore())
+	ps.recErr = boom
+	if err := d.Record(ctx, notice("e9", "rel-1", "CVE-1", "match", "match")); !errors.Is(err, boom) {
+		t.Fatalf("record = %v", err)
+	}
+	ps.listErr = boom
+	if _, err := d.Run(ctx); !errors.Is(err, boom) {
+		t.Fatalf("list = %v", err)
+	}
+	if _, err := d.Waiting(ctx); !errors.Is(err, boom) {
+		t.Fatalf("waiting = %v", err)
+	}
+	ps, d = mk(newIntentStore())
+	ps.markErr = boom
+	if _, err := d.Run(ctx); !errors.Is(err, boom) {
+		t.Fatalf("mark = %v", err)
+	}
+	failing := newIntentStore()
+	failing.err = boom
+	_, d = mk(failing)
+	if _, err := d.Run(ctx); !errors.Is(err, boom) || !strings.Contains(err.Error(), "webhook") {
+		t.Fatalf("webhook = %v", err)
+	}
+	// The mail fails after the webhook went: an unrouted digest with a failing store.
+	ps = newPSIRTStore()
+	d = app.NewPSIRTDigest(ps, intentSvc(failing, app.DeliveryIntentConfig{}), ident, &intentIDs{}, clock, time.Hour)
+	_ = d.Record(ctx, notice("e1", "rel-1", "CVE-1", "match", "match"))
+	if _, err := d.Run(ctx); !errors.Is(err, boom) || !strings.Contains(err.Error(), "mail") {
+		t.Fatalf("mail = %v", err)
+	}
+	ps = newPSIRTStore()
+	d = app.NewPSIRTDigest(ps, intentSvc(newIntentStore(), app.DeliveryIntentConfig{}), ident, &intentIDs{}, clock, time.Hour)
+	_ = d.Record(ctx, notice("e1", "rel-2", "CVE-1", "match", "match"))
+	ps.failErr = boom
+	if _, err := d.Run(ctx); !errors.Is(err, boom) {
+		t.Fatalf("failure record = %v", err)
+	}
+}
+
+func TestPSIRTDigest_RunEvery(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ps := newPSIRTStore()
+	ps.listErr = errors.New("boom")
+	d := app.NewPSIRTDigest(ps, intentSvc(newIntentStore(), app.DeliveryIntentConfig{}), nil, &intentIDs{}, &psirtClock{now: intentEpoch}, time.Hour)
+	got := make(chan error, 1)
+	go d.RunEvery(ctx, time.Millisecond, func(_ app.PSIRTDigestPass, err error) {
+		select {
+		case got <- err:
+		default:
+		}
+	})
+	if err := <-got; err == nil {
+		t.Fatal("pass error not reported")
+	}
+	cancel()
+	// Without a report func it runs too.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel2()
+	d.RunEvery(ctx2, time.Millisecond, nil)
+}
+
+func TestPSIRTLine(t *testing.T) {
+	for _, c := range []struct {
+		n    app.PSIRTNotice
+		want string
+	}{
+		{app.PSIRTNotice{CVE: "CVE-1", AssociationState: "match"}, "CVE-1: matched, version unknown"},
+		{app.PSIRTNotice{CVE: "CVE-1", StateKey: "verdict:cannot_tell@2", VersionStatus: "cannot_tell"}, "CVE-1: version verdict now cannot tell (was unknown)"},
+		{app.PSIRTNotice{CVE: "CVE-1", AssociationState: "candidate", Reannounced: true}, "CVE-1: tied by a confirmed name, not judged yet; told again: no reason given"},
+	} {
+		if got := app.PSIRTLine(c.n); got != c.want {
+			t.Errorf("line = %q, want %q", got, c.want)
+		}
+	}
+}
+
+func TestEnqueuePSIRTSummaryMail_NoSubject(t *testing.T) {
+	if _, err := intentSvc(newIntentStore(), app.DeliveryIntentConfig{}).EnqueuePSIRTSummaryMail(context.Background(), lineage(), "d", " ", nil); !errors.Is(err, app.ErrNoSubject) {
+		t.Fatalf("no subject = %v", err)
+	}
+}
+
+// The lists are capped; the count is whole.
+func TestPSIRTDigest_Caps(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: intentEpoch}
+	intents := newIntentStore()
+	ps := newPSIRTStore()
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{"rel-1": {Product: "P1", Project: "alpha", Version: "1.0"}}}
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), ident, &intentIDs{}, clock, time.Hour)
+	for i := 0; i < app.PSIRTSummaryLineLimit+5; i++ {
+		id := string(rune('a'+i/26)) + string(rune('a'+i%26))
+		_ = d.Record(ctx, notice("e"+id, "rel-1", "CVE-"+id, "match", "match"))
+	}
+	clock.now = clock.now.Add(time.Hour)
+	if _, err := d.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s := intents.created[0].Snapshot
+	if s[app.SnapshotPSIRTCount] != "35" || len(strings.Split(s[app.SnapshotPSIRTLines], "\n")) != app.PSIRTSummaryLineLimit ||
+		len(strings.Split(s[app.SnapshotPSIRTCVEs], ",")) != app.PSIRTSummaryLineLimit {
+		t.Fatalf("caps = %v", s)
+	}
+}
