@@ -470,7 +470,7 @@ func (r OutwardRenderer) RenderPSIRTSummaryEmail(ctx context.Context, in app.Int
 			b.WriteString("  " + line + "\n")
 		}
 		if n, err := strconv.Atoi(s[app.SnapshotPSIRTCount]); err == nil && n > app.PSIRTSummaryLineLimit {
-			b.WriteString(fmt.Sprintf("  ... and %d more on the release's PSIRT page\n", n-app.PSIRTSummaryLineLimit))
+			fmt.Fprintf(&b, "  ... and %d more on the release's PSIRT page\n", n-app.PSIRTSummaryLineLimit)
 		}
 	}
 	b.WriteString("\n" + PSIRTLimit + "\n")
