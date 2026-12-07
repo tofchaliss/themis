@@ -1,6 +1,6 @@
 # EDR-KERNEL-01 — Shared Kernel (M2) Realization
 
-Status: **Grilled — ready for issue breakdown** (4 decisions locked; D5 added 2026-11-24)
+Status: **Grilled — ready for issue breakdown** (4 decisions locked; D5 added 2026-11-24; D6 added 2026-12-07)
 Date: 2026-07-14
 Author: architecture grilling session
 
@@ -120,6 +120,68 @@ Rules:
 *Rejected:* a rename history table — no consumer needs the old name today, and the request log
 records the call; add it when one does. Renaming products — not asked for; the same reasoning
 applies if it is.
+
+### D6 — A project can be merged into another project of the same product (2026-12-07)
+
+D5 refuses a rename to a name another project of the product carries (`409`). The owner hit
+it on the test VM: a CI job had once sent a slightly different name, find-or-create made a
+second project, and one real project's releases sat under two rows. The owner expected the
+project to move under the existing one.
+
+`POST /projects/{id}/merge` with `{"into": <target id>, "actor_id": <person>, "dry_run": bool}`
+moves every release of the source (`{id}`) under the target and removes the emptied source.
+
+Why it is a Registry-only write (checked in the code, main 7c9fd92): `releases.project_id` is
+the only place that says which project a release is in. Governance has no project id column;
+findings, positions, watches, decision scope `project` (EDR-SYNC-01) and roll-forward siblings
+read the owner live from Registry, like the name in D5. Evidence and Knowledge key by release.
+Communication keeps a project id on delivery intents and rebuild cycles as a record of what
+was sent; that is history, like a sent ticket's text (D5 rule 4), and an open rebuild cycle
+keeps the old id until it closes.
+
+Rules (owner picks C1–C3, 2026-12-07):
+
+1. **Same product only.** Across products is `409`: it would change whose estate a release is.
+2. **A version both projects have refuses the whole merge (C1).** Two release rows each carry
+   their own evidence, findings and decisions; folding them would mean choosing whose decisions
+   win. The dry run lists the clashing versions; a real merge answers `409` and changes nothing.
+   The person removes or keeps one side first. The unique index `(project_id, version)` backs
+   the check inside the same transaction.
+3. **The source's own settings stop applying (C2).** Its own tags are removed with it; its own
+   CR/IR/AR and build profile rows stay in their append-only tables as history and are no
+   longer read. The target's own settings stay. A moved release keeps its own settings. The
+   dry run names what stops applying.
+4. **The emptied source row is removed, with no alias (C3).** A CI job that still sends the
+   old name registers a new project under it, as after a rename (D5 rule 3). Change the job.
+5. **Admin key only**, like D5 rule 2, and the dashboard proxy holds the same rule; the body's
+   `actor_id` must be the signed-in operator (EDR-GUI-01 D13).
+6. **One audit row per merge** in `registry_project_merges` (Registry migration 8): product,
+   source id and name, target id and name, moved release ids and versions, dropped tags,
+   whether CR/IR/AR or a build profile stopped applying, the person, the key, the time. Since
+   the source row is gone, this is the only place that still knows it existed.
+7. **Race safety.** Both project rows are locked `FOR UPDATE` (in id order) before the state
+   is read and judged. A release registered meanwhile waits on that lock and then lands on the
+   target, or fails on the removed source; it cannot slip past the clash check.
+
+What follows the releases with no other change, and is wanted: a project-scope decision of the
+target now covers the moved releases and the other way round, applied on the next evaluation and
+never over a local decision (EDR-SYNC-01); roll-forward proposes (never copies) between the new
+siblings (EDR-ROLLFORWARD-01).
+
+GUI: when the Estate Rename answers `409`, the page offers "Move the releases of A into B
+instead?" with the dry run (releases that move, settings that stop applying, clashes) and a
+confirm button that is off while there is a clash.
+
+Undo is by hand from the audit row: re-create the source project with its id and name, then
+move the listed release ids back. Positions that spread by project scope after the merge are
+recorded decisions and are not taken back. No undo endpoint: not asked for; add it when a merge
+is undone more than once.
+
+*Rejected:* making the rename itself merge on a clash — a typo in the Rename box would move
+every release of a project with no question asked. Folding two releases of the same version
+(C1 option c) — work across Governance and Evidence for a case the owner has not met. Keeping
+the old name as an alias for find-or-create (C3 option b) — one more table and a change to
+B4 find-or-create; a CI job change is the cheaper fix.
 
 ---
 

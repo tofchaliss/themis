@@ -218,6 +218,23 @@ store integration tests. The VM round is open.
 - [ ] R.3 VM: the CI job uploads with the NEW name and lands in the renamed project (no new
   project appears under the product).
 
+## Section 3a — project merge (EDR-KERNEL-01 D6)
+
+The merge API (`POST /projects/{id}/merge`, Registry migration 8) and the Estate page's merge
+offer landed with unit, handler, proxy-gate and store integration tests. The VM round is open.
+Before it, one merge was done by hand on the VM (2026-12-07, by SQL after a backup), which is
+the same write the API makes, without the audit row.
+
+- [ ] M.1 VM: pull, build, restart `themis@registry` (migration 8 runs) and `themis@dashboard`.
+- [ ] M.2 VM: in Estate, rename a test project to the name of another project of the same
+  product; the page offers the merge and lists the releases that move; confirm; the target
+  shows all releases, the source is gone, and a moved release's posture still shows its
+  findings and decisions.
+- [ ] M.3 VM: a pair with the same release version in both: the preview says "Cannot merge"
+  and the button is off; `POST` without `dry_run` is `409` and changes nothing.
+- [ ] M.4 VM: `registry_project_merges` has one row for M.2 with the source's id and name, the
+  moved versions and the person.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

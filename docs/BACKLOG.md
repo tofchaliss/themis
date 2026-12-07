@@ -6335,6 +6335,14 @@ under the 2026-08-07 re-derivation standard.
   the sub-package split `kernel-core`→`kernel`, `openssl-libs`→`openssl` — that is data, not
   vocabulary.
 
+- [ ] **REG-MERGE-1 — follow-ups of the project merge (EDR-KERNEL-01 D6, filed 2026-12-07).**
+  LOW, Registry. The merge (`POST /projects/{id}/merge`) shipped with a dry run, an admin-only
+  gate and an audit table (`registry_project_merges`). Left out on purpose, add on demand:
+  (a) an undo endpoint — today undo is by hand from the audit row (re-create the source with
+  its id and name, move the listed release ids back); (b) a read API / GUI list of past merges
+  — today SQL only; (c) folding two releases of the same version — refused today (D6 rule 2);
+  (d) the old name as an alias for find-or-create — not built (D6 rule 4), so the CI job must
+  be changed with the merge. VM round: `phase3-pending-tests` M.1–M.4.
 - [ ] **REG-DUP-1 — nothing stops a duplicate Product/Project/Release hierarchy, and every
   read collapses it by NAME so the duplicates are invisible (filed 2026-09-16, measured live
   during a test-data cleanup).** MED, data integrity + operability; Registry context.
