@@ -32,6 +32,9 @@ type RegistryService struct {
 	// connections is optional (nil = build connections are not served; EDR-REBUILD-01 D47).
 	connections     BuildConnectionStore
 	connectionClock func() time.Time
+	// merges is optional (nil = project merges are not served; EDR-KERNEL-01 D6).
+	merges     ProjectMergeStore
+	mergeClock func() time.Time
 }
 
 // NewRegistryService wires the use-case ports.

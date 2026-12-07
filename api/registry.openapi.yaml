@@ -481,6 +481,58 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /projects/{id}/merge:
+    post:
+      operationId: mergeProject
+      summary: Move every release of this project under another project of the same product. Admin key only.
+      description: >-
+        EDR-KERNEL-01 D6. The project in the path is the SOURCE; `into` is the TARGET. Every
+        release of the source moves under the target, the source's own tags are removed with it,
+        and the emptied source row is removed. One audit row records the source's id and name,
+        the moved releases, the settings that stopped applying and the person. Findings,
+        decisions and watches are keyed by release, so they follow with no other change.
+        Refused as a whole (`409`) when both projects have a release of the same version, or
+        when they belong to different products. `dry_run` answers the same body and writes
+        nothing; a dry run lists clashing versions instead of refusing. A CI job that sends the
+        source's name must be changed to the target's, or its next upload registers a new
+        project under the old name.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MergeProjectRequest'
+      responses:
+        '200':
+          description: Merged, or (dry run) what the merge would do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectMergeView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          description: A key that is not admin. A merge is an estate decision, not a CI bot's.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: Both projects have a release of the same version, or they belong to different products. Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /projects/{id}/requirements:
     get:
       operationId: getProjectRequirements
@@ -1095,6 +1147,73 @@ components:
           type: string
         name:
           type: string
+    MergeProjectRequest:
+      type: object
+      required: [into, actor_id]
+      properties:
+        into:
+          type: string
+          description: The id of the project that stays.
+        actor_id:
+          type: string
+          description: The person who asks for the merge (the dashboard checks it is the signed-in operator).
+        dry_run:
+          type: boolean
+          description: Answer what the merge would do and write nothing.
+    MergeProjectRef:
+      type: object
+      required: [id, product_id, name]
+      properties:
+        id:
+          type: string
+        product_id:
+          type: string
+        name:
+          type: string
+    MergeRelease:
+      type: object
+      required: [id, version]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+    ProjectMergeView:
+      type: object
+      required: [source, target, moved, clashes, dropped_tags, dropped_requirements, dropped_build_profile, actor, at, dry_run]
+      properties:
+        source:
+          $ref: '#/components/schemas/MergeProjectRef'
+        target:
+          $ref: '#/components/schemas/MergeProjectRef'
+        moved:
+          type: array
+          description: The releases that moved (dry run - would move), by version.
+          items:
+            $ref: '#/components/schemas/MergeRelease'
+        clashes:
+          type: array
+          description: Versions both projects have. Never set on a real merge, which is refused instead.
+          items:
+            type: string
+        dropped_tags:
+          type: array
+          description: The source project's own tags, removed with it. The target's own tags stay.
+          items:
+            type: string
+        dropped_requirements:
+          type: boolean
+          description: The source project had its own CR/IR/AR, which no longer applies.
+        dropped_build_profile:
+          type: boolean
+          description: The source project had its own build profile, which no longer applies.
+        actor:
+          type: string
+        at:
+          type: string
+          format: date-time
+        dry_run:
+          type: boolean
     RenameProjectRequest:
       type: object
       required: [name]

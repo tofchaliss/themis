@@ -393,3 +393,21 @@ func TestGate_ProjectRenameIsAdminOnly(t *testing.T) {
 		t.Fatalf("admin rename = %d forwarded=%q, want forwarded", rec.Code, *fwd)
 	}
 }
+
+// A project merge (EDR-KERNEL-01 D6) is admin-only like a rename, dry run included: a
+// write-capable product operator is refused, an admin passes, and the body's actor must be
+// the signed-in operator.
+func TestGate_ProjectMergeIsAdminOnly(t *testing.T) {
+	productOp := auth.Principal{KeyID: "k-3", Name: "carol", Scopes: []string{auth.ProductScopePrefix + "p1"}}
+	h, fwd := gateFor(productOp, true, true)
+	if rec := do(h, http.MethodPost, "/api/registry/projects/j1/merge", `{"into":"j2","actor_id":"carol","dry_run":true}`); rec.Code != http.StatusForbidden || *fwd != "" {
+		t.Fatalf("product operator merge = %d forwarded=%q, want 403 and nothing forwarded", rec.Code, *fwd)
+	}
+	h, fwd = gateFor(adminOp, true, true)
+	if rec := do(h, http.MethodPost, "/api/registry/projects/j1/merge", `{"into":"j2","actor_id":"someone-else"}`); rec.Code != http.StatusForbidden || *fwd != "" {
+		t.Fatalf("admin merge in another's name = %d forwarded=%q, want 403", rec.Code, *fwd)
+	}
+	if rec := do(h, http.MethodPost, "/api/registry/projects/j1/merge", `{"into":"j2","actor_id":"`+adminOp.Name+`"}`); rec.Code != http.StatusOK || *fwd == "" {
+		t.Fatalf("admin merge = %d forwarded=%q, want forwarded", rec.Code, *fwd)
+	}
+}

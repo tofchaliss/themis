@@ -227,6 +227,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move every release of this project under another project of the same product. Admin key only.
+         * @description EDR-KERNEL-01 D6. The project in the path is the SOURCE; `into` is the TARGET. Every release of the source moves under the target, the source's own tags are removed with it, and the emptied source row is removed. One audit row records the source's id and name, the moved releases, the settings that stopped applying and the person. Findings, decisions and watches are keyed by release, so they follow with no other change. Refused as a whole (`409`) when both projects have a release of the same version, or when they belong to different products. `dry_run` answers the same body and writes nothing; a dry run lists clashing versions instead of refusing. A CI job that sends the source's name must be changed to the target's, or its next upload registers a new project under the old name.
+         */
+        post: operations["mergeProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{id}/requirements": {
         parameters: {
             query?: never;
@@ -475,6 +495,41 @@ export interface components {
         RegisterProjectRequest: {
             product_id: string;
             name: string;
+        };
+        MergeProjectRequest: {
+            /** @description The id of the project that stays. */
+            into: string;
+            /** @description The person who asks for the merge (the dashboard checks it is the signed-in operator). */
+            actor_id: string;
+            /** @description Answer what the merge would do and write nothing. */
+            dry_run?: boolean;
+        };
+        MergeProjectRef: {
+            id: string;
+            product_id: string;
+            name: string;
+        };
+        MergeRelease: {
+            id: string;
+            version: string;
+        };
+        ProjectMergeView: {
+            source: components["schemas"]["MergeProjectRef"];
+            target: components["schemas"]["MergeProjectRef"];
+            /** @description The releases that moved (dry run - would move), by version. */
+            moved: components["schemas"]["MergeRelease"][];
+            /** @description Versions both projects have. Never set on a real merge, which is refused instead. */
+            clashes: string[];
+            /** @description The source project's own tags, removed with it. The target's own tags stay. */
+            dropped_tags: string[];
+            /** @description The source project had its own CR/IR/AR, which no longer applies. */
+            dropped_requirements: boolean;
+            /** @description The source project had its own build profile, which no longer applies. */
+            dropped_build_profile: boolean;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            dry_run: boolean;
         };
         RenameProjectRequest: {
             name: string;
@@ -1211,6 +1266,53 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    mergeProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Merged, or (dry run) what the merge would do. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMergeView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            /** @description A key that is not admin. A merge is an estate decision, not a CI bot's. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            /** @description Both projects have a release of the same version, or they belong to different products. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Problem"];
         };
     };
