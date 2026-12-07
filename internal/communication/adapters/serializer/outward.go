@@ -461,7 +461,7 @@ func (r OutwardRenderer) RenderPSIRTSummaryEmail(ctx context.Context, in app.Int
 		fact{"New matches", firstNonEmpty(s[app.SnapshotPSIRTMatches], "0")},
 		fact{"Ties by a confirmed name", firstNonEmpty(s[app.SnapshotPSIRTConfirmed], "0")},
 		fact{"Verdicts that got worse", firstNonEmpty(s[app.SnapshotPSIRTEscalations], "0")},
-		fact{"Told again by a person", firstNonEmpty(s[app.SnapshotPSIRTToldAgain], "0")},
+		fact{"Sent again by an admin", firstNonEmpty(s[app.SnapshotPSIRTToldAgain], "0")},
 		fact{"Event", eventFact(in)},
 	))
 	if lines := s[app.SnapshotPSIRTLines]; lines != "" {

@@ -194,7 +194,7 @@ func TestPSIRTDigest_OneSummaryPerReleasePerWindow(t *testing.T) {
 	if len(lines) != 4 || lines[0] != "CVE-1: matched, version affected; pkg:rpm/x@1 matched by the engine" ||
 		!strings.Contains(lines[1], "tied by a confirmed name") ||
 		!strings.Contains(lines[2], "version verdict now affected (was not affected)") ||
-		!strings.HasSuffix(lines[3], "told again: VM check") {
+		!strings.HasSuffix(lines[3], "sent again by an admin, reason: VM check") {
 		t.Fatalf("lines = %q", lines)
 	}
 	if mail.Type != app.IntentEmail || mail.Destination != "security" || !mail.IsPSIRTSummaryNotification() ||
@@ -431,7 +431,7 @@ func TestPSIRTLine(t *testing.T) {
 	}{
 		{app.PSIRTNotice{CVE: "CVE-1", AssociationState: "match"}, "CVE-1: matched, version unknown"},
 		{app.PSIRTNotice{CVE: "CVE-1", StateKey: "verdict:cannot_tell@2", VersionStatus: "cannot_tell"}, "CVE-1: version verdict now cannot tell (was unknown)"},
-		{app.PSIRTNotice{CVE: "CVE-1", AssociationState: "candidate", Reannounced: true}, "CVE-1: tied by a confirmed name, not judged yet; told again: no reason given"},
+		{app.PSIRTNotice{CVE: "CVE-1", AssociationState: "candidate", Reannounced: true}, "CVE-1: tied by a confirmed name, not judged yet; sent again by an admin, reason: none given"},
 	} {
 		if got := app.PSIRTLine(c.n); got != c.want {
 			t.Errorf("line = %q, want %q", got, c.want)

@@ -5029,7 +5029,7 @@ of matches at once. **No reading here changes section 4**, except reading 1, whi
 | The second binding: the `knowledge` stream, for `knowledge.psirt_associated` only, same consumer name, own cursor, same inbox (task 8.6) | `internal/communication/adapters/inbound/psirt.go`; a second reader in `cmd/communication/main.go` |
 | The kept facts, one row per event, waiting until sent or closed | `internal/communication/adapters/store/migrations/000013_psirt_notices.up.sql`, `adapters/store/psirt_notices.go` |
 | The summary: due per release, names read from the Registry, one webhook on `psirt_associated` (opt-in) and one mail to the evaluation audience | `internal/communication/app/psirt_notice.go`, `app/delivery_intent.go` (`EnqueuePSIRTSummaryMail`) |
-| The words: a one-line summary for the webhook and a Teams card titled "PSIRT: new ties"; a mail with the counts and one line per tie | `adapters/serializer/webhook.go`, `adapters/serializer/outward.go`, `adapters/delivery/webhook_teams.go` |
+| The words: a one-line summary for the webhook and a Teams card titled "PSIRT: vulnerabilities newly tied to a release"; a mail with the counts and one line per tie | `adapters/serializer/webhook.go`, `adapters/serializer/outward.go`, `adapters/delivery/webhook_teams.go` |
 | Where the wait is seen, and the one way to close it: `GET /psirt-notices/waiting`; `POST /psirt-notices/releases/{release_id}/undeliverable` (admin only, also behind the GUI, with a reason) | `api/communication.openapi.yaml`, `adapters/http/psirt_notices.go`, `internal/dashboard/proxy/gate.go` |
 | The window, `THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL` (default 1h) | `adapters/delivery/delivery.go`, `deploy/node.env.example` |
 
@@ -5038,8 +5038,8 @@ What one summary says:
 | Line | From |
 | --- | --- |
 | Product / project / version of the release | the Registry, read once when the summary is made, and kept in the message |
-| New matches; ties by a confirmed name; verdicts that got worse; told again by a person | the counts of the kept events, whole |
-| One line per tie: the CVE, what happened, what tied what | up to 30 lines and 30 CVEs; the mail says how many more |
+| New matches; ties by a confirmed name; verdicts that got worse; sent again by an admin (with the reason) | the counts of the kept events, whole |
+| One line per tie: the CVE, what happened, what tied what | the Teams card names 5, the mail up to 30; both say how many more |
 | "Nothing was decided: a person triages these in Themis." | every summary |
 
 ### 19.2 Readings made while building
@@ -5074,7 +5074,12 @@ What one summary says:
    in the first summary an hour later.
 7. **A summary that was enqueued but not marked** (a database error between the two writes) is
    sent again on the next pass under a new id: a duplicate, never a loss.
-8. **No new event, no change to the governance binding** (task 8.6a): the governance reader
+8. **The card says what each tie is** (owner's feedback on the first two cards, 2026-12-07).
+   The first cards named only the count and the CVE ("1 told again: CVE-..."), which read as
+   a notice about nothing. The card now carries the first five tie lines (CVE, what happened,
+   the component, and for a tie sent again the admin's reason), and "told again" reads "sent
+   again by an admin".
+9. **No new event, no change to the governance binding** (task 8.6a): the governance reader
    keeps its interest set, its cursor, its retries and its inbox; the test below runs both
    readers over one bus.
 

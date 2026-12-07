@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **Communication: the PSIRT Teams card says what each tie is** (EDR-PSIRT-02 19.2 reading 8):
+  the first five ties (CVE, what happened, the component, and the admin's reason for a tie sent
+  again), "told again" reads "sent again by an admin", and the card is titled "PSIRT:
+  vulnerabilities newly tied to a release".
+
 ### Added
 - **Communication: PSIRT summaries** (EDR-PSIRT-02 step I8 part 2, section 19). A second
   reader on the `knowledge` stream keeps every `knowledge.psirt_associated.v1` in Communication

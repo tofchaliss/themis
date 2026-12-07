@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/themis-project/themis/internal/communication/app"
@@ -149,24 +150,43 @@ func (r OutwardRenderer) RenderWebhook(ctx context.Context, in app.Intent) (stri
 // finding, not a decision.
 const PSIRTLimit = "Nothing was decided: a person triages these in Themis."
 
-// psirtSummary is the one-line PSIRT summary of a release (EDR-PSIRT-02 D9, step I8 part 2).
+// psirtCardLines is how many ties a PSIRT webhook names; the mail names up to 30.
+const psirtCardLines = 5
+
+// psirtSummary is the PSIRT summary of a release for a webhook (EDR-PSIRT-02 D9, step I8 part
+// 2): the counts, then what each tie is (CVE, what happened, which component), so a reader of
+// the card knows what it is about without opening Themis.
 func psirtSummary(label string, s map[string]string) string {
 	var parts []string
 	for _, c := range []struct{ key, word string }{
 		{app.SnapshotPSIRTMatches, "new match(es)"},
 		{app.SnapshotPSIRTConfirmed, "tie(s) by a confirmed name"},
 		{app.SnapshotPSIRTEscalations, "verdict(s) got worse"},
-		{app.SnapshotPSIRTToldAgain, "told again"},
+		{app.SnapshotPSIRTToldAgain, "sent again by an admin"},
 	} {
 		if n := s[c.key]; n != "" && n != "0" {
 			parts = append(parts, n+" "+c.word)
 		}
 	}
-	out := fmt.Sprintf("PSIRT on %s: %s", label, firstNonEmpty(strings.Join(parts, ", "), firstNonEmpty(s[app.SnapshotPSIRTCount], "0")+" change(s)"))
-	if c := listed(s[app.SnapshotPSIRTCVEs]); c != "" {
-		out += ": " + c
+	out := fmt.Sprintf("PSIRT on %s: %s.", label, firstNonEmpty(strings.Join(parts, ", "), firstNonEmpty(s[app.SnapshotPSIRTCount], "0")+" change(s)"))
+	if lines := strings.TrimSpace(s[app.SnapshotPSIRTLines]); lines != "" {
+		all := strings.Split(lines, "\n")
+		shown := all
+		if len(shown) > psirtCardLines {
+			shown = shown[:psirtCardLines]
+		}
+		out += " " + strings.Join(shown, ". ") + "."
+		total := len(all)
+		if n, err := strconv.Atoi(s[app.SnapshotPSIRTCount]); err == nil && n > total {
+			total = n
+		}
+		if more := total - len(shown); more > 0 {
+			out += fmt.Sprintf(" And %d more in the mail.", more)
+		}
+	} else if c := listed(s[app.SnapshotPSIRTCVEs]); c != "" {
+		out += " " + c + "."
 	}
-	return out + ". " + PSIRTLimit
+	return out + " " + PSIRTLimit
 }
 
 // FixAvailableLimit is the sentence every fix-available surface carries (EDR-INCIDENT-01 D5):
