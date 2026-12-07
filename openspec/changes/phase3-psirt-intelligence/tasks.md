@@ -486,9 +486,9 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 - [x] 5.7 Migrations after `000032_rebuild_recommendations` (up and down) + integration test;
   domain and app at 100% coverage per `scripts/check-coverage.sh`; `make check`, `make vet-tags`,
   `make clean-arch` and `make arch-test` green. *(Part 1: migration 000033 up and down with its test; domain and app 100%; the checks green. Part 2: migration 000034 up and down with its test; domain and app 100%; the checks green.)*
-- [ ] 5.8 VM check: one issue, one case across two products, a workstream per associated product
+- [x] 5.8 VM check: one issue, one case across two products, a workstream per associated product
   with its owner, an automatic opening with its recorded trigger, a refused close and a close with
-  its reason. Result recorded in the EDR as "Step I5 as built". *(**Part 1's half passed 2026-12-04** (EDR 12.6): a case with its workstream and owners, a refused close with its lists, a close with its reason. The VM has one product, so "one case across two products" was not shown there and rests on the tests. **Part 2's first look passed 2026-12-04** (EDR 13.6): migration 34, the worker on, the rule off and then on for known exploited, a rule with no trigger refused. **Still to be seen on the VM, because each needs time:** the automatic opening with its recorded trigger, a signal with its outcome, a refresh without a person.)*
+  its reason. Result recorded in the EDR as "Step I5 as built". *(**Part 1's half passed 2026-12-04** (EDR 12.6): a case with its workstream and owners, a refused close with its lists, a close with its reason. The VM has one product, so "one case across two products" was not shown there and rests on the tests. **Part 2's first look passed 2026-12-04** (EDR 13.6): migration 34, the worker on, the rule off and then on for known exploited, a rule with no trigger refused. **Part 2's second look passed 2026-12-07** (EDR 13.6): three cases opened by the rule with trigger `known_exploited` and where it was read from, signals settled as opened, refreshed and none with a reason, history lines written by the system on a refresh, no worker errors.)*
 
 ## Group 6 — I6 the Overview as a projection (**O9 is asked here**)
 
