@@ -777,11 +777,11 @@ three angles, and two of them proposed fixes that would not have worked.
   source of the world index, behind its own switch `THEMIS_PSIRT_ADVISORIES` (off by default).
   One advisory is one stored record that names its CVEs. The vendor's severity word is shown
   beside the vendor and never turned into a score; a CVE no source has scored is listed at the
-  band of the word (**O14, open for the owner**, built as proposed). A CVE that only an
+  band of the word (**O14, answered 2026-12-07 as proposed**). A CVE that only an
   advisory names is asked about at CVE.org and takes its own date once known. No table; three
-  optional fields on `GET /psirt/alerts`. **The shape of the vendor's list was confirmed on
-  the VM 2026-12-07** (section 17.6, part 1); **the rest of its VM check (task 7.4) is not done
-  yet.**
+  optional fields on `GET /psirt/alerts`. **Its VM check (task 7.4) passed 2026-12-07**
+  (section 17.6): 1,869 advisories stored, 2,923 CVEs named, 3 CVEs of the last 7 days listed
+  on the vendor's word alone. One finding, `PSIRT-ADVISORY-TIES-1` below.
   Next: I8 (not in the owner's go for I4 to I7).
 
 - [x] **A card fetched for a PSIRT match states no version range** (id `PSIRT-GATHER-RANGE-1`,
@@ -968,14 +968,20 @@ three angles, and two of them proposed fixes that would not have worked.
   `app.WorldSource`; its records would be the CVE's own (keyed by the CVE id). EDR-PSIRT-02
   section 17.6.
 
-- [ ] **How many "Name only" ties do vendor advisories add** (id `PSIRT-ADVISORY-TIES-1`,
-  2026-12-07, to be measured by the I7 VM check, S3 until measured). The matching ties every
-  index line that has names, and an advisory names packages a Red Hat based estate carries, for
-  every CVE it fixes, however old. Such a tie is rung 4: it opens no Finding, raises no case
-  signal and is not judged by itself, and the default view lists only CVEs published in the
-  window. But the "newly associated" view and the tie counts grow with it. If the measured
-  number drowns the views: tie an advisory's names only for a CVE that is `named_only` or in
-  the alert window, or keep them off the associated view. EDR-PSIRT-02 section 17.3, reading 12.
+- [ ] **Vendor advisories add many "Name only" ties for old CVEs** (id
+  `PSIRT-ADVISORY-TIES-1`, 2026-12-07, measured by the I7 VM check, S2: it drowns the "newly
+  associated" view and the tie counts). The matching ties every index line that has names. An
+  advisory names the packages it ships for every CVE it fixes, however old, and a Red Hat based
+  estate carries those packages. Measured on the VM one hour after the switch: rung 4 went from
+  4,399 to 18,728 ties; 8,583 of the new ones rest on a Red Hat package name, over 853 CVEs
+  (the kernel packages alone, about 340 CVEs each); about 5,700 more were not traced (likely
+  the CNA names of the CVE.org records fetched for the named CVEs). Rung 1 went from 2,181 to
+  10,184 with no new match: engine matches of old CVEs that now have an index line. Such a
+  rung-4 tie opens no Finding, raises no case signal and is not judged by itself, and the
+  default 7-day view is not flooded (20 rows tied to our products). **Put to the owner
+  2026-12-07:** tie an advisory's names only for a CVE published in the last 30 days or one
+  no other source holds yet (proposed); or wait a week and look again; or no name ties from
+  advisories. To do with it: trace the 5,700. EDR-PSIRT-02 section 17.3 reading 12, and 17.6.
 
 - [ ] **An advisory gives no package identity, so its names are never judged automatically**
   (id `PSIRT-ADVISORY-IDENTITY-1`, 2026-12-07, left out of I7 on purpose, feature). The list

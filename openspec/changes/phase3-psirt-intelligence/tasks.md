@@ -557,11 +557,14 @@ section 15. Only the look on the VM (6.6) is open.)*
   readings 6 and 7), and a line takes its dates from the CVE's own record (17.3 reading 8).
 - [x] 7.3 `make check` and `make vet-tags` green. (2026-12-07: vet-tags, lint, architecture
   checks and the CI coverage gate green; domain and app at 100%.)
-- [ ] 7.4 VM check: an advisory starts an alert **before NVD has the details**, with the vendor's
+- [x] 7.4 VM check: an advisory starts an alert **before NVD has the details**, with the vendor's
   severity shown beside the vendor. Result recorded in the EDR as "Step I7 as built".
-  **The shape of the vendor's list was confirmed on the VM 2026-12-07** (EDR 17.6, part 1).
-  Open: the check on the merged build, which also measures how many "Name only" ties the
-  source adds (EDR 17.6, part 2).
+  **Passed 2026-12-07** (EDR 17.6): the shape of the vendor's list confirmed; 1,869 advisories
+  of 30 days stored with no error, naming 2,923 CVEs; 2,910 of them have their own record after
+  the queue ran; 3 CVEs of the last 7 days are listed on the vendor's word alone, 2 of them
+  tied to our products. O14 answered the same day, as proposed.
+  **Finding:** rung 4 grew from 4,399 to 18,728 ties, 8,583 of them on a Red Hat package name
+  (`PSIRT-ADVISORY-TIES-1`); how to limit them is with the owner.
 
 ## Group 8 — I8 the association event and its route (**gate F4** on the notification side; O7)
 

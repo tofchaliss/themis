@@ -98,11 +98,13 @@ list of security advisories; one advisory is one stored record that names its CV
 copy per CVE. The vendor's severity word is shown beside the vendor and is never turned into a
 score. A CVE that only an advisory names is asked about at CVE.org, and its own date is used
 once it is known, so an old CVE does not read as new. No new table; three optional fields on
-the alert; one new setting, off by default; one more outbound read. It raises **O14** (does a
-vendor's word start an alert when no source has a score), built as proposed and open for the
-owner. What was built and every reading made while building it are in **section 17**. **The
-shape of Red Hat's list was confirmed on the VM on 2026-12-07** (section 17.6, part 1); **the
-rest of its VM check (task 7.4) is not done yet.**
+the alert; one new setting, off by default; one more outbound read. It raised **O14** (does a
+vendor's word start an alert when no source has a score), which the owner **answered
+2026-12-07, as proposed: yes**. What was built and every reading made while building it are in
+**section 17**. **Its VM check (task 7.4) passed 2026-12-07** (section 17.6): 1,869 advisories
+of 30 days were stored with no error, and three CVEs of the last 7 days are listed on the word
+of the vendor alone, two of them tied to our products. **One finding:** the source adds many
+"Name only" ties for old CVEs (`PSIRT-ADVISORY-TIES-1`, put to the owner as a choice).
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -2426,7 +2428,7 @@ prevent. **O10 is not among them** and is answered separately, for the reason it
 | **O11** | **ANSWERED — owner decision, 2026-12-02.** Whether design-baseline approval is **conditional** on F1-F4 being incorporated into the implementation contracts they govern, or unconditional with F1-F4 tracked separately | **"I accept revision 16 as the conditional design baseline."** So: revision 16 **is** the design baseline, and the condition is the recorded F1-F4 gates — F1 (the Case-event contract), F2 (the disposition vocabulary) and F3 (the completion audit) settled at **I9**'s domain-model approval; F4 (the write set, the locks, the fence and the writer contract) at **I4** and **I8** (section 6). **What acceptance does not do:** it authorises no implementation, approves no domain model, and answers none of O1-O10. The reason the question was asked rather than assumed stands as the reason it matters — an unconditional baseline would have let four clarifications be read as permission to proceed |
 | O12 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: accepted as non-retroactive.** Whether a change that binds **from its own commit onward** is accepted, or whether an administrative **lowering** in particular must reach **backwards** (D9's lock-order rule) | **Accept it as non-retroactive.** Because the lock order decides, the verdict and the notification that an assessment commits while an input advance, a fence advance or a rollback is still *waiting* behind it **stand** afterwards (regression cases 2a, 4b, 5a and 6e-i). Reaching backwards would need a defined scope — which occurrences, how far back — and would have to un-send notifications that are already out, which nothing in this design can do. The repair the design has is the re-judge sweep, which already revisits those occurrences and judges them at the pinned generation. **The alternative is defensible** if a rollback is meant to erase what the rolled-back logic concluded, and that is the owner's call |
 | O13 | **New in revision 19 — ANSWERED 2026-12-04, as proposed: 2s, 3 and 5s.** The defaults of the three bounds of D9's commit protocol | `THEMIS_KNOWLEDGE_ASSESSMENT_LOCK_TIMEOUT` **2s** · `THEMIS_KNOWLEDGE_ASSESSMENT_MAX_DISCARDS` **3** · `THEMIS_KNOWLEDGE_INPUT_LOCK_TIMEOUT` **5s**, then retry with backoff. Reason, per parameter, in D9's bounds table: an assessment that gives up loses only a recomputation, so it waits briefly and discards; a writer that gives up defers the truth, so it waits longer and retries. They are operations settings, changeable later without a contract change; what is asked is only that the starting values are the owner's and not an implementer's |
-| O14 | **New with step I7 (2026-12-07) — OPEN; built as proposed.** Whether a vendor's severity word starts an alert for a CVE **no source has scored** | **Yes, at the band the word stands for** (`critical`; `important` as high; `moderate` as medium; `low`), **only while no source states a score**; a score always wins. Reason: this is the case I7 exists for — the vendor ships a fix and rates it before NVD or the CNA has scored the CVE, and a floor that reads scores alone would not list it. The word is the rating of the **whole advisory**, so for one CVE of it an upper bound; it is shown as the vendor's word beside the vendor and never as a score. **Alternatives:** only when the advisory names one CVE (the word is then that CVE's rating, and a many-CVE advisory starts nothing); or scores only, as before I7 (an unscored CVE is then found on the "unscored" view and nowhere else). Changing the answer is one function (`alertRank`) and its tests (section 17.3, reading 9) |
+| O14 | **New with step I7 (2026-12-07) — ANSWERED 2026-12-07, as proposed: "Yes, when no source has a score".** Whether a vendor's severity word starts an alert for a CVE **no source has scored** | **Yes, at the band the word stands for** (`critical`; `important` as high; `moderate` as medium; `low`), **only while no source states a score**; a score always wins. Reason: this is the case I7 exists for — the vendor ships a fix and rates it before NVD or the CNA has scored the CVE, and a floor that reads scores alone would not list it. The word is the rating of the **whole advisory**, so for one CVE of it an upper bound; it is shown as the vendor's word beside the vendor and never as a score. **Alternatives:** only when the advisory names one CVE (the word is then that CVE's rating, and a many-CVE advisory starts nothing); or scores only, as before I7 (an unscored CVE is then found on the "unscored" view and nowhere else). Changing the answer is one function (`alertRank`) and its tests (section 17.3, reading 9) |
 
 ## 6. Steps (each on the owner's go, each with its VM check)
 
@@ -4573,7 +4575,8 @@ card, and a card for which another source states a range first.
 ## 17. Step I7 as built (2026-12-07)
 
 Built on the owner's go of 2026-12-04 for I4 to I7. What the step adds was shown to the owner on
-2026-12-05 and again on 2026-12-07, with one choice (**O14**, section 5) and a read-only probe
+2026-12-05 and again on 2026-12-07, with one choice (**O14**, section 5; answered the same day,
+as proposed) and a read-only probe
 of Red Hat's list for the VM. The probe's answer had not come back when the step was built, so
 the reader was written from Red Hat's published description of the list and reads it
 defensively (reading 3). **The answer came the same day and confirmed the shape** (17.6, part
@@ -4679,7 +4682,7 @@ What a person sees on the PSIRT card:
    records that name it, and the line then says `named_only`. This is the first time D2's
    `named_only` occurs (section 7.3, reading 14). The window of a listing is cut on the line's
    date, so once the own record of an old CVE is stored it leaves the "published" window.
-9. **A vendor's word is not a score, and it can start an alert (O14).** The word is kept as the
+9. **A vendor's word is not a score, and it can start an alert (O14, answered as built).** The word is kept as the
    vendor stated it, in its own fields, beside the vendor. No number is made of it. For the
    floor a line is ranked by its score when any source states one, and otherwise by the band of
    the highest word a live record states: `critical`; `important` as high; `moderate` as
@@ -4756,7 +4759,7 @@ What a person sees on the PSIRT card:
 
 `make vet-tags`, the lint, the architecture checks and the coverage gate of CI are green.
 
-### 17.6 VM check (task 7.4) — the shape of the list confirmed 2026-12-07, the rest not done yet
+### 17.6 VM check (task 7.4) — passed 2026-12-07, one finding
 
 **Part 1, the shape of the list — confirmed 2026-12-07.** Run by the owner on the test VM, read
 only, before the step was merged. What the live list answered:
@@ -4777,14 +4780,81 @@ only, before the step was merged. What the live list answered:
 One thing the probe could not tell is whether the list counts its pages from 1. The reader no
 longer depends on it: the first page is asked without a page number (reading 3).
 
-**Part 2, on the merged build — not done yet.** In this order:
+**Part 2, on the merged build — passed 2026-12-07.** Run by the owner on the test VM: the
+merged build, the switch set, Knowledge and the dashboard restarted, then two looks, the second
+about an hour after the first.
 
-1. The ties per rung before the switch, as the number to compare with.
-2. The switch on and one run of the worker: the advisories stored, the links, the lines that
-   are `named_only`, and how the enrichment queue moves.
-3. The ties per rung after one matching pass (reading 12).
-4. The alert rows that carry a vendor's word, and whether any CVE is listed that no other
-   source had scored yet, which is what task 7.4 asks.
+The first run of the worker:
+
+| What | Number |
+| --- | --- |
+| Slices read (the first run, 30 days) | 30, in about 40 seconds, no error |
+| Advisories stored, each once | 1,869 |
+| Links from an advisory to a CVE | 18,873 |
+| Different CVEs named | 2,923 |
+| Most CVEs in one advisory | 217 |
+| Checkpoint | the publish walk only; no changes checkpoint, as built |
+
+The enrichment queue, about an hour later:
+
+| What | Number |
+| --- | --- |
+| Advisories done | 1,831 |
+| Advisories still waiting (first answer, or asked again) | 19 and 19 |
+| Failed lookups | 0 |
+| Named CVEs that have their own record | 2,910 of 2,923 |
+| Named CVEs that are `named_only` | 13 |
+| Named CVEs whose own record is younger than 30 days | 559 |
+
+So four of five CVEs that the advisories of one month name were published more than a month
+before. With the advisory's day as the line's date they would all have read as new (17.3,
+reading 8).
+
+The alert at the High floor:
+
+| What | 7 days | 30 days |
+| --- | --- | --- |
+| Rows | 1,904 | 8,335 |
+| Rows with a vendor's word | 19 | 383 |
+| Rows listed on the vendor's word alone (no source has a score) | 3 (all `important`) | 26 (12 `critical`, 14 `important`) |
+| Of those, tied to our products | 2 | 15 |
+| Rows that are `named_only` | 2 | 13 |
+
+**This is what task 7.4 asks:** a CVE is on the alert because a vendor shipped a fix and rated
+it, before any source has scored it, with the vendor's word beside the vendor.
+
+**The finding: the ties** (17.3, reading 12; `PSIRT-ADVISORY-TIES-1`).
+
+| Rung | Before the switch | About an hour after |
+| --- | --- | --- |
+| 1, the engine's match | 2,181 | 10,184 |
+| 2, same package | 0 | 19 |
+| 3, a confirmed name | 92 | 110 |
+| 4, name only | 4,399 | 18,728 |
+
+Readings of these numbers:
+
+1. **Rung 1 grew without one new match.** The matching reads the engine's matches of the CVEs
+   that have an index line. The advisories name about 2,900 CVEs, most of them older than the
+   index reached, and each now has a line. The engine had matched many of them on the estate's
+   components long before; those matches are now ties of the PSIRT index too. No Finding was
+   opened by this, and nothing was judged again.
+2. **8,583 of the new rung-4 ties rest on a Red Hat package name**, over 853 CVEs. The names
+   that tie most are the kernel packages, each for about 340 CVEs, because one kernel advisory
+   names hundreds of CVEs and ships every kernel package. For most of these CVEs the engine made
+   no match, which for a package the estate carries usually means the installed build is not in
+   the affected range. So most of these ties say "may be present" about something the engine
+   would answer "not affected" for.
+3. **About 5,700 more rung-4 ties rest on no Red Hat name.** Not measured further. The likely
+   cause is the names in the CVE.org records fetched for the named CVEs: an old CVE that got a
+   line through an advisory is tied by its CNA's product names like any other line.
+4. **The default view is not flooded:** 20 rows of the last 7 days are tied to our products, 5
+   of them with a vendor's word. The "newly associated" view is, on the day the source is
+   switched on.
+
+The owner was asked how to limit these ties (2026-12-07): only for a CVE published in the last
+30 days or one no other source holds yet (proposed); or leave it for a week and look again; or
+no name ties from advisories at all. Nothing is changed until that is answered.
 
 ## Appendix A — Review record
 
