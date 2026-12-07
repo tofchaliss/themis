@@ -125,7 +125,8 @@ hour** (the owner's choice of 2026-12-07 on the delivery shape), as a webhook on
 `psirt_associated` route and a mail to the evaluation audience. **A release the Registry cannot
 name waits** — never dropped, never sent to a guessed audience — and the wait is shown with its
 age; an admin can close it as undeliverable, with a reason. What was built and the readings made
-while building it are in **section 19**; its VM check (task 8.10, part-2 half) is next.
+while building it are in **section 19**; **its VM check (task 8.10, part-2 half) passed
+2026-12-07** (section 19.5): the first two summaries reached Teams and the mail.
 
 **Revision 19 (2026-12-04) corrects the record inside F4, and is the prerequisite of step I4.**
 The owner's reviews of the OpenSpec change (2026-12-03) found that D9's concurrency text asserted
@@ -5100,6 +5101,23 @@ What one summary says:
 | `TestPSIRTNotices_OverPostgres` | Once per event; a failed try written on all waiting rows of the release; the database refuses a close with nobody named, and a notice both sent and closed |
 | `TestPSIRTNotices_SecondBindingLeavesGovernanceUntouched` | Task 8.6a over one bus: each reader applies only its own types on its own cursor; a redelivery of either is a no-op; a poison PSIRT event halts the knowledge reader and the governance reader keeps going |
 | `TestRenderWebhook_PSIRTSummary`, `TestRenderPSIRTSummaryEmail` | The words of the summary and the mail |
+
+### 19.5 VM check (task 8.10, the part-2 half) — passed 2026-12-07
+
+Run by the owner on the test VM after the merge: add `psirt_associated` to the Teams route,
+restart Communication, tell one more tie again, and look again one window later.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Communication migration | 13, not dirty | 13, not dirty |
+| The new reader on its first start | reads the whole `knowledge` stream, then follows it | 99,045 of 469,058 after one minute; caught up (469,061 of 469,061) about five minutes later; the governance reader went on as before |
+| The facts kept | the tie told again in the part 1 check, and the one told again now | 2 rows, one per release (the same CVE is tied in two releases), both waiting, 0 failed tries |
+| One window later | one summary per release, a webhook and a mail each, all delivered; nothing waiting | 2 releases, 1 summary each; 2 webhooks to the Teams audience and 2 mails to the evaluation audience, all delivered on the first attempt; waiting read `[]` |
+| Errors in the Communication log | none | none |
+
+**Reading.** The delivery path works end to end. **The owner found the card unhelpful**: it
+said only "1 told again: CVE-..." and did not say what the tie was. Fixed the same day
+(reading 8 of 19.2): the card names each tie, and "told again" reads "sent again by an admin".
 
 ## Appendix A — Review record
 

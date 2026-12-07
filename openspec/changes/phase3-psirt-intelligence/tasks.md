@@ -621,10 +621,12 @@ section 15. Only the look on the VM (6.6) is open.)*
 - [x] 8.8 **Seed the state-entry table with the current state of every association that already
   exists**, so switching notification on tells people what happens next instead of replaying the
   estate's backlog.
-- [ ] 8.9 `make check` and `make vet-tags` green.
-- [ ] 8.10 VM check: a first association and an escalation each notify once, a flap does not, and
+- [x] 8.9 `make check` and `make vet-tags` green.
+- [x] 8.10 VM check: a first association and an escalation each notify once, a flap does not, and
   a de-escalation follows whatever O7 was answered. Result recorded in the EDR as "Step I8 as
   built".
+  **Passed 2026-12-07** in two halves: part 1 (EDR 18.5) and part 2 (EDR 19.5). An escalation
+  and a flap were proven by the tests (18.4); on the VM the told path was driven by "tell again".
 
 ## Group 9 — I9 issue identity, correlation and report intake (**owner approval required**; **F1, F2 and F3 settled at this step's domain-model approval**)
 
