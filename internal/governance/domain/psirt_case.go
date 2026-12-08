@@ -380,7 +380,22 @@ type CaseEvent struct {
 	From      string
 	To        string
 	Note      string
+	// Cause is why a reopening happened (a ReopenCause), set on the entry Reopen writes. It
+	// rides with the entry only until the entry is stored and its event is written (F1); it is
+	// not kept in the history table, where the note says the same in words.
+	Cause ReopenCause
 }
+
+// ReopenCause is why a closed case was reopened, as the case-reopened event tells it (F1).
+type ReopenCause string
+
+// The causes of a reopening.
+const (
+	ReopenByPerson            ReopenCause = "person"               // a person reopened it, with their reason
+	ReopenNewExposure         ReopenCause = "new_exposure"         // the engine matched an exposure the case did not hold
+	ReopenReportAttached      ReopenCause = "report_attached"      // a report was filed on the closed case's issue
+	ReopenConsolidationUndone ReopenCause = "consolidation_undone" // the merge behind its consolidation was split
+)
 
 // Case is the PSIRT Case: one per issue. Its fields are read freely; they are changed only
 // through its methods, each of which records what it did in the history.
@@ -943,10 +958,16 @@ func (c *Case) CorrectDisposition(in DispositionInput, actor string, at time.Tim
 	return nil
 }
 
-// Reopen reopens a closed case on new evidence or a new exposure. It reopens the question, not
-// the record: the closure and the dispositions stay as history, the dispositions in force are
-// marked superseded, and every workstream is where it was. The case returns to investigation.
+// Reopen reopens a closed case on a person's word; see ReopenFor.
 func (c *Case) Reopen(reason, actor string, at time.Time) error {
+	return c.ReopenFor(ReopenByPerson, reason, actor, at)
+}
+
+// ReopenFor reopens a closed case on new evidence or a new exposure, saying why. It reopens the
+// question, not the record: the closure and the dispositions stay as history, the dispositions
+// in force are marked superseded, and every workstream is where it was. The case returns to
+// investigation.
+func (c *Case) ReopenFor(cause ReopenCause, reason, actor string, at time.Time) error {
 	actor, reason = strings.TrimSpace(actor), strings.TrimSpace(reason)
 	if actor == "" || at.IsZero() {
 		return invalidCase("a change to a case needs an actor and a time")
@@ -964,6 +985,7 @@ func (c *Case) Reopen(reason, actor string, at time.Time) error {
 		}
 	}
 	c.record(at, actor, CaseEventReopened, "", string(CaseClosed), string(CaseInvestigation), reason)
+	c.History[len(c.History)-1].Cause = cause
 	c.State, c.Closure = CaseInvestigation, CaseClosure{}
 	return nil
 }

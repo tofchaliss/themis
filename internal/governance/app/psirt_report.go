@@ -40,6 +40,10 @@ type ReportFiling struct {
 	NewIssue *domain.Issue          // a new issue founded on the report
 	Join     domain.IssueIdentifier // or the report joined to IssueID
 	Effect   string
+	// Required is the case-required event the filing publishes when the issue has no case
+	// (F1): written with the filing, in its transaction, so the obligation and the telling of
+	// it are one fact. Nil for every other effect, which opens or touches a case instead.
+	Required *OutboxNote
 }
 
 // StoredReport is a report as filed, with where it went.
@@ -249,6 +253,7 @@ func (s *CaseService) FileReport(ctx context.Context, in FileReportInput) (Repor
 		switch {
 		case !hasCase:
 			filing.Effect = ReportCaseRequired
+			filing.Required = caseRequiredNote(issue.ID, r)
 		case existing.State == domain.CaseClosed:
 			filing.Effect = ReportReopened
 		default:
@@ -315,7 +320,7 @@ func (s *CaseService) takeUp(ctx context.Context, c domain.Case, issue domain.Is
 		if note = strings.TrimSpace(note); note != "" {
 			reason = note + " (" + reason + ")"
 		}
-		if err := c.Reopen(reason, actor, now); err != nil {
+		if err := c.ReopenFor(domain.ReopenReportAttached, reason, actor, now); err != nil {
 			return domain.Case{}, err
 		}
 		seen, _, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)

@@ -90,6 +90,24 @@ func TestIntegrationContractV1_GovernanceEvents(t *testing.T) {
 		{app.EventRebuildRecommendationExpired, domain.NewRebuildRecommendationExpired(contractRebuildDecision(domain.RebuildOutcomeRecommend, now), now.Add(domain.RebuildRecommendationTTL))},
 		{app.EventReviewDueSoon, domain.ReviewDueSoon{FindingID: "fnd-1", ReleaseID: "rel-1", FaultlineID: "fl-1", CVE: "CVE-2024-1", Stance: string(domain.StanceAcceptedRisk), PositionVersion: 2, ReviewBy: now.Add(24 * time.Hour), Owner: "risk-owner@example.test", OccurredAt: now}},
 	}
+	// EDR-PSIRT-02 D9, gate F1: the Case-lifecycle family, every optional field set.
+	cases = append(cases, []struct {
+		eventType string
+		event     any
+	}{
+		{app.EventPSIRTCaseOpened, domain.CaseOpenedFact{SecurityIssueID: "iss-1", CaseID: "case-1", CaseVersion: 1, IssueKind: "cve",
+			IssueKey: "CVE-2026-1", OpenedByKind: "rule", OpenedOn: "match", Rule: "owner rule", Trigger: "severity",
+			TriggerValue: "critical 9.8", ReadFrom: "nvd", Owner: "owner-1",
+			Workstreams: []domain.CaseFactWorkstream{{ProductID: "prod-1", ProductName: "P1"}}, OccurredAt: now}},
+		{app.EventPSIRTCaseReopened, domain.CaseReopenedFact{SecurityIssueID: "iss-1", CaseID: "case-1", CaseVersion: 7,
+			Cause: domain.ReopenNewExposure, Actor: "system:psirt-case", Reason: "new exposure", Owner: "owner-1", OccurredAt: now}},
+		{app.EventPSIRTCaseClosed, domain.CaseClosedFact{SecurityIssueID: "iss-1", CaseID: "case-1", CaseVersion: 6, Actor: "key:a",
+			ClosureReason: domain.ClosureDuplicate, Evidence: "same issue", DuplicateOf: "case-0",
+			Workstreams: []domain.CaseFactWorkstream{{ProductID: "prod-1", ProductName: "P1", State: domain.WorkstreamAssessed,
+				DispositionCode: domain.DispositionWorkInTickets}}, OccurredAt: now}},
+		{app.EventPSIRTCaseRequired, domain.CaseRequiredFact{SecurityIssueID: "iss-1", ReportSourceRecordID: "rpt-1",
+			ReasonCode: domain.CaseRequiredReportOnIssueWithoutCase, Actor: "key:a", ReportTitle: "a report", OccurredAt: now}},
+	}...)
 	for _, tc := range cases {
 		t.Run(tc.eventType, func(t *testing.T) {
 			raw, err := json.Marshal(tc.event)

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/governance/governance.psirt_case_opened.v1.schema.json",
+  "title": "governance.psirt_case_opened.v1",
+  "description": "Integration-contract v1 (EDR-PSIRT-02 D9, gate F1, step I9 part 3b): a PSIRT case was opened on a Security Issue, by a person (actor and reason) or by the owner-set rule (its name, trigger and the value it read). Told on its route to the people who take cases (O10). Snake_case, additive; ids verbatim as TEXT. case_version is the sequence number of the case's append-only history row this event tells, so an event names a row that never changes; a repeated command is refused by the case's version check before any row exists, and transport redelivery is caught by the envelope id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "security_issue_id",
+    "case_id",
+    "case_version",
+    "issue_kind",
+    "issue_key",
+    "opened_by_kind",
+    "opened_on",
+    "workstreams",
+    "occurred_at"
+  ],
+  "properties": {
+    "security_issue_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "issue_kind": {
+      "type": "string",
+      "enum": [
+        "cve",
+        "report"
+      ]
+    },
+    "issue_key": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The CVE the case was opened on, or the report's id."
+    },
+    "opened_by_kind": {
+      "type": "string",
+      "enum": [
+        "person",
+        "rule"
+      ]
+    },
+    "opened_on": {
+      "type": "string",
+      "enum": [
+        "match",
+        "candidate",
+        "nothing",
+        "report"
+      ]
+    },
+    "actor": {
+      "type": "string",
+      "description": "Set when a person opened it."
+    },
+    "reason": {
+      "type": "string",
+      "description": "What prompted it, in the person's words."
+    },
+    "rule": {
+      "type": "string"
+    },
+    "trigger": {
+      "type": "string",
+      "enum": [
+        "severity",
+        "known_exploited"
+      ]
+    },
+    "trigger_value": {
+      "type": "string"
+    },
+    "read_from": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string",
+      "description": "The case owner, when one was named at opening."
+    },
+    "workstreams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product_id"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "product_name": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "The workstreams created at opening."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

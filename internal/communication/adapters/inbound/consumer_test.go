@@ -875,3 +875,65 @@ func TestConsumer_RebuildRecommendationExpired(t *testing.T) {
 		t.Error("the expiry must be in the interest set")
 	}
 }
+
+// EDR-PSIRT-02 O10: an opening and a required case are told on their routes; with no route,
+// no subject or delivery off nothing is recorded, and a reopening is not consumed.
+func TestConsumer_PSIRTCase(t *testing.T) {
+	ctx := context.Background()
+	intents := newIntentStore()
+	svc := app.NewDeliveryIntentService(intents, &intentIDs{}, clk{}, app.DeliveryIntentConfig{
+		WebhookRoutes: map[string]string{app.WebhookPSIRTCaseOpened: "psirt-team", app.WebhookPSIRTCaseRequired: "psirt-team"}})
+	c := consumer(&memRepo{}).WithIntents(svc)
+	byPerson := []byte(`{"security_issue_id":"iss-1","case_id":"case-1","case_version":1,"issue_kind":"cve","issue_key":"CVE-2026-0001",
+		"opened_by_kind":"person","opened_on":"match","actor":"key:k1","reason":"from the queue",
+		"workstreams":[{"product_id":"p1","product_name":"P1"},{"product_id":"p2"}],"occurred_at":"2026-12-08T06:00:00Z"}`)
+	byRule := []byte(`{"security_issue_id":"iss-2","case_id":"case-2","case_version":1,"issue_kind":"cve","issue_key":"CVE-2026-0002",
+		"opened_by_kind":"rule","opened_on":"match","rule":"exploited","trigger":"known_exploited","trigger_value":"listed",
+		"workstreams":[],"occurred_at":"2026-12-08T06:00:00Z"}`)
+	required := []byte(`{"security_issue_id":"iss-3","report_source_record_id":"rpt-1","reason_code":"report_on_issue_without_case",
+		"actor":"key:k1","report_title":"crash on input","occurred_at":"2026-12-08T06:00:00Z"}`)
+	for i, ev := range []struct {
+		typ     string
+		payload []byte
+	}{{"governance.psirt_case_opened", byPerson}, {"governance.psirt_case_opened", byRule}, {"governance.psirt_case_required", required},
+		{"governance.psirt_case_reopened", []byte(`{}`)}} {
+		if err := c.Handle(ctx, govEnv(fmt.Sprintf("env-pc-%d", i), ev.typ, ev.payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(intents.created) != 3 {
+		t.Fatalf("intents = %+v", intents.created)
+	}
+	p, r, q := intents.created[0].Snapshot, intents.created[1].Snapshot, intents.created[2].Snapshot
+	if p[app.SnapshotWebhookEvent] != app.WebhookPSIRTCaseOpened || p[app.SnapshotPSIRTCaseID] != "case-1" || p[app.SnapshotPSIRTActor] != "key:k1" ||
+		p[app.SnapshotPSIRTReason] != "from the queue" || p[app.SnapshotPSIRTProducts] != "P1,p2" || p[app.SnapshotPSIRTOpenedBy] != "person" ||
+		intents.created[0].Destination != "psirt-team" {
+		t.Errorf("by person = %+v", p)
+	}
+	if r[app.SnapshotPSIRTActor] != "exploited" || r[app.SnapshotPSIRTReason] != "listed" || r[app.SnapshotPSIRTOpenedBy] != "rule" {
+		t.Errorf("by rule = %+v", r)
+	}
+	if _, has := r[app.SnapshotPSIRTProducts]; has {
+		t.Errorf("an empty product list is left out: %+v", r)
+	}
+	if q[app.SnapshotWebhookEvent] != app.WebhookPSIRTCaseRequired || q[app.SnapshotPSIRTIssueID] != "iss-3" || q[app.SnapshotPSIRTReportID] != "rpt-1" ||
+		q[app.SnapshotPSIRTReportName] != "crash on input" || q[app.SnapshotPSIRTCaseID] != "" {
+		t.Errorf("required = %+v", q)
+	}
+	// No subject: nothing, no error. Malformed: an error. Delivery off: nothing.
+	if err := c.Handle(ctx, govEnv("env-pc-9", "governance.psirt_case_required", []byte(`{"actor":"x"}`))); err != nil || len(intents.created) != 3 {
+		t.Errorf("no subject: %v, %d", err, len(intents.created))
+	}
+	if err := c.Handle(ctx, govEnv("env-pc-10", "governance.psirt_case_opened", []byte(`{nope`))); err == nil {
+		t.Error("malformed payload must be an error")
+	}
+	if err := consumer(&memRepo{}).Handle(ctx, govEnv("env-pc-11", "governance.psirt_case_opened", byPerson)); err != nil {
+		t.Errorf("delivery off: %v", err)
+	}
+	// Unrouted: nothing recorded.
+	unrouted := newIntentStore()
+	uc := consumer(&memRepo{}).WithIntents(app.NewDeliveryIntentService(unrouted, &intentIDs{}, clk{}, app.DeliveryIntentConfig{}))
+	if err := uc.Handle(ctx, govEnv("env-pc-12", "governance.psirt_case_opened", byPerson)); err != nil || len(unrouted.created) != 0 {
+		t.Errorf("unrouted: %v %+v", err, unrouted.created)
+	}
+}

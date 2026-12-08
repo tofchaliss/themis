@@ -67,3 +67,45 @@ func TestRenderPSIRTSummaryEmail(t *testing.T) {
 		t.Errorf("bare = %q\n%s", subject, body)
 	}
 }
+
+// EDR-PSIRT-02 O10 (step I9 part 3b): a case opened and a case required, as webhook lines that
+// point at the case or the list of cases.
+func TestRenderWebhook_PSIRTCase(t *testing.T) {
+	r := serializer.NewOutwardRenderer(nil).WithDashboardURL("https://themis.example/")
+	caseHook := func(kind string, snap map[string]string) app.Intent {
+		in := hook(kind, snap)
+		in.ReleaseID, in.FindingID = "", ""
+		return in
+	}
+	doc := renderHook(t, r, caseHook(app.WebhookPSIRTCaseOpened, map[string]string{app.SnapshotPSIRTCaseID: "case 1",
+		app.SnapshotPSIRTIssueKey: "CVE-2026-0001", app.SnapshotPSIRTOpenedBy: "person", app.SnapshotPSIRTActor: "key:k1",
+		app.SnapshotPSIRTReason: "from the queue", app.SnapshotPSIRTProducts: "P1,P2"}))
+	if doc.Summary != "PSIRT case opened on CVE-2026-0001 by key:k1: from the queue. Products: P1, P2. It needs an owner who works it." ||
+		doc.Link != "https://themis.example/#/psirt/cases/case%201" || doc.ReleaseID != "" {
+		t.Fatalf("by person = %+v", doc)
+	}
+	doc = renderHook(t, r, caseHook(app.WebhookPSIRTCaseOpened, map[string]string{app.SnapshotPSIRTCaseID: "case-2",
+		app.SnapshotPSIRTIssueKey: "CVE-2026-0002", app.SnapshotPSIRTOpenedBy: "rule", app.SnapshotPSIRTActor: "exploited",
+		app.SnapshotPSIRTReason: "listed"}))
+	if doc.Summary != "PSIRT case opened on CVE-2026-0002 by the rule exploited (listed). It needs an owner who works it." {
+		t.Fatalf("by rule = %q", doc.Summary)
+	}
+	doc = renderHook(t, serializer.NewOutwardRenderer(nil), caseHook(app.WebhookPSIRTCaseOpened, map[string]string{app.SnapshotPSIRTOpenedBy: "rule"}))
+	if doc.Summary != "PSIRT case opened on an issue by the rule ?. It needs an owner who works it." || doc.Link != "" {
+		t.Fatalf("bare rule = %+v", doc)
+	}
+	doc = renderHook(t, r, caseHook(app.WebhookPSIRTCaseOpened, nil))
+	if doc.Summary != "PSIRT case opened on an issue by a person. It needs an owner who works it." {
+		t.Fatalf("bare = %q", doc.Summary)
+	}
+	doc = renderHook(t, r, caseHook(app.WebhookPSIRTCaseRequired, map[string]string{app.SnapshotPSIRTIssueID: "iss-3",
+		app.SnapshotPSIRTReportID: "rpt-1", app.SnapshotPSIRTReportName: "crash on input", app.SnapshotPSIRTActor: "key:k1"}))
+	if doc.Summary != `PSIRT case required: the report "crash on input" was filed by key:k1 on an issue that has no case. Nobody works it until a person opens the case.` ||
+		doc.Link != "https://themis.example/#/psirt/cases" {
+		t.Fatalf("required = %+v", doc)
+	}
+	doc = renderHook(t, r, caseHook(app.WebhookPSIRTCaseRequired, nil))
+	if !strings.Contains(doc.Summary, `the report "a report" was filed by someone`) {
+		t.Fatalf("bare required = %q", doc.Summary)
+	}
+}

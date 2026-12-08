@@ -1022,6 +1022,13 @@ three angles, and two of them proposed fixes that would not have worked.
   with `curl`. A "Consolidate into this case" button beside the notice would do. EDR-PSIRT-02
   22.3.
 
+- [ ] **A PSIRT case notice cannot reach the named owner** (id `PSIRT-CASE-NOTICE-OWNER-1`,
+  2026-12-08, left out of I9 part 3b on purpose). O10 names the case owner as the audience of
+  `psirt_case_opened`, but a case owner is a free-text name with no address, and a rule-opened
+  or required case has none. The two kinds go to the audience of their route
+  (`psirt_case_opened=` / `psirt_case_required=` in `THEMIS_COMMUNICATION_WEBHOOK_ROUTES`).
+  Mailing the owner needs a mapping from an owner name to an address. EDR-PSIRT-02 23.2.
+
 - [ ] **No page for customer report intake** (id `PSIRT-REPORT-GUI-1`, 2026-12-08, left out of
   I9 part 2 on purpose, S3: the routes exist). Filing a report (`POST /psirt/reports`, after
   `GET /psirt/reports/duplicates` shows the possible duplicates), the queue of issues waiting

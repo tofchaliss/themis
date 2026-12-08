@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Governance and Communication: PSIRT case events** (EDR-PSIRT-02 step I9 part 3b, section
+  23; gate F1, O10). Governance publishes `governance.psirt_case_opened.v1`, `_reopened.v1`,
+  `_closed.v1` (one per case history row, `case_version` = the row's number, written in the
+  case's transaction) and `_required.v1` (a report filed on an issue with no case). Four frozen
+  schemas. Communication tells the opened and required events on the opt-in webhook kinds
+  `psirt_case_opened` and `psirt_case_required` (Teams card with a link to the case); with no
+  route nothing is sent. No migration.
 - **Governance: workstream account codes and case consolidation** (EDR-PSIRT-02 step I9 part
   3a, section 22). Migration 37. Every account of a workstream at a case close now carries a
   code from the closed set the owner agreed (F2): `work_in_tickets`, `out_of_support`,
