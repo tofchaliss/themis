@@ -497,7 +497,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 It is not one of the tasks below, which are all part 2, the Overview itself. O9 was answered
 2026-12-04: ship with the qualification shown, the limitation accepted with its owner and its
 review date; 6.4 is closed by that answer. **Part 2, built:** the Overview; EDR-PSIRT-02
-section 15. Only the look on the VM (6.6) is open.)*
+section 15. The look on the VM (6.6) passed 2026-12-08.)*
 
 - [x] 6.1 The view reads **stored rows only** and triggers no source call (D8), in the React GUI
   (`web/dashboard/`). *(Two reads: Knowledge `GET /psirt/alerts` and the new Governance
@@ -519,9 +519,9 @@ section 15. Only the look on the VM (6.6) is open.)*
   limitation accepted, and a review or expiry condition** — without the third, "explicit
   acceptance" becomes an indefinite disclaimer.
 - [x] 6.5 Component tests, `npm run check`, bundle rebuilt.
-- [ ] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
+- [x] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
   cannot vouch for. Result recorded in the EDR as "Step I6 as built". *(The API half passed
-  2026-12-04, EDR 15.5. The look by eye is not done yet: EDR 14.5 for the case pages, 15.5 for
+  2026-12-04, EDR 15.5. The look by eye passed 2026-12-08: EDR 14.5 for the case pages, 15.5 for
   the Overview.)*
 
 ## Group 6a — the CVE.org range gap filler (`PSIRT-GATHER-RANGE-1`; owner choice 2026-12-04: CVE.org only, as a gap filler)

@@ -80,8 +80,8 @@ triage state, the case and the Findings with their Position for the CVEs a page 
 the case counters. The PSIRT card shows the counters, the filters, the triage state and the
 case of a row, the engine's verdict and the Position as two separate filters, and the
 completeness note of O9. No new table. What was built and every reading made while building
-it are in **section 15**. **The API half of its VM check passed 2026-12-04** (section 15.5);
-the look by eye is open.
+it are in **section 15**. **Its VM check passed: the API half 2026-12-04, the look by eye
+2026-12-08** (sections 14.5 and 15.5).
 
 **The CVE.org range gap filler is built (2026-12-04), on the owner's choice of the same day**
 (`PSIRT-GATHER-RANGE-1`). When a fetched card states no version range, the same fetch reads
@@ -4267,11 +4267,17 @@ that is not the guard's; a reopen. The routes and breadcrumbs are in `small.test
 The pages were also opened in a browser against the built bundle with made-up data (list,
 one case with 62 exposures in its history, a refused close): no console error.
 
-### 14.5 Look on the VM (task 6.6, the part-1 half) — not done yet
+### 14.5 Look on the VM (task 6.6, the part-1 half) — passed 2026-12-08
 
-To be recorded here: the list shows the two cases of the I5 check, the open case shows its
-product, its exposures and a grouped history, and a close is refused on the page with its
-lists.
+Looked at by eye by the owner on the test VM, in the React GUI, after the second look of I5
+(section 13.6). Every step below was reported as working.
+
+| Step | Expected |
+| --- | --- |
+| The list with the state filter on "all" | the two cases a person opened (section 12.6) and the three the rule opened (section 13.6) |
+| A case the rule opened | the top says it was opened by the rule, with the trigger "known exploited" and where it was read from |
+| The same case | its product, the table of exposures, and a history where the exposure lines are counted, not listed one by one (section 14.2, reading 4) |
+| Close, with nothing filled in | refused on the page with Governance's lists of what is missing; nothing is closed |
 
 ## 15. Step I6 (part 2) as built (2026-12-04)
 
@@ -4416,9 +4422,16 @@ None of the 150 rows carries a case while the counters state one open case. That
 expected reading when the CVE of that case is not among the 150 asked (the block asked the
 High-and-above CVEs of the last 30 days); it is looked at by eye with the case's own CVE.
 
-**Still to be recorded here:** the look by eye: the counters, each filter, the triage state
-set from a row, the case link of the open case, and the note of what the list cannot vouch
-for.
+**The look by eye, passed 2026-12-08.** Run by the owner in the React GUI on the same day as
+the case pages (section 14.5). Every step below was reported as working.
+
+| Step | Expected |
+| --- | --- |
+| The counters | open cases, issues with an open case, and in remediation coordination, at the top of the card |
+| Each window (published, updated, associated) and each severity choice | the list changes, and the note says what the list cannot vouch for |
+| The product, the engine's verdict and the Position as filters | the list narrows on each |
+| The row of a case's own CVE | shows the link to its case, and the link opens it. This closes the open point of the API half: the 150 CVEs asked there did not include that CVE |
+| A triage state set from a row by an admin | the row shows it after a reload |
 
 ## 16. The CVE.org range gap filler as built (2026-12-04)
 
