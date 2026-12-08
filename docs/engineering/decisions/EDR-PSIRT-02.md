@@ -5523,6 +5523,46 @@ writes and the read; the delivered card in check 6 shows the events crossed the 
 required event was not exercised on the VM (it has no issue without a case); its tests are in
 23.4. The test case is closed.
 
+## 24. Step I9 as built — the final VM check (2026-12-08)
+
+Tasks 9.13 and 9.13a: the whole of I9 once more on the test VM, after parts 1 to 3 were each
+checked (sections 20.5, 21.5, 22.5, 23.5). Run by the owner on 2026-12-08 with no new code.
+Every result was as expected.
+
+**Part A (9.13): an issue with no CVE, a CVE joined by a person, the join undone.**
+
+| # | Check | Result |
+| --- | --- | --- |
+| A1 | A report filed as a new issue | 201, `new_case`: the investigation is asked for in the same step |
+| A2 | Its CVEs | none; one open case |
+| A3 | A person joins a test CVE | 200; the issue now reads the CVE |
+| A4 | That join split | 200; the report identifier stays (founding), the CVE row is kept and ended with the split's reason |
+
+The consolidation of two cases of one issue was checked in 22.5 and is not repeated.
+
+**Part B (9.13a): an issue with no case cannot leave the queue until a person opens its case.**
+The API opens a case with every new issue, so the test issue with no case (and a test CVE as
+its founding identifier) was written by SQL; everything after it went through the API.
+
+| # | Step | Result |
+| --- | --- | --- |
+| B2 | A report onto the issue | 201 `case_required`; in the queue with 1 report |
+| B3 | A second report onto it (the report update) | 201 `case_required`; in the queue with 2 |
+| B4 | A duplicate identified and dismissed: the duplicates read names the issue, nobody acts | listed (`earlier report`); still in the queue with 2 |
+| B5 | A neighbouring case opened, closed and reopened | 201, 200, 200, 200; still in the queue with 2 |
+| B6 | The duplicate joined: the issue merged into another issue with an open case | 200; **still in the queue with 2** — a merge is not a person opening the case |
+| B7 | A person opens the case of the issue | 201; the open case of the issue it was merged into takes both reports; the queue is empty; both obligations met by that case |
+
+**Part C: the events of the check.** Governance wrote 2 opened, 2 required, 3 closed and 1
+reopened case events; Communication delivered 2 "case opened" and 2 "case required" Teams cards
+and told nothing for the closings and the reopening (O10). No errors. The test cases are
+closed; the test issue stays, merged, with its two reports.
+
+**Reading.** I9 is done: an issue lives without a CVE, a person joins and splits its
+identifiers, a report always asks for an investigation and cannot be dropped silently, two cases
+of one issue are consolidated by a person and a split undoes it, the closing accounts carry a
+governed code, and the four case events are published with the two O10 chose told.
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing

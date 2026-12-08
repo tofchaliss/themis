@@ -645,7 +645,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   **governed set**, not free text.
   **Settled 2026-12-08** (owner's card: the six proposed codes) and built in part 3a (EDR
   section 22).
-- [ ] 9.4 **F3 settled at this approval** — the completion audit contract for an **incomplete
+- [x] 9.4 **F3 settled at this approval** — the completion audit contract for an **incomplete
   report exposure**: completion is **two facts, not an edit**. The original report exposure stays
   exactly as submitted, immutable and marked **superseded by** the exposure that completed it; a
   replacement exposure carries the component the investigation established and is linked both
@@ -654,7 +654,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   better-informed report, not a match.
   **Built 2026-12-08 in part 2** (EDR section 21): corrected and completed write a replacement
   report exposure with `replaces`, the original marked `replaced_by`, and the identity source.
-- [ ] 9.5 **Issue identity** (D11): a Security Issue has an id of its own, and a CVE id, a vendor
+- [x] 9.5 **Issue identity** (D11): a Security Issue has an id of its own, and a CVE id, a vendor
   advisory id and a report id are **identifiers of it**, each kept with the source that stated it.
   An issue can exist with no CVE; one that arrives later is joined, nothing is re-keyed and no
   history is lost. D11's one open point is designed **here, before any table**: how the Faultline
@@ -662,7 +662,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   **Part 1 built 2026-12-08** (EDR section 20): the issue and its identifiers in Governance,
   cards unchanged. An issue with no CVE arrives with report intake (part 2). VM check of part 1
   passed 2026-12-08 (EDR 20.5).
-- [ ] 9.6 **Correlation is a person's act** (D12, owner P-7): every join of a source record into a
+- [x] 9.6 **Correlation is a person's act** (D12, owner P-7): every join of a source record into a
   Security Issue is approved by a person — **no automatic join, also not when an advisory names
   its CVE**. A source-stated link is **evidence**: recorded as that source's assertion, raising a
   *proposed* join shown first with the statement it rests on. A deterministic identifier or a
@@ -673,7 +673,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   **Part 1 built 2026-12-08** (EDR section 20): joins, merges and their splits by a person,
   audited; proposals read from Knowledge with their statement. Open: the queue view
   (`PSIRT-ISSUE-GUI-1`).
-- [ ] 9.7 **Report intake** (D15): possible duplicates are shown **before anything is created** and
+- [x] 9.7 **Report intake** (D15): possible duplicates are shown **before anything is created** and
   a person decides, under D12 — nothing merges by itself. A **new issue** is created with the report
   as its first source record and **its case is opened in the same step**, because there are no
   version ranges for the engine to read. An **existing issue** has three branches: an open case
@@ -684,7 +684,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   it are two acts. Themis opens no case quietly and swallows no report either.
   **Part 2 built 2026-12-08** (EDR section 21): duplicates read before filing; the four
   branches; the obligation written with every filing and met only by a case. VM check of part 2 passed 2026-12-08 (EDR 21.5).
-- [ ] 9.8 The **full combination matrix** of what the reporter named, on its two rules: a release
+- [x] 9.8 The **full combination matrix** of what the reporter named, on its two rules: a release
   resolves to its product **through Registry's own graph** (resolving is not inventing), and
   nothing is ever manufactured upward from a name — a component name alone creates nothing below
   the case, and anything that cannot be placed stays on the report as **unstructured report
@@ -693,7 +693,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   release and component are named by the person filing the report, as evidence of a person and
   never of the engine, and the report keeps its own identity and provenance on every path.
   **Part 2 built 2026-12-08** (EDR 21.1, 21.2): `PlaceReport`; unplaced kept verbatim.
-- [ ] 9.9 **Report-sourced exposures and their investigation outcomes**: confirmed, corrected
+- [x] 9.9 **Report-sourced exposures and their investigation outcomes**: confirmed, corrected
   (the exposure is retired as misreported and a new one created for what the investigation found —
   two facts, not an edit), disproved (retired as not reproduced), or still open. **Retiring a
   report-sourced exposure is a statement about the report, never about the software**: it marks and
@@ -711,14 +711,21 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   answered the events publish and no route is configured.
   **Answered 2026-12-04, built 2026-12-08 in part 3b** (EDR 23.2 reading 5): opened and required
   on opt-in routes of their own; reopened and closed not consumed.
-- [ ] 9.12 Migrations in both contexts (up and down) + integration tests; coverage registration;
+- [x] 9.12 Migrations in both contexts (up and down) + integration tests; coverage registration;
   `make check`, `make vet-tags`, `make clean-arch` and `make arch-test` green.
-- [ ] 9.13 VM check: an issue with no CVE, a later CVE joined to it by a person and the join undone
+  **Done per part** (PRs 321, 322, 326, 328): Governance migrations 35-37 with up/down tests;
+  part 3b needed no migration; the gates green on each PR.
+- [x] 9.13 VM check: an issue with no CVE, a later CVE joined to it by a person and the join undone
   by a split, a report that lands with an investigation asked for, and two cases for one issue
   consolidated. Result recorded in the EDR as "Step I9 as built".
-- [ ] 9.13a VM check of the **obligation's persistence** (owner's review, 2026-12-03): a
+- [x] 9.13a VM check of the **obligation's persistence** (owner's review, 2026-12-03): a
   `case_required` issue **cannot leave the investigation queue until a person opens its case** —
   re-checked after a report update, after a duplicate has been identified and dismissed or joined,
   and across a case-lifecycle transition on a *neighbouring* case. 9.7 states the obligation; this
   is what proves it cannot be lost silently, which is the one failure mode that would make intake
   look like it worked while nobody investigated.
+  **9.13 and 9.13a passed 2026-12-08** (EDR section 24): the issue stayed in the queue through
+  a second report, a dismissed duplicate, a neighbouring case's close and reopen, and a merge;
+  it left only when a person opened its case. Tasks 9.4 to 9.9 ticked with it: each was
+  built and VM-checked in its part; the GUI for issues, reports and consolidation is in the
+  backlog (`PSIRT-ISSUE-GUI-1`, `PSIRT-REPORT-GUI-1`, `PSIRT-CONSOLIDATE-GUI-1`).
