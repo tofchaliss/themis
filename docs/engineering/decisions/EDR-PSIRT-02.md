@@ -62,8 +62,8 @@ match, a CVE becoming known exploited and a severity changing are recorded as **
 and settled by a worker: the rule opens a case, an open case is brought in line, a closed case
 is reopened on a new exposure or shows the change and stays closed. Open cases are also
 refreshed on a period. What it adds was listed for the owner with part 1. What was built and
-every reading made while building it are in **section 13**. **The first look of its VM check
-passed 2026-12-04** (section 13.6); what needs time to show is open.
+every reading made while building it are in **section 13**. **Its VM check passed: the first
+look 2026-12-04, the second look 2026-12-07** (section 13.6).
 
 **Step I6, part 1, is built (2026-12-04), on the same go** — the case pages in the React GUI:
 the list of cases, one case whole with its workstreams, exposures and history, the acts an
@@ -4129,7 +4129,7 @@ retired components left out; migration 34 down and up with the cases left alone.
 
 Coverage: domain and app 100%, the Governance HTTP adapter 98.8%, the store 83.5%.
 
-### 13.6 VM check (task 5.8, the part-2 half) — first look passed 2026-12-04, second look open
+### 13.6 VM check (task 5.8, the part-2 half) — first look passed 2026-12-04, second look passed 2026-12-07
 
 Run by the owner on the test VM right after the merge, with one block of commands.
 
@@ -4147,6 +4147,35 @@ opened with its recorded trigger, and an open case refreshed without a person (t
 refresh runs one period after the start). They rest on the tests of section 13.5 until a
 second, read-only look on the VM, to be recorded here. The rule stays on for "known exploited"
 on the VM after this check.
+
+**Second look, passed 2026-12-07.** Read-only, run by the owner three days after the switch-on,
+with one block of SQL over Governance and one log grep.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| The rule in force | version 1, on, severity off, known exploited on | as expected, set 2026-12-04 |
+| Signals with an outcome | each settled signal has one | match: 3 `opened`, 296 `refreshed`, 21,251 `none`; severity: 45 `none` |
+| The reason on a `none` | says why nothing was done | "no match the engine confirmed" (a candidate tie) |
+| A case the rule opened, with its recorded trigger | `opened_how` rule, the trigger, its value and where it was read from | 3 cases, state intake, trigger `known_exploited`, value "known exploited", read from "the exploit signals Knowledge reconciled for this CVE" |
+| The cases a person opened | unchanged by the rule | 1 closed, 1 in intake, as left by section 12.6 |
+| A refresh without a person | history lines by the system actor after the opening | `system:psirt-case`: 44 `exposure_added` (last 2026-12-07), 3 `exposure_ended`, plus the opening lines (1 `opened`, 1 `workstream_added`, 11 `finding_linked`) |
+| Errors of the case worker, last 3 hours | none | none |
+
+Readings:
+
+1. **The severity signals all settled as `none`.** The rule's severity trigger is off on the
+   VM, so this is the rule working, not a gap.
+2. **Most match signals settle as `none`.** A new tie that is only a candidate never opens a
+   case (D13); 21,251 of them over three days is the matching passes of I7 and the range gap
+   filler, each new tie being one signal. The table grows with every pass:
+   `PSIRT-CASE-SIGNAL-RETAIN-1` (BACKLOG) stays the place for its retention.
+3. **Only one `opened` line falls inside the 3-day window** for three rule-opened cases: the
+   window began 2026-12-04 at 21:16 local time, and the other two cases were opened before
+   that, after the switch-on at 17:28. No line is missing.
+4. **An exposure ending is written by the refresh too** (`exposure_ended`), so a tie the
+   engine retires leaves the case by itself, with its line. The three seen came on
+   2026-12-07 at 14:39, right after I7's 30-day limit retired name ties (section 17.6); that
+   they are those ties is likely, not traced.
 
 ## 14. Step I6 (part 1) as built (2026-12-04)
 
