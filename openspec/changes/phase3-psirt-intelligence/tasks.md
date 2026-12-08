@@ -639,7 +639,8 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   `psirt_case_opened` · `reopened` · `required` · `closed`, their actors, `case_version`, the
   idempotency boundary, and schema registration, in the shape of 8.1.
   **Built 2026-12-08 in part 3b** (EDR section 23): four schemas, written with the case's
-  history row (`case_version` = its sequence) or with the filing; VM check pending.
+  history row (`case_version` = its sequence) or with the filing; VM check passed 2026-12-08
+  (EDR 23.5).
 - [x] 9.3 **F2 settled at this approval** — the workstream `disposition_code` vocabulary as a
   **governed set**, not free text.
   **Settled 2026-12-08** (owner's card: the six proposed codes) and built in part 3a (EDR
