@@ -426,6 +426,9 @@ func toCaseView(c domain.Case) gen.PSIRTCase {
 				Cve: optStr(e.CVE), ReleaseId: e.ReleaseID, ComponentKey: e.ComponentKey, ComponentName: optStr(e.ComponentName), ComponentPurl: optStr(e.ComponentPURL),
 				Evidence: gen.PSIRTExposureEvidence(e.Evidence), VersionStatus: gen.PSIRTExposureVersionStatus(e.VersionStatus),
 				FindingId: optStr(string(e.FindingID)), InForce: e.InForce(), AddedAt: e.AddedAt, EndedAt: timeptrIf(e.EndedAt),
+				Ref: optStr(e.Ref), ReportId: optStr(string(e.Report)), Outcome: outcomePtr(e.Outcome), OutcomeBy: optStr(e.OutcomeBy),
+				OutcomeAt: timeptrIf(e.OutcomeAt), OutcomeReason: optStr(e.OutcomeReason), Replaces: optStr(e.Replaces),
+				ReplacedBy: optStr(e.ReplacedBy), IdentitySource: optStr(e.IdentitySource),
 			})
 		}
 		v.Workstreams = append(v.Workstreams, wv)

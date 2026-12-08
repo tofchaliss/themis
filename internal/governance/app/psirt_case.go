@@ -108,6 +108,7 @@ type CaseService struct {
 	candidates CaseCandidates // nil: no Knowledge seam, a case holds the engine's matches only
 	estate     EstateReader   // nil: no Registry seam, products come from Knowledge's ties only
 	issues     IssueStore     // nil: no issue layer, a case reads the CVE it was opened on only
+	reports    ReportStore    // nil: no report intake
 	ids        IDGenerator
 	clock      Clock
 }
@@ -167,9 +168,12 @@ func (s *CaseService) found(ctx context.Context, c *domain.Case) error {
 
 // readCase gathers what the case's issue is tied to now: every CVE it reads, each one read as
 // a case on that CVE alone would read it. A source that could not be read for one CVE is said
-// for the whole read.
+// for the whole read. founding is "" for a case opened on a report.
 func (s *CaseService) readCase(ctx context.Context, founding string, issue domain.IssueID) (domain.Observation, CaseSources, error) {
-	cves := []string{founding}
+	var cves []string
+	if founding != "" {
+		cves = append(cves, founding)
+	}
 	if s.issues != nil && issue != "" {
 		more, err := s.issues.IssueCVEs(ctx, issue)
 		if err != nil {
@@ -353,11 +357,20 @@ func (s *CaseService) Open(ctx context.Context, in OpenCaseInput) (domain.Case, 
 	if err := s.found(ctx, &c); err != nil {
 		return domain.Case{}, CaseSources{}, err
 	}
-	saved, err := s.store.SaveCase(ctx, c)
+	saved, err := s.save(ctx, c, in.Actor)
 	if err != nil {
 		return domain.Case{}, CaseSources{}, err
 	}
 	return saved, src, nil
+}
+
+// save stores a new case. With report intake wired, the case also takes the reports that wait
+// for a case on its issue (D15), so a case opened on a CVE meets them too.
+func (s *CaseService) save(ctx context.Context, c domain.Case, actor string) (domain.Case, error) {
+	if s.reportsWired() == nil && c.IssueID != "" {
+		return s.takeUp(ctx, c, c.IssueID, actor, "")
+	}
+	return s.store.SaveCase(ctx, c)
 }
 
 // Get returns one case whole.
@@ -423,7 +436,7 @@ func (s *CaseService) Refresh(ctx context.Context, id domain.CaseID, actor strin
 		if c.State == domain.CaseClosed {
 			return domain.ErrCaseClosed
 		}
-		seen, read, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
+		seen, read, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)
 		if err != nil {
 			return err
 		}
@@ -467,7 +480,7 @@ func (s *CaseService) Close(ctx context.Context, id domain.CaseID, in CloseCaseI
 		}
 	}
 	now := s.clock.Now()
-	seen, src, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
+	seen, src, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)
 	if err != nil {
 		return domain.Case{}, CaseSources{}, err
 	}
@@ -507,7 +520,7 @@ func (s *CaseService) Reopen(ctx context.Context, id domain.CaseID, reason, acto
 		if err := c.Reopen(reason, actor, now); err != nil {
 			return err
 		}
-		seen, read, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
+		seen, read, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)
 		if err != nil {
 			return err
 		}

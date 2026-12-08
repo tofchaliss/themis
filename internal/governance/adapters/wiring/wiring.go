@@ -222,6 +222,9 @@ func Wire(
 	// Security Issues (step I9 part 1): a case is opened on an issue and reads every CVE it
 	// holds. The proposals of a join are read from Knowledge's records when that seam is wired.
 	cases = cases.WithIssues(st)
+	// Customer report intake (step I9 part 2): a report is filed onto an issue, and a case
+	// takes up every report waiting on its issue when it is opened or saved.
+	cases = cases.WithReports(st)
 	handler = handler.WithCases(cases)
 	issues := app.NewIssueService(st, sysClock{})
 	if kn != nil {

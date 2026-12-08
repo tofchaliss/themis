@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Governance: customer report intake** (EDR-PSIRT-02 step I9 part 2, section 21). Migration
+  36 adds `psirt_reports` and `psirt_issue_case_required`, the `report` identifier kind, and
+  report exposures (ref, outcome, `replaces` / `replaced_by`, identity source). A person files a
+  report as a new issue (its case opens in the same step) or onto an existing one (its open case
+  takes it, a closed case is reopened, an issue with no case waits in the case-required queue).
+  A named release resolves to its product through the Registry; what cannot be placed stays on
+  the report verbatim. The engine confirms a report exposure it matches; a person records
+  corrected, disproved or completed, the last two as two facts (F3). New routes
+  `GET /psirt/reports/duplicates`, `GET /psirt/reports/{id}`, `GET /psirt/case-required`, and
+  admin-only `POST /psirt/reports`, `POST /psirt/issues/{id}/case`,
+  `POST /psirt/cases/{id}/report-exposures/{ref}/outcome`. No GUI yet (`PSIRT-REPORT-GUI-1`).
 - **Governance: the Security Issue** (EDR-PSIRT-02 step I9 part 1, section 20). Migration 35
   adds `psirt_issues`, `psirt_issue_identifiers` and `psirt_issue_merges`; every case points at
   an issue (old cases get one with the case's id, founded on the case's CVE), and an exposure

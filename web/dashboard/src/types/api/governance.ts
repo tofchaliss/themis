@@ -378,6 +378,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/reports/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Before a customer report is filed, the existing issues it may be about (EDR-PSIRT-02 D15): cases with an exposure in force on the release or of the component named, cases with a workstream for the product, and earlier reports that named any of them. Read scope. It decides nothing: the person filing chooses a new issue or one of these. */
+        get: operations["getPSIRTReportDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** File a customer report on the person's decision (EDR-PSIRT-02 D15), admin scope. `issue` is `new`, or the id of the existing issue it belongs to (with `reason`). A new issue opens its case in the same step. On an existing issue, an open case takes the report, a closed one is reopened for it, and an issue with no case waits for a person to open it (`case_required`, listed by GET /psirt/case-required). What the reporter named is placed by D15's matrix: a release yields its product through the Registry; nothing is manufactured from a name; what cannot be placed is kept on the report (`unplaced`). A report-sourced exposure is never an engine match and opens no Finding. */
+        post: operations["filePSIRTReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/reports/{reportId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One customer report as filed, verbatim, with the issue it went to and what the filing did. Read scope. */
+        get: operations["getPSIRTReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/case-required": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The issues waiting for a person to open their case (D15's third branch), oldest first, with the report that raised each. Read scope. An item leaves this list only when a case takes its report: POST /psirt/issues/{issueId}/case. */
+        get: operations["getPSIRTCaseRequired"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issues/{issueId}/case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person opens the case of an issue (D13, D15), admin scope: on the CVE or the report the issue was founded on, taking every report that waits on it. When the issue already has a case, that case takes the waiting reports (a closed one is reopened); with none waiting it is 409 with that case. */
+        post: operations["openPSIRTCaseOnIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/cases/{caseId}/report-exposures/{ref}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End one report-sourced exposure (D15, F3), admin scope, with a reason. `disproved`: not reproduced. `corrected`: misreported; name the release (and component) the investigation found, with `identity_source`, to add a replacement, or nothing. `completed`: an exposure awaiting its component gets one (`component` and `identity_source` required). The exposure as reported is never rewritten: it is marked and linked to its replacement. No verdict, Finding or Position changes. */
+        post: operations["recordPSIRTReportOutcome"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/triage": {
         parameters: {
             query?: never;
@@ -2246,10 +2348,10 @@ export interface components {
             /** @description DEVELOPMENT identity; ignored when authenticated. */
             actor_id?: string;
         };
-        /** @description The issue a case is about. Until step I9 the only kind is `cve` and the key is the CVE id. */
+        /** @description What the case was opened on: a CVE (`cve`, the key is the CVE id), or a customer report that founded an issue with no CVE (`report`, the key is the report id; step I9 part 2). */
         PSIRTIssue: {
             /** @enum {string} */
-            kind: "cve";
+            kind: "cve" | "report";
             key: string;
         };
         PSIRTCaseSummary: {
@@ -2287,10 +2389,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description What the issue was tied to at that moment.
+             * @description What the issue was tied to at that moment; `report` for a case opened on a customer report.
              * @enum {string}
              */
-            on: "match" | "candidate" | "nothing";
+            on: "match" | "candidate" | "nothing" | "report";
             note?: string;
             rule?: string;
             /** @enum {string} */
@@ -2318,10 +2420,10 @@ export interface components {
             component_name?: string;
             component_purl?: string;
             /**
-             * @description How it came in: `match` the engine's own, version-aware match; `identity` the source names the same package; `alias` a name a person confirmed; `name` the names are alike and nothing more. The last three say "may be present".
+             * @description How it came in: `match` the engine's own, version-aware match; `identity` the source names the same package; `alias` a name a person confirmed; `name` the names are alike and nothing more. The last three say "may be present". `report`: a customer report named it (step I9 part 2); never an engine match, version `unknown`, no Finding.
              * @enum {string}
              */
-            evidence: "match" | "identity" | "alias" | "name";
+            evidence: "match" | "identity" | "alias" | "name" | "report";
             /**
              * @description The engine's word about the version (EDR-PSIRT-02 D5). `cannot_tell`: the engine looked and could not decide. `unknown`: it has not answered. Never a Position.
              * @enum {string}
@@ -2337,6 +2439,25 @@ export interface components {
              * @description When the tie stopped being in force. The row is kept.
              */
             ended_at?: string;
+            /** @description A report-sourced exposure's own reference in the case (`<report id>.<n>`); empty for the engine's and the candidates'. An outcome names the exposure by it. */
+            ref?: string;
+            /** @description The report the exposure came from. */
+            report_id?: string;
+            /**
+             * @description How a report-sourced exposure ended (D15, F3); absent while open. `confirmed` is the engine's (it matched the component on the release; the report evidence stays as how it was found). The other three are a person's, with a reason. The exposure as reported is never rewritten.
+             * @enum {string}
+             */
+            outcome?: "confirmed" | "corrected" | "disproved" | "completed";
+            outcome_by?: string;
+            /** Format: date-time */
+            outcome_at?: string;
+            outcome_reason?: string;
+            /** @description The reference of the report exposure this one corrected or completed. */
+            replaces?: string;
+            /** @description The reference of the exposure that corrected or completed this one. */
+            replaced_by?: string;
+            /** @description Who says the component is this one, for a replacement (an SBOM, a scanner report, an inventory, a person). */
+            identity_source?: string;
         };
         /** @description The work for one associated product. Its states are progress and never a decision, and a workstream confirms nothing about the product. */
         PSIRTWorkstream: {
@@ -2423,6 +2544,82 @@ export interface components {
             products_without_ticket: string[];
             /** @description Product ids whose workstream is not done and has no account in `dispositions`. */
             workstreams_unaccounted: string[];
+        };
+        PSIRTReportDuplicate: {
+            issue_id: string;
+            /** @description The issue's case; absent when it has none. */
+            case_id?: string;
+            case_state?: string;
+            /** @description The case's CVE or report, or the earlier report's title. */
+            label: string;
+            why: ("release" | "product" | "component" | "earlier report")[];
+        };
+        PSIRTReportInput: {
+            title: string;
+            /** @description What the reporter said, verbatim. */
+            body: string;
+            reporter?: string;
+            /** Format: date-time */
+            received_at?: string;
+            product_id?: string;
+            release_id?: string;
+            component?: string;
+            /** @description `new`, or the id of the existing issue the report belongs to. */
+            issue: string;
+            /** @description Why it belongs to that issue; required for an existing issue. */
+            reason?: string;
+            /** @description The owner of a new case; may be empty. */
+            owner?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTReport: {
+            id: string;
+            title: string;
+            body: string;
+            reporter?: string;
+            /** Format: date-time */
+            received_at?: string;
+            product_id?: string;
+            release_id?: string;
+            component?: string;
+            /** @description What the reporter named that could not be placed, verbatim (D15 rule 2). */
+            unplaced: string[];
+            issue_id: string;
+            /** @enum {string} */
+            effect: "new_case" | "attached" | "reopened" | "case_required";
+            filed_by: string;
+            /** Format: date-time */
+            filed_at: string;
+        };
+        PSIRTReportFiled: {
+            report: components["schemas"]["PSIRTReport"];
+            case?: components["schemas"]["PSIRTCase"];
+        };
+        PSIRTCaseRequired: {
+            issue_id: string;
+            report_id: string;
+            title: string;
+            raised_by: string;
+            /** Format: date-time */
+            raised_at: string;
+        };
+        PSIRTIssueCaseOpen: {
+            owner?: string;
+            /** @description What prompted the case; a report's title when the issue was founded on one. */
+            note?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        PSIRTReportOutcome: {
+            /** @enum {string} */
+            outcome: "corrected" | "disproved" | "completed";
+            reason: string;
+            release_id?: string;
+            component?: string;
+            identity_source?: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
         };
         PSIRTCaseOpen: {
             cve: string;
@@ -3436,6 +3633,182 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTReportDuplicates: {
+        parameters: {
+            query?: {
+                product_id?: string;
+                release_id?: string;
+                component?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTReportDuplicate"][];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    filePSIRTReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTReportInput"];
+            };
+        };
+        responses: {
+            /** @description Filed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTReportFiled"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reportId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTReport"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTCaseRequired: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseRequired"][];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    openPSIRTCaseOnIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: components["parameters"]["SecurityIssueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTIssueCaseOpen"];
+            };
+        };
+        responses: {
+            /** @description Opened, or the existing case took the waiting reports. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            /** @description The issue has a case and no report waits. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCaseExists"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    recordPSIRTReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTReportOutcome"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
                 };
             };
             400: components["responses"]["Problem"];

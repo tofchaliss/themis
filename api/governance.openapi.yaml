@@ -757,6 +757,204 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/reports/duplicates:
+    get:
+      operationId: getPSIRTReportDuplicates
+      summary: >-
+        Before a customer report is filed, the existing issues it may be about (EDR-PSIRT-02 D15):
+        cases with an exposure in force on the release or of the component named, cases with a
+        workstream for the product, and earlier reports that named any of them. Read scope. It
+        decides nothing: the person filing chooses a new issue or one of these.
+      parameters:
+        - name: product_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: release_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTReportDuplicate'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/reports:
+    post:
+      operationId: filePSIRTReport
+      summary: >-
+        File a customer report on the person's decision (EDR-PSIRT-02 D15), admin scope. `issue`
+        is `new`, or the id of the existing issue it belongs to (with `reason`). A new issue opens
+        its case in the same step. On an existing issue, an open case takes the report, a closed
+        one is reopened for it, and an issue with no case waits for a person to open it
+        (`case_required`, listed by GET /psirt/case-required). What the reporter named is placed
+        by D15's matrix: a release yields its product through the Registry; nothing is
+        manufactured from a name; what cannot be placed is kept on the report (`unplaced`). A
+        report-sourced exposure is never an engine match and opens no Finding.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTReportInput'
+      responses:
+        '201':
+          description: Filed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTReportFiled'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/reports/{reportId}:
+    get:
+      operationId: getPSIRTReport
+      summary: One customer report as filed, verbatim, with the issue it went to and what the filing did. Read scope.
+      parameters:
+        - name: reportId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTReport'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/case-required:
+    get:
+      operationId: getPSIRTCaseRequired
+      summary: >-
+        The issues waiting for a person to open their case (D15's third branch), oldest first, with
+        the report that raised each. Read scope. An item leaves this list only when a case takes
+        its report: POST /psirt/issues/{issueId}/case.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PSIRTCaseRequired'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issues/{issueId}/case:
+    post:
+      operationId: openPSIRTCaseOnIssue
+      summary: >-
+        A person opens the case of an issue (D13, D15), admin scope: on the CVE or the report the
+        issue was founded on, taking every report that waits on it. When the issue already has a
+        case, that case takes the waiting reports (a closed one is reopened); with none waiting it
+        is 409 with that case.
+      parameters:
+        - $ref: '#/components/parameters/SecurityIssueId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTIssueCaseOpen'
+      responses:
+        '201':
+          description: Opened, or the existing case took the waiting reports.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseResult'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          description: The issue has a case and no report waits.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCaseExists'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/report-exposures/{ref}/outcome:
+    post:
+      operationId: recordPSIRTReportOutcome
+      summary: >-
+        End one report-sourced exposure (D15, F3), admin scope, with a reason. `disproved`: not
+        reproduced. `corrected`: misreported; name the release (and component) the investigation
+        found, with `identity_source`, to add a replacement, or nothing. `completed`: an exposure
+        awaiting its component gets one (`component` and `identity_source` required). The
+        exposure as reported is never rewritten: it is marked and linked to its replacement. No
+        verdict, Finding or Position changes.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+        - name: ref
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTReportOutcome'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/triage:
     get:
       operationId: listPSIRTTriage
@@ -4137,11 +4335,13 @@ components:
     PSIRTIssue:
       type: object
       required: [kind, key]
-      description: The issue a case is about. Until step I9 the only kind is `cve` and the key is the CVE id.
+      description: >-
+        What the case was opened on: a CVE (`cve`, the key is the CVE id), or a customer report
+        that founded an issue with no CVE (`report`, the key is the report id; step I9 part 2).
       properties:
         kind:
           type: string
-          enum: [cve]
+          enum: [cve, report]
         key:
           type: string
     PSIRTCaseSummary:
@@ -4204,8 +4404,8 @@ components:
           format: date-time
         "on":
           type: string
-          enum: [match, candidate, nothing]
-          description: What the issue was tied to at that moment.
+          enum: [match, candidate, nothing, report]
+          description: What the issue was tied to at that moment; `report` for a case opened on a customer report.
         note:
           type: string
         rule:
@@ -4256,11 +4456,12 @@ components:
           type: string
         evidence:
           type: string
-          enum: [match, identity, alias, name]
+          enum: [match, identity, alias, name, report]
           description: >-
             How it came in: `match` the engine's own, version-aware match; `identity` the source
             names the same package; `alias` a name a person confirmed; `name` the names are alike
-            and nothing more. The last three say "may be present".
+            and nothing more. The last three say "may be present". `report`: a customer report
+            named it (step I9 part 2); never an engine match, version `unknown`, no Finding.
         version_status:
           type: string
           enum: [affected, not_affected, cannot_tell, unknown]
@@ -4279,6 +4480,38 @@ components:
           type: string
           format: date-time
           description: When the tie stopped being in force. The row is kept.
+        ref:
+          type: string
+          description: >-
+            A report-sourced exposure's own reference in the case (`<report id>.<n>`); empty for
+            the engine's and the candidates'. An outcome names the exposure by it.
+        report_id:
+          type: string
+          description: The report the exposure came from.
+        outcome:
+          type: string
+          enum: [confirmed, corrected, disproved, completed]
+          description: >-
+            How a report-sourced exposure ended (D15, F3); absent while open. `confirmed` is the
+            engine's (it matched the component on the release; the report evidence stays as how it
+            was found). The other three are a person's, with a reason. The exposure as reported is
+            never rewritten.
+        outcome_by:
+          type: string
+        outcome_at:
+          type: string
+          format: date-time
+        outcome_reason:
+          type: string
+        replaces:
+          type: string
+          description: The reference of the report exposure this one corrected or completed.
+        replaced_by:
+          type: string
+          description: The reference of the exposure that corrected or completed this one.
+        identity_source:
+          type: string
+          description: Who says the component is this one, for a replacement (an SBOM, a scanner report, an inventory, a person).
     PSIRTWorkstream:
       type: object
       required: [product_id, product_name, owner, state, ticket, added_at, exposures]
@@ -4462,6 +4695,145 @@ components:
           items:
             type: string
           description: Product ids whose workstream is not done and has no account in `dispositions`.
+    PSIRTReportDuplicate:
+      type: object
+      required: [issue_id, label, why]
+      properties:
+        issue_id:
+          type: string
+        case_id:
+          type: string
+          description: The issue's case; absent when it has none.
+        case_state:
+          type: string
+        label:
+          type: string
+          description: The case's CVE or report, or the earlier report's title.
+        why:
+          type: array
+          items:
+            type: string
+            enum: [release, product, component, earlier report]
+    PSIRTReportInput:
+      type: object
+      required: [title, body, issue]
+      properties:
+        title:
+          type: string
+        body:
+          type: string
+          description: What the reporter said, verbatim.
+        reporter:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+        product_id:
+          type: string
+        release_id:
+          type: string
+        component:
+          type: string
+        issue:
+          type: string
+          description: '`new`, or the id of the existing issue the report belongs to.'
+        reason:
+          type: string
+          description: Why it belongs to that issue; required for an existing issue.
+        owner:
+          type: string
+          description: The owner of a new case; may be empty.
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTReport:
+      type: object
+      required: [id, title, body, issue_id, effect, filed_by, filed_at, unplaced]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        reporter:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+        product_id:
+          type: string
+        release_id:
+          type: string
+        component:
+          type: string
+        unplaced:
+          type: array
+          description: What the reporter named that could not be placed, verbatim (D15 rule 2).
+          items:
+            type: string
+        issue_id:
+          type: string
+        effect:
+          type: string
+          enum: [new_case, attached, reopened, case_required]
+        filed_by:
+          type: string
+        filed_at:
+          type: string
+          format: date-time
+    PSIRTReportFiled:
+      type: object
+      required: [report]
+      properties:
+        report:
+          $ref: '#/components/schemas/PSIRTReport'
+        case:
+          $ref: '#/components/schemas/PSIRTCase'
+    PSIRTCaseRequired:
+      type: object
+      required: [issue_id, report_id, title, raised_by, raised_at]
+      properties:
+        issue_id:
+          type: string
+        report_id:
+          type: string
+        title:
+          type: string
+        raised_by:
+          type: string
+        raised_at:
+          type: string
+          format: date-time
+    PSIRTIssueCaseOpen:
+      type: object
+      properties:
+        owner:
+          type: string
+        note:
+          type: string
+          description: What prompted the case; a report's title when the issue was founded on one.
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    PSIRTReportOutcome:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [corrected, disproved, completed]
+        reason:
+          type: string
+        release_id:
+          type: string
+        component:
+          type: string
+        identity_source:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
     PSIRTCaseOpen:
       type: object
       required: [cve]

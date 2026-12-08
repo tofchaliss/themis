@@ -226,7 +226,7 @@ func TestOpenCase_Refusals(t *testing.T) {
 	}{
 		{"no id", " ", issue, byPerson(caseT0), match, ErrCaseInvalid},
 		{"no issue", "c", CaseIssue{Kind: IssueKindCVE}, byPerson(caseT0), match, ErrCaseIssue},
-		{"another kind of issue", "c", CaseIssue{Kind: "report", Key: "R-1"}, byPerson(caseT0), match, ErrCaseIssue},
+		{"another kind of issue", "c", CaseIssue{Kind: "ticket", Key: "R-1"}, byPerson(caseT0), match, ErrCaseIssue},
 		{"no actor", "c", issue, CaseOpening{How: OpenedByPerson, At: caseT0}, match, ErrCaseInvalid},
 		{"no time", "c", issue, CaseOpening{How: OpenedByPerson, By: "key:k1"}, match, ErrCaseInvalid},
 		{"neither person nor rule", "c", issue, CaseOpening{How: "feed", By: "x", At: caseT0}, match, ErrCaseInvalid},

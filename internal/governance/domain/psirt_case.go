@@ -29,9 +29,12 @@ import (
 // CaseID is the opaque identity of a case.
 type CaseID string
 
-// IssueKindCVE is the one kind of issue a case can be about until step I9 gives an issue an
-// identity of its own (D11): the issue is the CVE.
-const IssueKindCVE = "cve"
+// The kinds of thing a case is opened on: a CVE, or (step I9 part 2, D15) a customer report
+// that founded an issue with no CVE.
+const (
+	IssueKindCVE    = "cve"
+	IssueKindReport = "report"
+)
 
 // CaseIssue names the issue a case is about.
 type CaseIssue struct {
@@ -46,6 +49,23 @@ func CVEIssue(cve string) (CaseIssue, error) {
 		return CaseIssue{}, fmt.Errorf("%w: %q", ErrCaseIssue, cve)
 	}
 	return CaseIssue{Kind: IssueKindCVE, Key: id.String()}, nil
+}
+
+// ReportIssue names the issue a report founded.
+func ReportIssue(id ReportID) (CaseIssue, error) {
+	key := strings.TrimSpace(string(id))
+	if key == "" {
+		return CaseIssue{}, invalidCase("a report issue needs the report's id")
+	}
+	return CaseIssue{Kind: IssueKindReport, Key: key}, nil
+}
+
+// FoundingCVE is the CVE the case was opened on; "" for a case opened on a report.
+func (c Case) FoundingCVE() string {
+	if c.Issue.Kind == IssueKindCVE {
+		return c.Issue.Key
+	}
+	return ""
 }
 
 // CaseState is where the investigation of the issue stands.
@@ -184,6 +204,7 @@ const (
 	OpenedOnMatch     = "match"     // at least one engine match
 	OpenedOnCandidate = "candidate" // candidates only
 	OpenedOnNothing   = "nothing"   // the issue had neither
+	OpenedOnReport    = "report"    // a customer report (D15)
 )
 
 // The two triggers of the opening rule (D13).
@@ -235,6 +256,19 @@ type Exposure struct {
 	FindingID     FindingID
 	AddedAt       time.Time
 	EndedAt       time.Time
+
+	// A report-sourced exposure (step I9 part 2, D15) has a reference of its own, unique in the
+	// case, and the report it came from. Its outcome is recorded on it, never by rewriting it:
+	// a correction or a completion is a replacement exposure, linked both ways.
+	Ref            string
+	Report         ReportID
+	Outcome        ReportOutcome
+	OutcomeBy      string
+	OutcomeAt      time.Time
+	OutcomeReason  string
+	Replaces       string // the reference of the exposure this one corrected or completed
+	ReplacedBy     string // the reference of the exposure that corrected or completed this one
+	IdentitySource string // who says the component is this one, for a replacement
 }
 
 // InForce reports whether the exposure still stands.
@@ -368,7 +402,7 @@ func OpenCase(id CaseID, issue CaseIssue, o CaseOpening, owner string, seen Obse
 	switch {
 	case strings.TrimSpace(string(id)) == "":
 		return Case{}, invalidCase("a case needs an id")
-	case issue.Kind != IssueKindCVE || issue.Key == "":
+	case (issue.Kind != IssueKindCVE && issue.Kind != IssueKindReport) || issue.Key == "":
 		return Case{}, ErrCaseIssue
 	case o.By == "" || o.At.IsZero():
 		return Case{}, invalidCase("opening a case needs an actor and a time")
@@ -389,7 +423,13 @@ func OpenCase(id CaseID, issue CaseIssue, o CaseOpening, owner string, seen Obse
 	if o.How == OpenedByRule && o.On != OpenedOnMatch {
 		return Case{}, invalidCase("a rule opens a case only for a match of the engine")
 	}
-	if o.On == OpenedOnNothing && o.Note == "" {
+	if issue.Kind == IssueKindReport {
+		if o.How != OpenedByPerson {
+			return Case{}, invalidCase("a case on a report is opened by a person")
+		}
+		o.On = OpenedOnReport
+	}
+	if (o.On == OpenedOnNothing || o.On == OpenedOnReport) && o.Note == "" {
 		return Case{}, invalidCase("the issue has no match and no candidate: say what prompted the case")
 	}
 	c := Case{ID: id, Issue: issue, State: CaseIntake, Owner: owner, Opening: o}
@@ -522,7 +562,8 @@ func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 		w := &c.Workstreams[wi]
 		for ei := range w.Exposures {
 			e := &w.Exposures[ei]
-			if !e.InForce() || present[key{w.ProductID, e.ReleaseID, e.ComponentKey, e.CVE}] {
+			// A report-sourced exposure is a person's statement: a read of the sources never ends it.
+			if !e.InForce() || e.IsReport() || present[key{w.ProductID, e.ReleaseID, e.ComponentKey, e.CVE}] {
 				continue
 			}
 			// An exposure with no Finding is known from Knowledge only. When Knowledge could not
@@ -533,23 +574,34 @@ func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 			e.EndedAt = at
 			c.record(at, actor, CaseEventExposureEnded, w.ProductID, string(e.Evidence), "", c.exposureNote(e.CVE, e.ReleaseID, e.ComponentKey))
 		}
-		sort.SliceStable(w.Exposures, func(i, j int) bool {
-			if w.Exposures[i].ReleaseID != w.Exposures[j].ReleaseID {
-				return w.Exposures[i].ReleaseID < w.Exposures[j].ReleaseID
-			}
-			if w.Exposures[i].ComponentKey != w.Exposures[j].ComponentKey {
-				return w.Exposures[i].ComponentKey < w.Exposures[j].ComponentKey
-			}
-			return w.Exposures[i].CVE < w.Exposures[j].CVE
-		})
 	}
-	sort.SliceStable(c.Workstreams, func(i, j int) bool {
-		if c.Workstreams[i].ProductName != c.Workstreams[j].ProductName {
-			return c.Workstreams[i].ProductName < c.Workstreams[j].ProductName
-		}
-		return c.Workstreams[i].ProductID < c.Workstreams[j].ProductID
-	})
+	c.confirmReports(seen.Seen, actor, at)
+	c.sortExposures()
 	return changed
+}
+
+func sortExposureList(list []Exposure) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].ReleaseID != list[j].ReleaseID {
+			return list[i].ReleaseID < list[j].ReleaseID
+		}
+		if list[i].ComponentKey != list[j].ComponentKey {
+			return list[i].ComponentKey < list[j].ComponentKey
+		}
+		if list[i].CVE != list[j].CVE {
+			return list[i].CVE < list[j].CVE
+		}
+		return list[i].Ref < list[j].Ref
+	})
+}
+
+func sortWorkstreams(list []Workstream) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].ProductName != list[j].ProductName {
+			return list[i].ProductName < list[j].ProductName
+		}
+		return list[i].ProductID < list[j].ProductID
+	})
 }
 
 func (c *Case) workstream(productID string) *Workstream {
@@ -574,7 +626,7 @@ func (c *Case) exposureNote(cve, releaseID, componentKey string) string {
 
 func exposureIndex(list []Exposure, releaseID, componentKey, cve string) int {
 	for i := range list {
-		if list[i].ReleaseID == releaseID && list[i].ComponentKey == componentKey && list[i].CVE == cve {
+		if list[i].Ref == "" && list[i].ReleaseID == releaseID && list[i].ComponentKey == componentKey && list[i].CVE == cve {
 			return i
 		}
 	}
