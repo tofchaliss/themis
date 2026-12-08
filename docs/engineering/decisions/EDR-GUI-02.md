@@ -405,6 +405,46 @@ The same must work by tag, once projects are tagged.
 projects (EDR-KERNEL-01 D5) or change their tags. The Overview's estate chart and the old GUI are
 not changed.
 
+### D18 — Clean-up: Settings, bigger rail, help links, a calmer PSIRT alert (owner, 2026-12-08)
+
+**Ask (owner, six points).** (1) The PSIRT alert opens on Critical and 30 days, every filter is
+a drop-down, its counters become a pie, its description sits behind an (i) icon, and the
+"cannot vouch" note goes. (2) A Settings entry in the rail holds Admin, Rebuild policy and
+Feeds, and shows the running version. (3) Bigger rail icons. (4) No Old GUI link on the page.
+(5) A page to edit configuration — discussed later, because each node will keep its own
+configuration. (6) User guide and FAQ links at the top right.
+
+**Decision.**
+
+1. **PSIRT alert.** Severity (Critical only first, the default), window (1, 7, 30 days; 30 by
+   default) and *Show* (Our products, All world, the five D8 filters, Bulletins) are three
+   drop-downs beside Product, Engine verdict and Position; no row of toggle buttons is left.
+   The counters are one pie: the CVEs tied to our products **by triage state** (awaiting triage,
+   under investigation, triaged, *triage not known* when Governance did not answer), whose
+   slices add up to the total. Known exploited, open cases, issues with an open case and cases
+   in remediation coordination overlap that whole, so they are numbers beside the pie, never
+   slices; one Governance could not give still reads *not available*, never 0. The two
+   counters that only step I9 can count are not shown until they have a number. The
+   description is the hover text of an (i) beside the title. The completeness note is removed
+   from the page (EDR-PSIRT-02 O9 note of 2026-12-08); the limitation stays recorded in the
+   backlog (`PSIRT-COMPLETENESS-1`).
+2. **Settings** is the gear at the bottom of the rail, `#/settings`. Its tabs are General (the
+   running build: version, commit, commit time, read from the Go build stamp of the dashboard
+   binary and returned on `/whoami` as `build`), Feeds, Rebuild policy and Admin (Admin only to
+   an admin, or when auth is off). The old links `#/feeds`, `#/rebuild-policy`, `#/admin` open
+   the same screens, now under Settings in the breadcrumb.
+3. **Rail**: 24 px icons in 48 px targets, 72 px wide; the eight everyday screens on top,
+   Settings at the bottom. The "opens the old GUI" marks are gone: every rail screen is here.
+4. **Old GUI links** are gone from the top bar and the release page. `/old/` itself and the
+   hand-off of an unknown hash route to it stay until G7.
+5. **Configuration editing** is not built (`GUI-CONFIG-EDIT-1`).
+6. **User guide** (`#/guide`) and **FAQ** (`#/faq`) at the top right of every page. The guide
+   page says the new guide is being written (`GUI-USER-GUIDE-1`); the FAQ is eight plain
+   answers kept in `routes/help.tsx`.
+
+**API.** One additive field, `build`, on the dashboard's own `/whoami` (not proxied, no node
+API changes); an older dashboard states none and the page says so.
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and

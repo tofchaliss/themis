@@ -20,8 +20,23 @@ describe("App shell", () => {
     expect(screen.getByText("JD")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
     expect(await screen.findByText(/default password in use/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /admin/i })).toHaveAttribute("href", "#/admin");
-    expect(screen.getByRole("link", { name: /^old gui$/i })).toHaveAttribute("href", "/old/");
+    expect(screen.queryByRole("link", { name: /^old gui$/i })).toBeNull();
+    expect(screen.getByRole("link", { name: "User guide" })).toHaveAttribute("href", "#/guide");
+    expect(screen.getByRole("link", { name: "FAQ" })).toHaveAttribute("href", "#/faq");
+    // Admin is a tab of Settings, reached from the gear at the bottom of the rail.
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "#/settings");
+    expect(screen.queryByRole("link", { name: "Feeds" })).toBeNull();
+    act(() => {
+      window.location.hash = "#/settings";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("link", { name: "Admin" })).toHaveAttribute("href", "#/admin");
+    expect(screen.getByRole("link", { name: "Feeds" })).toHaveAttribute("href", "#/feeds");
+    expect(screen.getByRole("link", { name: "Rebuild policy" })).toHaveAttribute("href", "#/rebuild-policy");
+    act(() => {
+      window.location.hash = "#/";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
   });
 
   it("hides sign out and admin when auth is on and the user is read-only", async () => {
@@ -32,7 +47,16 @@ describe("App shell", () => {
     });
     renderWithQuery(<App />);
     expect(await screen.findByText("(read only)")).toBeInTheDocument();
+    act(() => {
+      window.location.hash = "#/settings";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("link", { name: "Feeds" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /admin/i })).not.toBeInTheDocument();
+    act(() => {
+      window.location.hash = "#/";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
     expect(screen.queryByText(/default password/i)).not.toBeInTheDocument();
   });
 
@@ -43,8 +67,16 @@ describe("App shell", () => {
       "GET /api/dashboard/admin/status": [200, { auth_enabled: false }],
     });
     renderWithQuery(<App />);
+    act(() => {
+      window.location.hash = "#/settings";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
     expect(await screen.findByRole("link", { name: /admin/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /sign out/i })).not.toBeInTheDocument();
+    act(() => {
+      window.location.hash = "#/";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
   });
 
   it("switches and remembers the shade", async () => {
@@ -56,7 +88,7 @@ describe("App shell", () => {
     expect(screen.getByRole("radio", { name: /ops night/i })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("marks screens that still open in the classic GUI", () => {
+  it("links every rail screen here, with Settings last", () => {
     mockFetch({ ...base, "GET /whoami": [200, { user: "operator", can_write: true }] });
     renderWithQuery(<App />);
     expect(screen.getByRole("link", { name: "Estate" })).toHaveAttribute("href", "#/estate");
@@ -92,13 +124,16 @@ describe("App shell", () => {
       ["#/new", "Overview/What's new"],
       ["#/cve/CVE-2026-0001", "Overview/What's new/CVE-2026-0001"],
       ["#/reports", "Overview/Reports"],
-      ["#/feeds", "Overview/Feed health"],
-      ["#/admin", "Overview/Admin"],
+      ["#/settings", "Settings"],
+      ["#/feeds", "Settings/Feeds"],
+      ["#/admin", "Settings/Admin"],
+      ["#/guide", "Help/User guide"],
+      ["#/faq", "Help/FAQ"],
       ["#/watches", "Overview/Watches"],
       ["#/watches/w1", "Overview/Watches/Watch"],
       ["#/psirt/cases", "Overview/PSIRT cases"],
       ["#/psirt/cases/c1", "Overview/PSIRT cases/Case"],
-      ["#/rebuild-policy", "Overview/Rebuild policy"],
+      ["#/rebuild-policy", "Settings/Rebuild policy"],
     ]) {
       act(() => {
         window.location.hash = hash as string;

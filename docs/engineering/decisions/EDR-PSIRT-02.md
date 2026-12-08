@@ -2413,6 +2413,13 @@ step:
 | I1 | ~~O2, O4, O5, O6 — and O1 for index rows~~ — **answered 2026-12-03**, each as proposed |
 | I4 | ~~O3, O8~~ — **answered 2026-12-04**, as proposed. ~~O12, O13~~ (raised by revision 19) — **answered 2026-12-04**, both as proposed |
 | I6 | ~~O9~~ — **answered 2026-12-04**, as proposed, with the acceptance named in its row |
+
+**O9 note, owner 2026-12-08 (GUI clean-up, EDR-GUI-02 D18):** the completeness note is
+removed from the Overview page ("does not make sense in the product"). The acceptance of
+2026-12-04 and its review date (2027-03-01, or when `KN-CLAIM-1` or `GOV-MIRROR-1` closes)
+are unchanged; the limitation is now recorded in the backlog as `PSIRT-COMPLETENESS-1`
+instead of on the page.
+
 | I8 | ~~O7~~ — **answered 2026-12-04**, all six dimensions as proposed |
 | I9 | ~~O10~~ — **answered 2026-12-04**, as proposed — and O1 again, for correlation-referenced records |
 

@@ -6,12 +6,15 @@ export function Donut({
   slices,
   total,
   label = "findings by exploitability band",
+  unit = "findings",
   compact = false,
   hrefFor,
 }: {
   slices: Slice[];
   total: number;
   label?: string;
+  /** The word under the total in the centre. */
+  unit?: string;
   compact?: boolean;
   /** When given, every slice and every legend row is a link to the list behind its count. */
   hrefFor?: (s: Slice) => string;
@@ -58,7 +61,7 @@ export function Donut({
           {total}
         </text>
         <text x="84" y="98" textAnchor="middle" className="fill-ink-2 text-[11px]">
-          findings
+          {unit}
         </text>
       </svg>
       <ul className={compact ? "flex min-w-[120px] flex-col gap-0.5 text-xs" : "flex min-w-[160px] flex-col gap-1.5"}>

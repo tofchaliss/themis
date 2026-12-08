@@ -18,6 +18,9 @@ export type Route =
   | { view: "admin" }
   | { view: "watches" }
   | { view: "rebuild-policy" }
+  | { view: "settings" }
+  | { view: "guide" }
+  | { view: "faq" }
   | { view: "watch"; id: string }
   | { view: "psirt-cases" }
   | { view: "psirt-case"; id: string }
@@ -43,6 +46,9 @@ export function parseHash(hash: string): Route {
   if (path === "/admin") return { view: "admin" };
   if (path === "/watches") return { view: "watches" };
   if (path === "/rebuild-policy") return { view: "rebuild-policy" };
+  if (path === "/settings") return { view: "settings" };
+  if (path === "/guide") return { view: "guide" };
+  if (path === "/faq") return { view: "faq" };
   if (path === "/psirt/cases") return { view: "psirt-cases" };
   const psirtCase = /^\/psirt\/cases\/([^/]+)$/.exec(path);
   if (psirtCase?.[1]) return { view: "psirt-case", id: decodeURIComponent(psirtCase[1]) };

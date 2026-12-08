@@ -97,7 +97,9 @@ export async function apiDelete(node: Node, path: string): Promise<void> {
 }
 
 /** The dashboard's own routes (not a node): /whoami and the admin status. */
-export type WhoAmI = { user: string; scopes?: string[]; can_write: boolean };
+/** What the dashboard binary says about its own build (the Settings page). An older node states none. */
+export type BuildInfo = { version: string; commit?: string; time?: string; dirty?: boolean };
+export type WhoAmI = { user: string; scopes?: string[]; can_write: boolean; build?: BuildInfo };
 export type AdminStatus = { auth_enabled: boolean; is_default_password?: boolean } | { forbidden: true } | null;
 
 export async function getWhoAmI(): Promise<WhoAmI> {
@@ -107,7 +109,7 @@ export async function getWhoAmI(): Promise<WhoAmI> {
     throw new ApiError(401, "session expired");
   }
   const j = (await r.json()) as Partial<WhoAmI>;
-  return { user: j.user || "operator", scopes: j.scopes, can_write: j.can_write !== false };
+  return { user: j.user || "operator", scopes: j.scopes, can_write: j.can_write !== false, build: j.build };
 }
 
 /** 403 is a fact about the session (not an admin); a failure means "we do not know" (null). */

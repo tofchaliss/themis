@@ -1,0 +1,1 @@
+import{d as e,s as t,u as n}from"./card-DJmpQMgt.js";e();var r=n();function i({className:e,...n}){return(0,r.jsx)(`select`,{className:t(`h-8 w-full rounded-lg border border-line bg-card px-2 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50`,e),...n})}export{i as t};

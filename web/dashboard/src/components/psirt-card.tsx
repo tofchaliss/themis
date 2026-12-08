@@ -15,13 +15,13 @@
 //
 // Since step I6 the card is the Overview of EDR-PSIRT-02 D8, a projection of stored rows: the
 // counters, the filters (which window, what is not complete, what is known exploited), the
-// triage state and the case of a row, and what the list cannot vouch for. The engine's version
+// triage state and the case of a row. The engine's version
 // verdict and the authorised Position are two filters and never one (psirt-overview.tsx).
 import { useMemo, useState } from "react";
-import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Info, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SEVERITY_TONE, SeverityCell } from "@/components/finding-bits";
@@ -32,7 +32,6 @@ import { BulletinForm, BulletinTable, canEditBulletins, type BulletinDraft } fro
 import { AliasForm, MatchList, matchingGaps, sourcePair, type AliasAsk } from "@/components/psirt-matches";
 import {
   CaseCell,
-  CompletenessNote,
   Counters,
   ENGINE_VERDICTS,
   hasEngineVerdict,
@@ -59,9 +58,14 @@ import {
 import { asArray } from "@/lib/utils";
 
 export const PSIRT_WINDOWS = [1, 7, 30] as const;
+
+// What the card is, shown only when the mouse rests on the (i) beside the title.
+export const ABOUT =
+  'New CVEs in the world by original score, and the components they may hit, each with how strong the match is. Only "Themis" compared a version. Before the Themis engine: the team assesses each one.';
 type Floor = "critical" | "high";
-// What the card shows. The first two and the bulletins are the tabs it always had; the rest
-// are the filters of D8. Three of them ask Knowledge a different question (VIEW_ASKS).
+// What the card shows, picked from one drop-down. The first two and the bulletins are the
+// views it always had; the rest are the filters of D8. Three of them ask Knowledge a different
+// question (windowOf).
 type View = "products" | "world" | "awaiting" | "exploited" | "unscored" | "updated" | "associated" | "bulletins";
 
 const VIEWS: { view: View; label: string; title: string }[] = [
@@ -394,8 +398,9 @@ function IndexStrip({ data, gaps }: { data: PSIRTAlerts | null | undefined; gaps
 }
 
 export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | undefined; feedsError: boolean }) {
-  const [days, setDays] = useState<number>(7);
-  const [floor, setFloor] = useState<Floor>("high");
+  // Opens on the most urgent question: critical CVEs of the last 30 days (fc, GUI clean-up 2026-12-08).
+  const [days, setDays] = useState<number>(30);
+  const [floor, setFloor] = useState<Floor>("critical");
   const [tab, setTab] = useState<View>("products");
   const [product, setProduct] = useState("");
   const [engine, setEngine] = useState("");
@@ -456,11 +461,16 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           ) : (
             <Badge title="read live from NVD and CVE.org when the page opens; nothing is stored">live, not stored</Badge>
           )}
+          <span
+            tabIndex={0}
+            role="img"
+            aria-label={ABOUT}
+            title={ABOUT}
+            className="inline-flex cursor-help text-muted outline-none hover:text-ink focus-visible:text-ink"
+          >
+            <Info className="size-4" aria-hidden />
+          </span>
         </CardTitle>
-        <CardDescription className="max-w-prose">
-          New CVEs in the world by original score, and the components they may hit, each with how strong the match is. Only "Themis" compared a
-          version. Before the Themis engine: the team assesses each one.
-        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -475,49 +485,38 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
             title={unscored ? "the unscored rows have no severity to filter by" : undefined}
             onChange={(e) => setFloor(e.target.value as Floor)}
           >
-            <option value="high">Critical and High</option>
             <option value="critical">Critical only</option>
+            <option value="high">Critical and High</option>
           </Select>
-          <span className="inline-flex gap-1" role="group" aria-label={WINDOW_WORD[win]}>
+          <label className="sr-only" htmlFor="psirt-days">
+            {WINDOW_WORD[win]}
+          </label>
+          <Select id="psirt-days" className="w-auto" value={String(days)} onChange={(e) => setDays(Number(e.target.value))}>
             {PSIRT_WINDOWS.map((d) => (
-              <Button key={d} size="sm" variant={d === days ? "default" : "outline"} aria-pressed={d === days} onClick={() => setDays(d)}>
-                {d === 1 ? "1 day" : `${d} days`}
-              </Button>
+              <option key={d} value={d}>
+                {WINDOW_WORD[win]} {d === 1 ? "1 day" : `${d} days`}
+              </option>
             ))}
-          </span>
-          <span className="inline-flex flex-wrap gap-1" role="group" aria-label="Show">
-            <Button
-              size="sm"
-              variant={tab === "products" ? "default" : "outline"}
-              aria-pressed={tab === "products"}
-              onClick={() => setTab("products")}
-            >
-              Our products{counted ? ` (${matched.length})` : ""}
-            </Button>
-            <Button size="sm" variant={tab === "world" ? "default" : "outline"} aria-pressed={tab === "world"} onClick={() => setTab("world")}>
-              All world{counted ? ` (${alerts.length})` : ""}
-            </Button>
+          </Select>
+          <label className="sr-only" htmlFor="psirt-view">
+            Show
+          </label>
+          <Select
+            id="psirt-view"
+            className="w-auto"
+            value={tab}
+            title={VIEWS.find((v) => v.view === tab)?.title}
+            onChange={(e) => setTab(e.target.value as View)}
+          >
+            <option value="products">Our products{counted ? ` (${matched.length})` : ""}</option>
+            <option value="world">All world{counted ? ` (${alerts.length})` : ""}</option>
             {VIEWS.map((v) => (
-              <Button
-                key={v.view}
-                size="sm"
-                variant={tab === v.view ? "default" : "outline"}
-                aria-pressed={tab === v.view}
-                title={v.title}
-                onClick={() => setTab(v.view)}
-              >
+              <option key={v.view} value={v.view}>
                 {v.label}
-              </Button>
+              </option>
             ))}
-            <Button
-              size="sm"
-              variant={tab === "bulletins" ? "default" : "outline"}
-              aria-pressed={tab === "bulletins"}
-              onClick={() => setTab("bulletins")}
-            >
-              Bulletins{bq.data ? ` (${bulletins.length})` : ""}
-            </Button>
-          </span>
+            <option value="bulletins">Bulletins{bq.data ? ` (${bulletins.length})` : ""}</option>
+          </Select>
           {tab === "products" && products.length > 0 && (
             <>
               <label className="sr-only" htmlFor="psirt-product">
@@ -588,7 +587,6 @@ export function PSIRTCard({ feeds, feedsError }: { feeds: FeedHealth | null | un
           </div>
         )}
         <HealthStrip feeds={feeds} feedsError={feedsError} />
-        <CompletenessNote />
         {estateUnavailable && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-warn/50 bg-warn/10 px-3 py-1.5 text-xs">
             <AlertTriangle className="size-3.5 text-warn" aria-hidden />
