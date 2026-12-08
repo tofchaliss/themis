@@ -105,9 +105,11 @@ export function App() {
   const authOff = status?.auth_enabled === false;
 
   return (
-    <div className="grid h-full grid-cols-[72px_1fr]">
+    // The page scrolls inside <main>; the rail and the top bar stay on screen, so the Settings
+    // gear at the bottom of the rail is always visible (fc, 2026-12-08).
+    <div className="grid h-dvh grid-cols-[72px_1fr] grid-rows-[minmax(0,1fr)] overflow-hidden">
       <Rail active={railFor(route)} />
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-col">
         <TopBar
           crumbs={crumbsFor(route)}
           who={who.data}
