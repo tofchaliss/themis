@@ -1,4 +1,4 @@
-import { LogOut } from "lucide-react";
+import { BookOpen, CircleHelp, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { WhoAmI } from "@/lib/api";
 import type { ThemeId } from "@/lib/theme";
@@ -52,12 +52,13 @@ export function TopBar({
             Default password in use — change it
           </a>
         )}
-        <a
-          href="/old/"
-          className="rounded-lg border border-line px-2.5 py-1 text-xs font-medium text-ink-2 hover:text-ink"
-          title="The previous GUI, kept at /old/ until every screen is rebuilt here"
-        >
-          Old GUI
+        <a href="#/guide" className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink" title="How to use Themis">
+          <BookOpen className="size-3.5" aria-hidden />
+          User guide
+        </a>
+        <a href="#/faq" className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink" title="Answers to common questions">
+          <CircleHelp className="size-3.5" aria-hidden />
+          FAQ
         </a>
         <ThemePicker value={theme} onChange={onTheme} />
         <span

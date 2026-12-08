@@ -4,11 +4,12 @@
 // one filter; and a counter nobody can count yet says so and is never shown as 0.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/native-select";
 import { CaseStateBadge } from "@/components/case-state";
+import { Donut } from "@/components/donut";
+import type { Slice } from "@/components/bands";
 import { errorText } from "@/lib/intake";
 import { caseHash, caseWrite, TRIAGE_STATES, words, type PSIRTCase, type PSIRTOverview, type PSIRTOverviewIssue } from "@/lib/psirt-cases";
 import type { PSIRTAlert } from "@/lib/queries";
@@ -63,19 +64,36 @@ export function positionSummary(issue: PSIRTOverviewIssue | undefined): string {
     .join(", ");
 }
 
-const LATER = "not counted yet";
+// The colours of the triage pie: status colours, never themed (EDR-GUI-01).
+const TRIAGE_COLOR: Record<string, string> = {
+  awaiting_triage: "var(--st-warn)",
+  under_investigation: "var(--st-info)",
+  triaged: "var(--st-good)",
+};
 
-function Tile({ label, value, title }: { label: string; value: number | string; title?: string }) {
+/** The CVEs tied to our products, split by triage state: one slice per state, and "triage not
+ * known" for a row Governance did not answer for. The slices add up to the total. */
+export function triageSlices(rows: PSIRTAlert[], index: IssueIndex): Slice[] {
+  const n = (state: string) => rows.filter((a) => index.get(a.cve)?.triage.state === state).length;
+  const out: Slice[] = TRIAGE_STATES.map((t) => ({ id: t, label: words(t), color: TRIAGE_COLOR[t] ?? "var(--muted)", n: n(t) }));
+  const known = new Set<string>(TRIAGE_STATES);
+  const rest = rows.filter((a) => !known.has(index.get(a.cve)?.triage.state ?? "")).length;
+  if (rest) out.push({ id: "unknown", label: "triage not known", color: "var(--muted)", n: rest });
+  return out.filter((s) => s.n > 0);
+}
+
+function Count({ label, value, title }: { label: string; value: number | string; title?: string }) {
   return (
-    <div className="rounded-lg border border-line px-3 py-2" title={title}>
-      <dt className="text-[11px] text-ink-2">{label}</dt>
-      <dd className={typeof value === "number" ? "text-lg font-semibold tabular-nums" : "text-xs text-muted"}>{value}</dd>
+    <div className="flex items-baseline justify-between gap-4" title={title}>
+      <dt className="text-xs text-ink-2">{label}</dt>
+      <dd className={typeof value === "number" ? "font-semibold tabular-nums" : "text-xs text-muted"}>{value}</dd>
     </div>
   );
 }
 
-/** The counters of D8, each its own measure. A number Governance could not give reads "not
- * available"; the two that need issue consolidation (step I9) read "not counted yet". */
+/** The counters of D8 as one pie and its numbers: the CVEs tied to our products by triage state,
+ * and beside it the measures that are not parts of that whole (they overlap, so they are no
+ * slices). A number Governance could not give reads "not available", never 0. */
 export function Counters({
   rows,
   index,
@@ -89,36 +107,23 @@ export function Counters({
 }) {
   const none = "not available";
   const c = overview?.counters;
-  const awaiting = overview ? rows.filter((a) => index.get(a.cve)?.triage.state === "awaiting_triage").length : none;
   return (
-    <dl aria-label="PSIRT counters" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <Tile label={`Candidates and matches, ${floorWord}`} value={rows.length} title="CVEs of this list that are tied to one of our components" />
-      <Tile label="Awaiting triage" value={awaiting} title="of those, the ones nobody has picked up" />
-      <Tile
-        label="Known exploited"
-        value={rows.filter((a) => a.known_exploited === true).length}
-        title="stated only for a CVE that is in Themis; for any other CVE nobody has looked, which is not 'no'"
-      />
-      <Tile label="Cases in remediation coordination" value={c ? c.in_remediation_coordination : none} />
-      <Tile label="Open cases" value={c ? c.open_cases : none} title="case records that are not closed" />
-      <Tile label="Issues with an open case" value={c ? c.issues_with_open_case : none} title="distinct issues that have at least one open case" />
-      <Tile label="Consolidations outstanding" value={LATER} title="duplicate cases waiting for a person; counted from step I9" />
-      <Tile label="Issues awaiting a case" value={LATER} title="issues that need a case and have none; counted from step I9" />
-    </dl>
-  );
-}
-
-/** What this list cannot vouch for (D8, owner choice O9). It is always shown. */
-export function CompletenessNote() {
-  return (
-    <div role="note" aria-label="What this list cannot vouch for" className="flex items-start gap-2 rounded-lg border border-line px-3 py-1.5 text-xs text-ink-2">
-      <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      <span>
-        This list cannot vouch that it is complete or that every row is ranked while two known defects are open. <b>KN-CLAIM-1</b>: a component
-        that carries a flaw may be classed as scope only and leave the queue. <b>GOV-MIRROR-1</b>: the copy Governance keeps of the engine's
-        verdict may lag. So an empty list is not proof that nothing is exposed. Accepted by the product owner; reviewed when either is closed,
-        at the latest on 2027-03-01.
-      </span>
+    <div aria-label="PSIRT counters" role="group" className="flex flex-wrap items-center gap-x-8 gap-y-3">
+      {rows.length ? (
+        <Donut compact slices={triageSlices(rows, index)} total={rows.length} unit="CVEs" label={`${floorWord} CVEs tied to our products, by triage state`} />
+      ) : (
+        <p className="text-xs text-ink-2">No {floorWord} CVE is tied to our products.</p>
+      )}
+      <dl className="flex min-w-[220px] flex-col gap-0.5">
+        <Count
+          label="Known exploited"
+          value={rows.filter((a) => a.known_exploited === true).length}
+          title="stated only for a CVE that is in Themis; for any other CVE nobody has looked, which is not 'no'"
+        />
+        <Count label="Open cases" value={c ? c.open_cases : none} title="case records that are not closed" />
+        <Count label="Issues with an open case" value={c ? c.issues_with_open_case : none} title="distinct issues that have at least one open case" />
+        <Count label="Cases in remediation coordination" value={c ? c.in_remediation_coordination : none} />
+      </dl>
     </div>
   );
 }

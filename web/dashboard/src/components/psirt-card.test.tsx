@@ -3,7 +3,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { enrichmentNote, filterNote, indexGaps, PSIRTCard, sourceName, sourcesBehind, vendorAdvisories } from "./psirt-card";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
 
-const URL7 = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
+const URLD = "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical";
 
 const hit = {
   cve: "CVE-2026-1001",
@@ -161,7 +161,7 @@ describe("PSIRTCard", () => {
     const coveredFrom = new Date(Date.now() - 40 * 86_400_000).toISOString();
     const coveredUpTo = new Date(Date.now() - 60_000).toISOString();
     mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [],
@@ -176,11 +176,11 @@ describe("PSIRTCard", () => {
     const { unmount } = renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByText("stored index")).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "PSIRT index" })).toHaveTextContent(/^nvd: stored from .* to .*\.$/);
-    expect(screen.getByText(/No critical or high CVE in the last 7 days names one of our components/)).toBeInTheDocument();
+    expect(screen.getByText(/No critical CVE in the last 30 days names one of our components/)).toBeInTheDocument();
     unmount();
 
     mockFetch({
-      [URL7]: [200, { alerts: [], estate_unavailable: false, issue_type_table: "1", fed: false, coverage: [] }],
+      [URLD]: [200, { alerts: [], estate_unavailable: false, issue_type_table: "1", fed: false, coverage: [] }],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByText("No issue listed, but the PSIRT index is not complete")).toBeInTheDocument();
@@ -189,7 +189,7 @@ describe("PSIRTCard", () => {
 
   it("lists the product hits with original score, issue type and component, and the world on its own tab", async () => {
     mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [hit, worldOnly, otherHit],
@@ -209,7 +209,7 @@ describe("PSIRTCard", () => {
     expect(screen.getByRole("link", { name: "in Themis" })).toHaveAttribute("href", "#/cve/CVE-2026-1001");
     expect(screen.getByText("Sources: all current.")).toBeInTheDocument();
     expect(screen.queryByText("CVE-2026-1002")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Our products (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Our products (2)" })).toBeInTheDocument();
 
     // The product picker narrows the rows and the components shown.
     fireEvent.change(screen.getByLabelText("Product"), {
@@ -218,7 +218,7 @@ describe("PSIRTCard", () => {
     expect(screen.queryByText("CVE-2026-1003")).not.toBeInTheDocument();
     expect(screen.queryByText("libexample-devel")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "All world (3)" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
     const row = screen.getByText("CVE-2026-1002").closest("tr") as HTMLElement;
     expect(within(row).getByText("not known")).toBeInTheDocument();
     expect(within(row).getByText("not yet")).toBeInTheDocument();
@@ -245,9 +245,10 @@ describe("PSIRTCard", () => {
     };
     const scored = { ...worldOnly, vendor_severity: "moderate", vendor_severity_source: "redhat", sources: [{ source: "cveorg", source_id: "CVE-2026-1002", status: "published" }] };
     const unknownWord = { ...namedOnly, cve: "CVE-2026-1008", vendor_severity: "urgent", vendor_severity_source: undefined, named_only: false, sources: undefined };
-    mockFetch({ [URL7]: [200, { alerts: [namedOnly, scored, unknownWord], estate_unavailable: false, issue_type_table: "1" }] });
+    mockFetch({ [URLD]: [200, { alerts: [namedOnly, scored, unknownWord], estate_unavailable: false, issue_type_table: "1" }] });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
-    fireEvent.click(await screen.findByRole("button", { name: "All world (3)" }));
+    await screen.findByRole("option", { name: "All world (3)" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
 
     // No score yet: the word stands where the score would, with the vendor and its advisories.
     const row = screen.getByText("CVE-2026-1007").closest("tr") as HTMLElement;
@@ -271,7 +272,7 @@ describe("PSIRTCard", () => {
 
   it("asks again for another window and floor", async () => {
     const calls = mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [],
@@ -280,12 +281,19 @@ describe("PSIRTCard", () => {
           issue_type_table: "1",
         },
       ],
-      "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical": [
+      "GET /api/knowledge/psirt/alerts?days=30&min_severity=high": [
         200,
         {
           alerts: [],
           estate_unavailable: false,
-         
+          issue_type_table: "1",
+        },
+      ],
+      "GET /api/knowledge/psirt/alerts?days=1&min_severity=high": [
+        200,
+        {
+          alerts: [],
+          estate_unavailable: false,
           issue_type_table: "1",
         },
       ],
@@ -300,22 +308,26 @@ describe("PSIRTCard", () => {
       ],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
-    expect(await screen.findByText(/No critical or high CVE in the last 7 days names one of our components/)).toBeInTheDocument();
+    expect(await screen.findByText(/No critical CVE in the last 30 days names one of our components/)).toBeInTheDocument();
     expect(screen.getByText("All world lists 0 CVEs from the same window.")).toBeInTheDocument();
+    // Every filter is a drop-down, and the card opens on Critical and 30 days.
+    expect(screen.getByLabelText("Severity")).toHaveValue("critical");
+    expect(screen.getByLabelText("Published within")).toHaveValue("30");
+    expect(screen.getByLabelText("Show")).toHaveValue("products");
+    expect(screen.queryByRole("button", { name: /days?$/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Severity"), {
-      target: { value: "critical" },
+      target: { value: "high" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "30 days" }));
-    expect(await screen.findByText(/No critical CVE in the last 30 days/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "1 day" }));
-    fireEvent.click(screen.getByRole("button", { name: /All world/ }));
-    expect(await screen.findByText("No critical CVE published in the last day")).toBeInTheDocument();
-    expect(calls.map((c) => c.url)).toContain("/api/knowledge/psirt/alerts?days=30&min_severity=critical");
+    expect(await screen.findByText(/No critical or high CVE in the last 30 days/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Published within"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
+    expect(await screen.findByText("No critical or high CVE published in the last day")).toBeInTheDocument();
+    expect(calls.map((c) => c.url)).toContain("/api/knowledge/psirt/alerts?days=1&min_severity=high");
   });
 
   it("never reads all clear when sources are behind", async () => {
     mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [],
@@ -332,7 +344,7 @@ describe("PSIRTCard", () => {
 
   it("names one source behind, and an unreadable source health", async () => {
     mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [worldOnly],
@@ -353,7 +365,7 @@ describe("PSIRTCard", () => {
 
   it("says the inventory was not read instead of no product hit", async () => {
     mockFetch({
-      [URL7]: [
+      [URLD]: [
         200,
         {
           alerts: [worldOnly],
@@ -367,7 +379,7 @@ describe("PSIRTCard", () => {
     expect(await screen.findByText("Products could not be checked")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The product inventory could not be read");
     expect(screen.getByRole("status", { name: "CVE.org checks" })).toHaveTextContent("3 records wait for the cve.org check");
-    fireEvent.click(screen.getByRole("button", { name: /All world/ }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
     expect(screen.getByText("inventory not read")).toBeInTheDocument();
   });
 
@@ -377,7 +389,7 @@ describe("PSIRTCard", () => {
     expect(await screen.findByText("The alert is not available")).toBeInTheDocument();
     unmount();
     mockFetch({
-      [URL7]: [502, { title: "bad gateway", detail: "nvd unreachable" }],
+      [URLD]: [502, { title: "bad gateway", detail: "nvd unreachable" }],
     });
     renderWithQuery(<PSIRTCard feeds={null} feedsError={false} />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
@@ -415,15 +427,16 @@ describe("PSIRTCard", () => {
   const tile = (label: string) => within(screen.getByLabelText("PSIRT counters")).getByText(label).nextElementSibling as HTMLElement;
 
   it("shows the counters, and the triage state, case and Positions of the rows tied to our products", async () => {
-    mockFetch({ [URL7]: [200, page([judged, worldOnly, candidate])], [GOV]: [200, held], "GET /whoami": [200, readerWho] });
+    mockFetch({ [URLD]: [200, page([judged, worldOnly, candidate])], [GOV]: [200, held], "GET /whoami": [200, readerWho] });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     const link = await screen.findByRole("link", { name: "Case of CVE-2026-1001" });
     expect(link).toHaveAttribute("href", "#/psirt/cases/case-1");
-    expect(tile("Candidates and matches, critical or high")).toHaveTextContent("2");
-    expect(tile("Awaiting triage")).toHaveTextContent("1");
+    expect(screen.getByRole("img", { name: "2 critical CVEs tied to our products, by triage state: awaiting triage 1, under investigation 1" })).toBeInTheDocument();
     expect(tile("Known exploited")).toHaveTextContent("1");
     expect(tile("Open cases")).toHaveTextContent("1");
-    expect(screen.getByRole("note", { name: "What this list cannot vouch for" })).toHaveTextContent("KN-CLAIM-1");
+    // The long note on two open defects is gone (fc, GUI clean-up 2026-12-08; tracked in the backlog).
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/KN-CLAIM-1/)).toBeNull();
 
     const first = screen.getByText("CVE-2026-1001").closest("tr") as HTMLElement;
     expect(within(first).getByText("known exploited")).toBeInTheDocument();
@@ -435,19 +448,19 @@ describe("PSIRTCard", () => {
     expect(within(second).getByText("no case")).toBeInTheDocument();
 
     // A row tied to nothing of ours has no triage state read for it.
-    fireEvent.click(screen.getByRole("button", { name: "All world (3)" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
     expect(within(screen.getByText("CVE-2026-1002").closest("tr") as HTMLElement).getByText("not tied")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Awaiting investigation" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "awaiting" } });
     expect(screen.queryByText("CVE-2026-1001")).not.toBeInTheDocument();
     expect(screen.getByText("CVE-2026-1003")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Known exploited" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "exploited" } });
     expect(screen.getByText("CVE-2026-1001")).toBeInTheDocument();
     expect(screen.queryByText("CVE-2026-1003")).not.toBeInTheDocument();
   });
 
   it("keeps the engine's verdict and the Position apart, and says which one is filtering", async () => {
-    mockFetch({ [URL7]: [200, page([judged, worldOnly, candidate])], [GOV]: [200, held] });
+    mockFetch({ [URLD]: [200, page([judged, worldOnly, candidate])], [GOV]: [200, held] });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     await screen.findByRole("link", { name: "Case of CVE-2026-1001" });
 
@@ -478,56 +491,56 @@ describe("PSIRTCard", () => {
   it("asks Knowledge another question for what is unscored, updated or newly associated", async () => {
     const unscoredRow = { ...worldOnly, cve: "CVE-2026-1009", original_score: 0, original_severity: "", score_source: "" };
     const calls = mockFetch({
-      [URL7]: [200, page([])],
-      "GET /api/knowledge/psirt/alerts?days=7&min_severity=unscored": [200, page([unscoredRow])],
-      "GET /api/knowledge/psirt/alerts?days=7&min_severity=high&window=updated": [200, page([])],
-      "GET /api/knowledge/psirt/alerts?days=7&min_severity=high&window=associated": [200, page([])],
+      [URLD]: [200, page([])],
+      "GET /api/knowledge/psirt/alerts?days=30&min_severity=unscored": [200, page([unscoredRow])],
+      "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical&window=updated": [200, page([])],
+      "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical&window=associated": [200, page([])],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
-    await screen.findByText(/No critical or high CVE in the last 7 days names one of our components/);
-    expect(screen.getByRole("group", { name: "Published within" })).toBeInTheDocument();
-    expect(tile("Awaiting triage")).toHaveTextContent("not available");
+    await screen.findByText(/No critical CVE in the last 30 days names one of our components/);
+    expect(screen.getByLabelText("Published within")).toHaveValue("30");
+    expect(tile("Open cases")).toHaveTextContent("not available");
     expect(screen.getByLabelText("Position")).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Awaiting investigation" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "awaiting" } });
     expect(screen.getByText("Nothing awaits investigation")).toBeInTheDocument();
     expect(screen.getByText(/Governance was not read/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Known exploited" }));
-    expect(screen.getByText("No critical or high CVE of the last 7 days is known exploited")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "exploited" } });
+    expect(screen.getByText("No critical CVE of the last 30 days is known exploited")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Unscored or incomplete" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "unscored" } });
     const row = (await screen.findByText("CVE-2026-1009")).closest("tr") as HTMLElement;
     expect(within(row).getByText("not scored yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Severity")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "All world" })).toBeInTheDocument();
-    expect(tile("Candidates and matches, unscored or incomplete")).toHaveTextContent("0");
+    expect(screen.getByRole("option", { name: "All world" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("PSIRT counters")).getByText("No unscored or incomplete CVE is tied to our products.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Recently updated" }));
-    expect(await screen.findByText("No critical or high CVE was updated by a source in the last 7 days")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Updated within" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Newly associated" }));
-    expect(await screen.findByText("No critical or high CVE was newly tied to our components in the last 7 days")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Associated within" })).toBeInTheDocument();
-    expect(calls.map((c) => c.url)).toContain("/api/knowledge/psirt/alerts?days=7&min_severity=high&window=associated");
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "updated" } });
+    expect(await screen.findByText("No critical CVE was updated by a source in the last 30 days")).toBeInTheDocument();
+    expect(screen.getByLabelText("Updated within")).toHaveValue("30");
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "associated" } });
+    expect(await screen.findByText("No critical CVE was newly tied to our components in the last 30 days")).toBeInTheDocument();
+    expect(screen.getByLabelText("Associated within")).toHaveValue("30");
+    expect(calls.map((c) => c.url)).toContain("/api/knowledge/psirt/alerts?days=30&min_severity=critical&window=associated");
   });
 
   it("says an empty unscored list, and that Governance could not be read", async () => {
     mockFetch({
-      [URL7]: [200, page([judged])],
-      "GET /api/knowledge/psirt/alerts?days=7&min_severity=unscored": [200, page([])],
+      [URLD]: [200, page([judged])],
+      "GET /api/knowledge/psirt/alerts?days=30&min_severity=unscored": [200, page([])],
       "GET /api/governance/psirt/overview?cves=CVE-2026-1001": [500, { title: "error", detail: "db down" }],
     });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByRole("status", { name: "Governance" })).toHaveTextContent("could not be read from Governance");
     expect(screen.queryByText("Triage · case")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Awaiting investigation" }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "awaiting" } });
     expect(screen.getByText("Nothing awaits investigation")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Unscored or incomplete" }));
-    expect(await screen.findByText("No unscored or incomplete CVE in the last 7 days")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "unscored" } });
+    expect(await screen.findByText("No unscored or incomplete CVE in the last 30 days")).toBeInTheDocument();
   });
 
   it("gives an admin the triage control and the button that opens a case", async () => {
-    mockFetch({ [URL7]: [200, page([judged, candidate])], [GOV]: [200, held], "GET /whoami": [200, adminWho] });
+    mockFetch({ [URLD]: [200, page([judged, candidate])], [GOV]: [200, held], "GET /whoami": [200, adminWho] });
     renderWithQuery(<PSIRTCard feeds={healthy} feedsError={false} />);
     expect(await screen.findByLabelText("Triage of CVE-2026-1003")).toHaveValue("awaiting_triage");
     expect(screen.getByRole("button", { name: "Open a case for CVE-2026-1003" })).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { applyTheme, loadTheme, type ThemeId } from "@/lib/theme";
 import { classicHref, releaseHash, useRoute, type Route } from "@/lib/router";
 import { useAdminStatus, useWhoAmI } from "@/lib/queries";
 import { Loading } from "@/components/states";
+import { SETTINGS_VIEWS, SettingsNav } from "@/routes/settings";
 
 // EDR-GUI-02 D8: one lazy chunk per screen; the first load carries the shell and the screen opened.
 const Overview = lazy(() => import("@/routes/overview").then((m) => ({ default: m.Overview })));
@@ -26,6 +27,9 @@ const RebuildPolicies = lazy(() => import("@/routes/rebuild-policy").then((m) =>
 const Scan = lazy(() => import("@/routes/scan").then((m) => ({ default: m.Scan })));
 const GroupRisk = lazy(() => import("@/routes/group").then((m) => ({ default: m.GroupRisk })));
 const Release = lazy(() => import("@/routes/release").then((m) => ({ default: m.Release })));
+const Settings = lazy(() => import("@/routes/settings").then((m) => ({ default: m.Settings })));
+const Guide = lazy(() => import("@/routes/help").then((m) => ({ default: m.Guide })));
+const Faq = lazy(() => import("@/routes/help").then((m) => ({ default: m.Faq })));
 
 const CRUMBS: Record<string, Crumb[]> = {
   overview: [{ label: "Overview" }],
@@ -36,10 +40,13 @@ const CRUMBS: Record<string, Crumb[]> = {
   compare: [{ label: "Overview", href: "#/" }, { label: "Compare releases" }],
   new: [{ label: "Overview", href: "#/" }, { label: "What's new" }],
   reports: [{ label: "Overview", href: "#/" }, { label: "Reports" }],
-  feeds: [{ label: "Overview", href: "#/" }, { label: "Feed health" }],
-  admin: [{ label: "Overview", href: "#/" }, { label: "Admin" }],
+  settings: [{ label: "Settings" }],
+  feeds: [{ label: "Settings", href: "#/settings" }, { label: "Feeds" }],
+  admin: [{ label: "Settings", href: "#/settings" }, { label: "Admin" }],
+  "rebuild-policy": [{ label: "Settings", href: "#/settings" }, { label: "Rebuild policy" }],
+  guide: [{ label: "Help" }, { label: "User guide" }],
+  faq: [{ label: "Help" }, { label: "FAQ" }],
   watches: [{ label: "Overview", href: "#/" }, { label: "Watches" }],
-  "rebuild-policy": [{ label: "Overview", href: "#/" }, { label: "Rebuild policy" }],
   watch: [{ label: "Overview", href: "#/" }, { label: "Watches", href: "#/watches" }, { label: "Watch" }],
   "psirt-cases": [{ label: "Overview", href: "#/" }, { label: "PSIRT cases" }],
   "psirt-case": [{ label: "Overview", href: "#/" }, { label: "PSIRT cases", href: "#/psirt/cases" }, { label: "Case" }],
@@ -73,6 +80,7 @@ function railFor(route: Route): string {
   if (route.view === "group") return "estate";
   if (route.view === "watch") return "watches";
   if (route.view === "psirt-case") return "psirt-cases";
+  if ((SETTINGS_VIEWS as readonly string[]).includes(route.view)) return "settings";
   return route.view;
 }
 
@@ -97,8 +105,8 @@ export function App() {
   const authOff = status?.auth_enabled === false;
 
   return (
-    <div className="grid h-full grid-cols-[60px_1fr]">
-      <Rail active={railFor(route)} showAdmin={isAdmin || authOff} />
+    <div className="grid h-full grid-cols-[72px_1fr]">
+      <Rail active={railFor(route)} />
       <div className="flex min-w-0 flex-col">
         <TopBar
           crumbs={crumbsFor(route)}
@@ -108,7 +116,11 @@ export function App() {
           defaultPassword={isAdmin && !!status?.auth_enabled && !!status?.is_default_password}
         />
         <main className="min-h-0 flex-1 overflow-auto px-[22px] py-5" tabIndex={-1}>
+          {(SETTINGS_VIEWS as readonly string[]).includes(route.view) && <SettingsNav active={route.view} showAdmin={isAdmin || authOff} />}
           <Suspense fallback={<Loading what="screen" />}>
+            {route.view === "settings" && <Settings />}
+            {route.view === "guide" && <Guide />}
+            {route.view === "faq" && <Faq />}
             {route.view === "overview" && <Overview />}
             {route.view === "estate" && <Estate />}
             {route.view === "risk" && <Risk band={route.band} />}

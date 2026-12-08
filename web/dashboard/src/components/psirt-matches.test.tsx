@@ -265,7 +265,7 @@ describe("matchingGaps", () => {
 });
 
 describe("PSIRTCard with stored matches", () => {
-  const URL7 = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
+  const URL7 = "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical";
   const page = {
     alerts: [alert([match({})])],
     estate_unavailable: false,

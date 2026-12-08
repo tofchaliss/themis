@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
   CaseCell,
-  CompletenessNote,
   Counters,
   hasEngineVerdict,
   indexIssues,
@@ -11,6 +10,7 @@ import {
   positionsOf,
   positionSummary,
   TriageCell,
+  triageSlices,
   UNDECIDED,
 } from "./psirt-overview";
 import { mockFetch, renderWithQuery } from "@/test/helpers";
@@ -56,37 +56,43 @@ describe("the two applicability families", () => {
 
 describe("Counters", () => {
   const rows = [alert("CVE-2026-1", { known_exploited: true }), alert("CVE-2026-2", { known_exploited: false }), alert("CVE-2026-3")];
-  const tile = (label: string) => screen.getByText(label).nextElementSibling as HTMLElement;
+  const count = (label: string) => screen.getByText(label).nextElementSibling as HTMLElement;
 
-  it("shows each measure on its own, and never a 0 for what is not counted yet", () => {
-    renderWithQuery(<Counters rows={rows} index={indexIssues(overview)} overview={overview} floorWord="critical or high" />);
-    expect(tile("Candidates and matches, critical or high")).toHaveTextContent("3");
-    expect(tile("Awaiting triage")).toHaveTextContent("2");
-    expect(tile("Known exploited")).toHaveTextContent("1");
-    expect(tile("Cases in remediation coordination")).toHaveTextContent("1");
-    expect(tile("Open cases")).toHaveTextContent("3");
-    expect(tile("Issues with an open case")).toHaveTextContent("2");
-    expect(tile("Consolidations outstanding")).toHaveTextContent("not counted yet");
-    expect(tile("Issues awaiting a case")).toHaveTextContent("not counted yet");
+  it("splits the tied CVEs by triage state in one pie whose slices add up to the total", () => {
+    renderWithQuery(<Counters rows={rows} index={indexIssues(overview)} overview={overview} floorWord="critical" />);
+    expect(screen.getByRole("img", { name: /^3 critical CVEs tied to our products, by triage state: awaiting triage 2, triage not known 1$/ })).toBeInTheDocument();
+    expect(count("Known exploited")).toHaveTextContent("1");
+    expect(count("Cases in remediation coordination")).toHaveTextContent("1");
+    expect(count("Open cases")).toHaveTextContent("3");
+    expect(count("Issues with an open case")).toHaveTextContent("2");
+    expect(screen.queryByText("not counted yet")).toBeNull();
   });
 
-  it("says not available when Governance was not read", () => {
+  it("says not available when Governance was not read, and never shows a 0 for it", () => {
     renderWithQuery(<Counters rows={rows} index={indexIssues(null)} overview={null} floorWord="critical" />);
-    expect(tile("Awaiting triage")).toHaveTextContent("not available");
-    expect(tile("Open cases")).toHaveTextContent("not available");
-    expect(tile("Issues with an open case")).toHaveTextContent("not available");
-    expect(tile("Cases in remediation coordination")).toHaveTextContent("not available");
-    expect(tile("Known exploited")).toHaveTextContent("1");
+    expect(screen.getByRole("img", { name: /triage not known 3$/ })).toBeInTheDocument();
+    expect(count("Open cases")).toHaveTextContent("not available");
+    expect(count("Issues with an open case")).toHaveTextContent("not available");
+    expect(count("Cases in remediation coordination")).toHaveTextContent("not available");
+    expect(count("Known exploited")).toHaveTextContent("1");
   });
-});
 
-describe("CompletenessNote", () => {
-  it("names the two open defects and the review date", () => {
-    renderWithQuery(<CompletenessNote />);
-    const note = screen.getByRole("note", { name: "What this list cannot vouch for" });
-    expect(note).toHaveTextContent("KN-CLAIM-1");
-    expect(note).toHaveTextContent("GOV-MIRROR-1");
-    expect(note).toHaveTextContent("2027-03-01");
+  it("draws no pie for an empty list", () => {
+    renderWithQuery(<Counters rows={[]} index={indexIssues(overview)} overview={overview} floorWord="critical" />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByText("No critical CVE is tied to our products.")).toBeInTheDocument();
+  });
+
+  it("keeps every triage state its own slice", () => {
+    const index = indexIssues({
+      issues: [issue("CVE-2026-1", { triage: { cve: "CVE-2026-1", state: "triaged" } }), issue("CVE-2026-2", { triage: { cve: "CVE-2026-2", state: "under_investigation" } })],
+      counters: overview.counters,
+    });
+    expect(triageSlices(rows, index).map((s) => [s.id, s.n])).toEqual([
+      ["under_investigation", 1],
+      ["triaged", 1],
+      ["unknown", 1],
+    ]);
   });
 });
 
