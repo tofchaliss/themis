@@ -91,13 +91,18 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 		for _, e := range w.Exposures {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO psirt_exposures (case_id, product_id, release_id, component_key, component_name, component_purl,
-					evidence, version_status, finding_id, added_at, ended_at, cve)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-				ON CONFLICT (case_id, product_id, release_id, component_key, cve) DO UPDATE SET
+					evidence, version_status, finding_id, added_at, ended_at, cve,
+					ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+				ON CONFLICT (case_id, product_id, release_id, component_key, cve, ref) DO UPDATE SET
 					component_name = EXCLUDED.component_name, component_purl = EXCLUDED.component_purl, evidence = EXCLUDED.evidence,
-					version_status = EXCLUDED.version_status, finding_id = EXCLUDED.finding_id, ended_at = EXCLUDED.ended_at`,
+					version_status = EXCLUDED.version_status, finding_id = EXCLUDED.finding_id, ended_at = EXCLUDED.ended_at,
+					outcome = EXCLUDED.outcome, outcome_by = EXCLUDED.outcome_by, outcome_at = EXCLUDED.outcome_at,
+					outcome_reason = EXCLUDED.outcome_reason, replaced_by = EXCLUDED.replaced_by`,
 				string(c.ID), w.ProductID, e.ReleaseID, e.ComponentKey, e.ComponentName, e.ComponentPURL,
-				string(e.Evidence), string(e.VersionStatus), string(e.FindingID), e.AddedAt.UTC(), timeOrNil(e.EndedAt), exposureCVE(c, e)); err != nil {
+				string(e.Evidence), string(e.VersionStatus), string(e.FindingID), e.AddedAt.UTC(), timeOrNil(e.EndedAt), exposureCVE(c, e),
+				e.Ref, string(e.Report), string(e.Outcome), e.OutcomeBy, timeOrNil(e.OutcomeAt), e.OutcomeReason, e.Replaces, e.ReplacedBy,
+				e.IdentitySource); err != nil {
 				return domain.Case{}, err
 			}
 		}
@@ -127,9 +132,9 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 }
 
 // exposureCVE is the CVE an exposure is stored under: its own, or the case's for one built
-// before an issue could hold a second CVE.
+// before an issue could hold a second CVE. A report-sourced exposure names no CVE.
 func exposureCVE(c domain.Case, e domain.Exposure) string {
-	if e.CVE != "" {
+	if e.CVE != "" || e.IsReport() {
 		return e.CVE
 	}
 	return c.Issue.Key
@@ -218,22 +223,26 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 		at[w.ProductID] = i
 	}
 	exposures, err := q.Query(ctx, `SELECT product_id, release_id, component_key, component_name, component_purl,
-		       evidence, version_status, finding_id, added_at, ended_at, cve
-		FROM psirt_exposures WHERE case_id = $1 ORDER BY release_id COLLATE "C", component_key COLLATE "C", cve COLLATE "C"`, id)
+		       evidence, version_status, finding_id, added_at, ended_at, cve,
+		       ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source
+		FROM psirt_exposures WHERE case_id = $1
+		ORDER BY release_id COLLATE "C", component_key COLLATE "C", cve COLLATE "C", ref COLLATE "C"`, id)
 	if err != nil {
 		return domain.Case{}, false, err
 	}
 	defer exposures.Close()
 	for exposures.Next() {
 		var (
-			e                          domain.Exposure
-			product, ev, vs, findingID string
-			ended                      *time.Time
+			e                                          domain.Exposure
+			product, ev, vs, findingID, report, outcome string
+			ended, outcomeAt                           *time.Time
 		)
 		if err := exposures.Scan(&product, &e.ReleaseID, &e.ComponentKey, &e.ComponentName, &e.ComponentPURL,
-			&ev, &vs, &findingID, &e.AddedAt, &ended, &e.CVE); err != nil {
+			&ev, &vs, &findingID, &e.AddedAt, &ended, &e.CVE,
+			&e.Ref, &report, &outcome, &e.OutcomeBy, &outcomeAt, &e.OutcomeReason, &e.Replaces, &e.ReplacedBy, &e.IdentitySource); err != nil {
 			return domain.Case{}, false, err
 		}
+		e.Report, e.Outcome, e.OutcomeAt = domain.ReportID(report), domain.ReportOutcome(outcome), utcOrZero(outcomeAt)
 		e.Evidence, e.VersionStatus, e.FindingID = domain.ExposureEvidence(ev), domain.VersionStatus(vs), domain.FindingID(findingID)
 		e.AddedAt, e.EndedAt = e.AddedAt.UTC(), utcOrZero(ended)
 		w := &c.Workstreams[at[product]]

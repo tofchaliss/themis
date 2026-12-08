@@ -5252,6 +5252,76 @@ then one join of a proposed advisory and its split through the API with the admi
 **Reading.** The backfill, the proposal read from Knowledge, the person's join, the refusal of a
 held identifier and the split all work on the estate. Part 1 is done; part 2 is report intake.
 
+## 21. Step I9 (part 2) as built (2026-12-08)
+
+Part 2 of I9 is customer report intake (D15) with its outcomes and the completion contract
+(F3). The owner's "go ahead" of 2026-12-08 covered it. One PR, one VM check.
+
+### 21.1 What exists
+
+| Part | Where |
+| --- | --- |
+| A report: title, body as given, reporter, when it was received, and the product, release and component the reporter named, kept verbatim with who filed it and when | `internal/governance/domain/psirt_report.go`; migration `000036_psirt_reports` (`psirt_reports`) |
+| A report is an identifier of an issue, of kind `report` (source `report`). A report filed as new **founds** an issue; one filed onto an existing issue is **joined** to it by the person filing it, with a reason. The generic join refuses kind `report`: a report joins an issue by being filed | `domain/psirt_issue.go` (`NewIssueFromReport`, `JoinReport`) |
+| Placement on D15's two rules: a named release resolves to its product **through the Registry**, and nothing is made up from a name. What cannot be placed (an unknown release, a component with no release, a product that is not the release's owner) stays on the report as **unplaced**, verbatim | `PlaceReport`; `app.CaseService.place` |
+| Filing writes the report, its identifier and a **`case_required` obligation** in one transaction, always. The obligation is met only when a case holds the report | `psirt_issue_case_required`; `adapters/store/psirt_report.go` (`FileReport`) |
+| D15's branches: **new** → a new issue and its case in the same step (the case is opened on the report, its id is the issue's); **existing, open case** → the case takes it; **existing, closed case** → the case is reopened for it; **existing, no case** → the obligation waits in the queue `GET /psirt/case-required` until a person opens the case | `app.CaseService.FileReport`, `takeUp`, `OpenOnIssue` |
+| `POST /psirt/issues/{id}/case`: a person opens the case of an issue on its founding identifier (CVE or report), and the case takes every report waiting on the issue and the issues merged into it. If the issue already has a case and reports wait, that case takes them (reopened if closed); with none waiting it is 409 with the case | `OpenOnIssue` |
+| Any case that is opened or saved through `Open` or the case rule also takes the reports waiting on its issue | `app.CaseService.save` |
+| A **report exposure**: ref `<report id>.<n>`, evidence `report`, version status `unknown`, no Finding, no CVE. With a release and no component it is an **incomplete exposure**. A read of the sources never ends it | `Case.AttachReport`; `psirt_exposures` columns `ref`, `report_id`, outcome columns |
+| **Confirmed** is the engine's: when a match exists on the same release and component (by key or by name), the observation marks the report exposure confirmed and links the Finding; its evidence stays `report` | `confirmReports` in `Case.observe` |
+| **Corrected**, **disproved**, **completed** are a person's, with a reason (`POST /psirt/cases/{id}/report-exposures/{ref}/outcome`). Corrected and completed are **two facts (F3)**: the original stays as filed, marked `replaced_by`; the replacement is a new report exposure with `replaces`, the person's `identity_source`, and no Finding | `Case.RecordReportOutcome`; `app.CaseService.ReportOutcome` |
+| Possible duplicates, read before filing: the issues whose cases cover the named release, component or product, or whose earlier reports named them, grouped by issue with why each was shown | `GET /psirt/reports/duplicates`; `ReportDuplicates` |
+| The API writes are admin only, also behind the GUI | `api/governance.openapi.yaml`, `adapters/http/psirt_report.go`, `internal/dashboard/proxy/gate.go` |
+
+### 21.2 Readings made while building
+
+1. **The report is stored in Governance**, beside the issue, following "Governance only, cards
+   unchanged". Knowledge has no card for a report and needs none.
+2. **The obligation is always written, then met.** Even a report filed as new, whose case opens
+   in the same step, writes its obligation first and the case meets it. If the case write fails,
+   the report and its obligation are kept, the reply says so and names the issue, and the issue
+   shows in the queue. So no failure can file a report without an investigation being asked for.
+3. **Covered means the same release and component, by key or by name.** A report naming what a
+   case already holds adds no exposure; its `report_attached` history entry says "(already
+   covered)". A report that names no product adds nothing to a workstream; its entry says so.
+4. **The Registry decides a release's product.** A report naming release R and a product that
+   is not R's owner is placed under R's owner, and the product named is kept as unplaced.
+5. **A completion keeps the release.** Completing names the component the investigation
+   established on the original release. A **correction** may name another release, and the
+   replacement then lands under that release's product, which can be another workstream.
+6. **Confirmation is automatic and only from the engine.** It is checked on every observation;
+   a person cannot record `confirmed`.
+7. **A report identifier splits like any other joined one.** Splitting it from an issue ends
+   the identifier row; the case's report exposures stay, because they are what was investigated.
+   The founding report of an issue cannot be split.
+8. **Duplicates are shown, not enforced.** The server never refuses a filing because a
+   duplicate exists: the person filing decided (D12). The read decides nothing.
+
+### 21.3 Not done, on purpose
+
+1. **No GUI** for filing, the duplicates, the queue or the outcomes (`PSIRT-REPORT-GUI-1`).
+2. **No event** for a filing, an obligation or an outcome; the case events are part 3 (F1, O10).
+3. **No disposition codes and no consolidation** of two cases; both are part 3 (F2, D14).
+4. **Reports have no retention rule**; they go with `PSIRT-RETAIN-1`.
+
+### 21.4 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestNewReport`, `TestPlaceReport` (domain) | A report needs a title and a body; every combination of what was named is placed or kept unplaced on the two rules |
+| `TestOpenCase_OnReport`, `TestAttachReport`, `TestReport_ConfirmedByTheEngine`, `TestRecordReportOutcome`, `TestIssue_Reports` | A case on a report; covered by key or name; incomplete exposures; a read never ends a report exposure; confirmation by the engine only; corrected and completed as two facts; disproved with a reason; report identifiers on an issue |
+| `app/psirt_report_test.go` | The four branches of a filing; the obligation met by the case and kept when the case write fails; open on an issue (CVE or report founded), with waiting reports and without; a merged issue's reports taken up; duplicates grouped; a correction placed through the Registry |
+| `TestPSIRTReports_API`, `_Refusals`, `_Gates`, the dashboard gate test | The routes and their errors (400, 404, 409 for an absorbed issue or an existing case, 503 when not wired), the filed-but-case-failed reply, admin only for the writes |
+| `TestPSIRTReport_Store`, `TestPSIRTReport_Refusals`, `TestMigration_PSIRTReports` | Over Postgres: filing in one transaction, a held report refused, the queue, meeting only open obligations, the case of an issue up the merges, duplicates; migration 36 down and up |
+
+### 21.5 VM check (part 2) — pending
+
+Owner runs it after the merge: migration 36; a test report filed as new (its case opens); the
+possible duplicates for its release; a second report filed onto an issue with no case (it
+waits in the queue); the case opened on that issue (the queue empties); and one outcome
+recorded. Results go here.
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing

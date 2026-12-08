@@ -1002,6 +1002,14 @@ three angles, and two of them proposed fixes that would not have worked.
   on the PSIRT case page (identifiers, proposals with a Join button, merge and split) would do.
   EDR-PSIRT-02 20.3.
 
+- [ ] **No page for customer report intake** (id `PSIRT-REPORT-GUI-1`, 2026-12-08, left out of
+  I9 part 2 on purpose, S3: the routes exist). Filing a report (`POST /psirt/reports`, after
+  `GET /psirt/reports/duplicates` shows the possible duplicates), the queue of issues waiting
+  for a case (`GET /psirt/case-required`), opening the case of an issue
+  (`POST /psirt/issues/{id}/case`) and the outcome of a report exposure are reached with
+  `curl`. A "File a report" form with the duplicates shown before Save, the queue on the PSIRT
+  page, and an outcome menu on each report exposure would do. EDR-PSIRT-02 21.3.
+
 - [ ] **No page for PSIRT summaries that wait** (id `PSIRT-NOTICE-GUI-1`, 2026-12-07, left out
   of I8 part 2 on purpose, S3: the routes exist). `GET /api/v1/psirt-notices/waiting` on
   Communication lists the releases whose PSIRT summary waits because the Registry cannot name

@@ -329,6 +329,10 @@ func TestMigration_PSIRTIssues(t *testing.T) {
 	if n := count(t, pool, tables); n != 3 {
 		t.Fatalf("issue tables = %d, want 3", n)
 	}
+	// The later migrations come back too, so the case reads with today's columns.
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatalf("up: %v", err)
+	}
 	c := mustGetCase(t, st, "case-1")
 	if c.IssueID != "case-1" || c.Workstreams[0].Exposures[0].CVE != "CVE-2026-0001" {
 		t.Fatalf("backfilled case = %+v", c)

@@ -170,7 +170,7 @@ func (s *CaseService) OpenByRule(ctx context.Context, cve string, rule domain.Ca
 	if err := s.found(ctx, &c); err != nil {
 		return domain.Case{}, err
 	}
-	return s.store.SaveCase(ctx, c)
+	return s.save(ctx, c, CaseSystemActor)
 }
 
 // Sync brings an open case in line with the sources, and with show != nil shows that signal on
@@ -192,7 +192,7 @@ func (s *CaseService) Sync(ctx context.Context, id domain.CaseID, show *domain.C
 		}
 		changed = true
 	}
-	seen, _, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
+	seen, _, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)
 	if err != nil {
 		return false, err
 	}
@@ -217,7 +217,7 @@ func (s *CaseService) ReopenOnExposure(ctx context.Context, id domain.CaseID) (b
 	if c.State != domain.CaseClosed {
 		return false, domain.ErrCaseOpen
 	}
-	seen, _, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
+	seen, _, err := s.readCase(ctx, c.FoundingCVE(), c.IssueID)
 	if err != nil {
 		return false, err
 	}

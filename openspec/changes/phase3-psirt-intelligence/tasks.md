@@ -647,6 +647,8 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   ways; the act records actor, time, reason and **the source of the component identity**; and
   completion establishes no engine verdict and opens no Finding — a person naming a component is a
   better-informed report, not a match.
+  **Built 2026-12-08 in part 2** (EDR section 21): corrected and completed write a replacement
+  report exposure with `replaces`, the original marked `replaced_by`, and the identity source.
 - [ ] 9.5 **Issue identity** (D11): a Security Issue has an id of its own, and a CVE id, a vendor
   advisory id and a report id are **identifiers of it**, each kept with the source that stated it.
   An issue can exist with no CVE; one that arrives later is joined, nothing is re-keyed and no
@@ -675,6 +677,8 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   naming the report that raised it and shows in the queue as awaiting a case — an unassigned
   obligation, never an automatic opening, because correlating a report and deciding to investigate
   it are two acts. Themis opens no case quietly and swallows no report either.
+  **Part 2 built 2026-12-08** (EDR section 21): duplicates read before filing; the four
+  branches; the obligation written with every filing and met only by a case. VM check pending.
 - [ ] 9.8 The **full combination matrix** of what the reporter named, on its two rules: a release
   resolves to its product **through Registry's own graph** (resolving is not inventing), and
   nothing is ever manufactured upward from a name — a component name alone creates nothing below
@@ -683,6 +687,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   `report`, version status `unknown`) is a first-class state and opens no Finding. Product,
   release and component are named by the person filing the report, as evidence of a person and
   never of the engine, and the report keeps its own identity and provenance on every path.
+  **Part 2 built 2026-12-08** (EDR 21.1, 21.2): `PlaceReport`; unplaced kept verbatim.
 - [ ] 9.9 **Report-sourced exposures and their investigation outcomes**: confirmed, corrected
   (the exposure is retired as misreported and a new one created for what the investigation found —
   two facts, not an edit), disproved (retired as not reproduced), or still open. **Retiring a
@@ -690,6 +695,8 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   never deletes, writes no `verdict_state`, emits no `component_matched` or
   `component_verdict_changed`, opens no Finding and establishes no Position, and a Finding from an
   independent engine match is left untouched.
+  **Part 2 built 2026-12-08** (EDR 21.1): confirmed by the engine only; corrected, disproved,
+  completed by a person with a reason; no verdict, no Finding, no Position written.
 - [ ] 9.10 **Duplicate-case consolidation** with its four linking rules, by a person; the
   one-issue/one-open-case invariant holds across intake by construction.
 - [ ] 9.11 **O10 asked** — which Case-lifecycle facts are told to anyone and to which audience,

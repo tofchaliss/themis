@@ -44,7 +44,7 @@ func TestNormalizeIdentifier(t *testing.T) {
 	if k, err := domain.NormalizeIdentifier(domain.IdentifierAdvisory, " RHSA-2026:0001 "); err != nil || k != "RHSA-2026:0001" {
 		t.Errorf("advisory = %q %v", k, err)
 	}
-	for _, bad := range [][2]string{{domain.IdentifierAdvisory, " "}, {"report", "R-1"}, {domain.IdentifierCVE, "nope"}} {
+	for _, bad := range [][2]string{{domain.IdentifierAdvisory, " "}, {domain.IdentifierReport, " "}, {"ticket", "R-1"}, {domain.IdentifierCVE, "nope"}} {
 		if _, err := domain.NormalizeIdentifier(bad[0], bad[1]); !errors.Is(err, domain.ErrIssueInvalid) {
 			t.Errorf("%v: %v", bad, err)
 		}

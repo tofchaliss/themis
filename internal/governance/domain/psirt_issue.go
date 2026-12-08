@@ -23,12 +23,16 @@ import (
 // IssueID is the opaque identity of a Security Issue.
 type IssueID string
 
-// The kinds of identifier an issue can hold. A customer report is a third kind and comes with
-// step I9 part 2 (D15).
+// The kinds of identifier an issue can hold. A customer report (step I9 part 2, D15) joins by
+// being filed, never by a join request.
 const (
 	IdentifierCVE      = "cve"
 	IdentifierAdvisory = "advisory"
+	IdentifierReport   = "report"
 )
+
+// IdentifierSourceReport is the source of a report identifier: the report itself, as filed.
+const IdentifierSourceReport = "report"
 
 // IdentifierSourceCase is the source of a founding CVE: the CVE a case was opened on.
 const IdentifierSourceCase = "case"
@@ -110,13 +114,13 @@ func NormalizeIdentifier(kind, key string) (string, error) {
 			return "", invalidIssue("%q is not a CVE id", key)
 		}
 		return id.String(), nil
-	case IdentifierAdvisory:
+	case IdentifierAdvisory, IdentifierReport:
 		if key == "" {
-			return "", invalidIssue("an advisory identifier needs its id")
+			return "", invalidIssue("an %s identifier needs its id", kind)
 		}
 		return key, nil
 	}
-	return "", invalidIssue("an identifier is a cve or an advisory, not %q", kind)
+	return "", invalidIssue("an identifier is a cve, an advisory or a report, not %q", kind)
 }
 
 // NewIssueFromCVE creates the issue a case is opened on: the CVE is its founding identifier.
@@ -130,6 +134,29 @@ func NewIssueFromCVE(id IssueID, cve, by string, at time.Time) (Issue, error) {
 		return Issue{}, err
 	}
 	return foundedOn(id, key, by, at), nil
+}
+
+// NewIssueFromReport creates the issue a new report founds: the report is its founding
+// identifier, and the issue has no CVE until one is joined.
+func NewIssueFromReport(id IssueID, r Report) (Issue, error) {
+	if strings.TrimSpace(string(id)) == "" || strings.TrimSpace(string(r.ID)) == "" || r.FiledBy == "" || r.FiledAt.IsZero() {
+		return Issue{}, invalidIssue("an issue needs an id, a report, an actor and a time")
+	}
+	at := r.FiledAt.UTC()
+	return Issue{ID: id, CreatedBy: r.FiledBy, CreatedAt: at, Identifiers: []IssueIdentifier{{
+		Kind: IdentifierReport, Key: string(r.ID), Source: IdentifierSourceReport, Statement: r.Title,
+		Founding: true, JoinedBy: r.FiledBy, JoinedAt: at,
+	}}}, nil
+}
+
+// Founding is the identifier the issue was created with.
+func (i Issue) Founding() IssueIdentifier {
+	for _, id := range i.Identifiers {
+		if id.Founding {
+			return id
+		}
+	}
+	return IssueIdentifier{}
 }
 
 // IssueOfCase is the issue a new case founds: the case's own id as the issue's, its opener, and
@@ -169,6 +196,26 @@ func (i *Issue) Join(in JoinInput, actor string, at time.Time) (IssueIdentifier,
 	case source == "":
 		return IssueIdentifier{}, invalidIssue("a join names who stated the identifier")
 	}
+	if in.Kind == IdentifierReport {
+		return IssueIdentifier{}, invalidIssue("a report joins an issue by being filed")
+	}
+	return i.join(in, source, reason, actor, at)
+}
+
+// JoinReport adds a filed report to the issue: the person filing it decided, after seeing the
+// possible duplicates, that it belongs here (D15).
+func (i *Issue) JoinReport(report ReportID, title, reason, actor string, at time.Time) (IssueIdentifier, error) {
+	actor, reason = strings.TrimSpace(actor), strings.TrimSpace(reason)
+	switch {
+	case actor == "" || at.IsZero():
+		return IssueIdentifier{}, invalidIssue("a join needs an actor and a time")
+	case reason == "":
+		return IssueIdentifier{}, invalidIssue("a join says why")
+	}
+	return i.join(JoinInput{Kind: IdentifierReport, Key: string(report), Statement: title}, IdentifierSourceReport, reason, actor, at)
+}
+
+func (i *Issue) join(in JoinInput, source, reason, actor string, at time.Time) (IssueIdentifier, error) {
 	key, err := NormalizeIdentifier(in.Kind, in.Key)
 	if err != nil {
 		return IssueIdentifier{}, err
