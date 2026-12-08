@@ -699,10 +699,10 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   independent engine match is left untouched.
   **Part 2 built 2026-12-08** (EDR 21.1): confirmed by the engine only; corrected, disproved,
   completed by a person with a reason; no verdict, no Finding, no Position written.
-- [ ] 9.10 **Duplicate-case consolidation** with its four linking rules, by a person; the
+- [x] 9.10 **Duplicate-case consolidation** with its four linking rules, by a person; the
   one-issue/one-open-case invariant holds across intake by construction.
   **Part 3a built 2026-12-08** (EDR section 22): `POST /psirt/cases/{id}/consolidate`, D14's
-  four rules, undone by a split. VM check pending.
+  four rules, undone by a split. VM check passed 2026-12-08 (EDR 22.5).
 - [ ] 9.11 **O10 asked** — which Case-lifecycle facts are told to anyone and to which audience,
   separately from O7, and answering one must not be read as answering the other. Until it is
   answered the events publish and no route is configured.

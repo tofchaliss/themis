@@ -5415,10 +5415,27 @@ closed: `work_in_tickets` · `out_of_support` · `exposure_not_confirmed` ·
 | `TestPSIRTCases_Consolidate`, `_ConsolidateGates`, the close test | The routes, 409 / 404 / 400 / 503, admin only, `open_duplicates`, a failed duplicates read still shows the case |
 | `TestPSIRTConsolidation_Store`, `_DispositionCode`, `TestMigration_PSIRTConsolidation` | Over Postgres: before and after for the CVE reads and the case of an issue; a second consolidation and a stale case refused; the undo once only; the code CHECK; migration 37 down and up |
 
-### 22.5 VM check (part 3a) — pending
+### 22.5 VM check (part 3a) — passed 2026-12-08
 
-Owner runs it after the merge: migration 37; the codes on a close; two cases of two issues
-merged; the duplicates shown; the consolidation; the split and its undo.
+Run by the owner on the test VM after PR 326 merged, all twelve checks as expected:
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Migration version | 37, not dirty |
+| 2 | Two test reports filed as new issues | 201, 201 (two issues, two cases) |
+| 3 | Issue B merged into issue A | 200 |
+| 4 | Case A shows B as an open duplicate | B listed in `open_duplicates` |
+| 5 | Consolidating the wrong way round (A into B) | 409: B's issue did not absorb A's |
+| 6 | Consolidating B into A | 200 |
+| 7 | B after it | closed, reason `duplicate`, duplicate of A; a hand reopen of B answers 409 |
+| 8 | The consolidation row | survivor A, duplicate B, reason kept, in force |
+| 9 | Splitting the merge | 200; B back in investigation; the row undone with the split's reason |
+| 10 | Closing the part 2 test case with a code, and the two test cases | 200, 200, 200 |
+| 11 | The account written at that close | version 1, code `exposure_not_confirmed`, state at close `open`, the reason |
+| 12 | Governance errors since the restart | none |
+
+The part 2 test case ("VM check test report", section 21.5) is closed with it, so no test case
+is left open on the VM.
 
 ## Appendix A — Review record
 
