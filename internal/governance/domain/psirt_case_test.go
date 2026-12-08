@@ -506,7 +506,7 @@ func TestCase_CloseIsRefused(t *testing.T) {
 	// Decided affected with no ticket: the product is named; the other guards are quiet.
 	c.Owner = "alice"
 	err = c.Close(closeInput(ClosureRemediationInTickets, caseAt(3),
-		DispositionInput{ProductID: "p1", Reason: "in the ticket"}, DispositionInput{ProductID: "p2", Reason: "not confirmed"}),
+		DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: "in the ticket"}, DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "not confirmed"}),
 		map[FindingID]FindingDecision{"f1": {Decided: true, Stance: StanceAffected}})
 	if !errors.As(err, &refusal) || refusal.NoOwner || len(refusal.Undecided) != 0 || len(refusal.Unaccounted) != 0 ||
 		len(refusal.NoTicket) != 1 || refusal.NoTicket[0] != "p1" {
@@ -533,9 +533,12 @@ func TestCase_CloseRequestIsInvalid(t *testing.T) {
 	notDup.DuplicateOf = "case-2"
 	noActor, noTime := ok, ok
 	noActor.Actor, noTime.At = "", time.Time{}
-	unknownProduct := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p9", Reason: "x"})
-	doneProduct := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p2", Reason: "x"})
-	emptyReason := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p1", Reason: " "})
+	unknownProduct := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p9", Code: DispositionNoActionRequired, Reason: "x"})
+	doneProduct := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "x"})
+	emptyReason := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: " "})
+	noCode := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p1", Reason: "x"})
+	badCode := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p1", Code: "moved", Reason: "x"})
+	citesNothing := closeInput(ClosureAllNotAffected, caseAt(2), DispositionInput{ProductID: "p1", Code: DispositionWorkInTickets, Reason: "x", EvidenceRefs: []string{" "}})
 	cases := []struct {
 		name string
 		in   CaseCloseInput
@@ -551,6 +554,9 @@ func TestCase_CloseRequestIsInvalid(t *testing.T) {
 		{"an account for an unknown product", unknownProduct, ErrCaseNoWorkstream},
 		{"an account for a workstream that is done", doneProduct, ErrCaseInvalid},
 		{"an account with no reason", emptyReason, ErrCaseInvalid},
+		{"an account with no code", noCode, ErrCaseInvalid},
+		{"an account with a code not in the set", badCode, ErrCaseInvalid},
+		{"an account whose code needs evidence and cites nothing", citesNothing, ErrCaseInvalid},
 	}
 	for _, tc := range cases {
 		if err := c.Close(tc.in, nil); !errors.Is(err, tc.want) {
@@ -571,8 +577,8 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 	}
 	decisions := map[FindingID]FindingDecision{"f1": {Decided: true, Stance: StanceAffected}}
 	in := closeInput(ClosureRemediationInTickets, caseAt(2),
-		DispositionInput{ProductID: " p1 ", Reason: " the fix is tracked in the ticket ", EvidenceRefs: []string{" T-1 ", " ", "finding:f1"}, Source: " dana "},
-		DispositionInput{ProductID: "p2", Reason: "the name match was not confirmed"})
+		DispositionInput{ProductID: " p1 ", Code: " work_in_tickets ", Reason: " the fix is tracked in the ticket ", EvidenceRefs: []string{" T-1 ", " ", "finding:f1"}, Source: " dana "},
+		DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "the name match was not confirmed"})
 	if err := c.Close(in, decisions); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -584,7 +590,7 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 		t.Fatalf("dispositions = %+v", c.Dispositions)
 	}
 	d := c.Dispositions[0]
-	if d.ProductID != "p1" || d.Version != 1 || d.StateAtClose != WorkstreamRemediationLinked || d.Reason != "the fix is tracked in the ticket" ||
+	if d.ProductID != "p1" || d.Version != 1 || d.Code != DispositionWorkInTickets || d.StateAtClose != WorkstreamRemediationLinked || d.Reason != "the fix is tracked in the ticket" ||
 		d.Source != "dana" || strings.Join(d.EvidenceRefs, ",") != "T-1,finding:f1" || !d.Current() || d.RecordedBy != "key:k1" {
 		t.Fatalf("disposition = %+v", d)
 	}
@@ -605,7 +611,7 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 	}
 
 	// A correction is a new version; the one before it stays readable.
-	if err := c.CorrectDisposition(DispositionInput{ProductID: "p2", Reason: " the product is out of support "}, "key:k1", caseAt(4)); err != nil {
+	if err := c.CorrectDisposition(DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: " the product is out of support "}, "key:k1", caseAt(4)); err != nil {
 		t.Fatalf("CorrectDisposition: %v", err)
 	}
 	if len(c.Dispositions) != 3 || c.Dispositions[1].Current() || !c.Dispositions[1].SupersededAt.Equal(caseAt(4)) ||
@@ -618,10 +624,12 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 		at    time.Time
 		want  error
 	}{
-		"no actor":        {DispositionInput{ProductID: "p2", Reason: "x"}, " ", caseAt(5), ErrCaseInvalid},
-		"no time":         {DispositionInput{ProductID: "p2", Reason: "x"}, "key:k1", time.Time{}, ErrCaseInvalid},
-		"unknown product": {DispositionInput{ProductID: "p9", Reason: "x"}, "key:k1", caseAt(5), ErrCaseNoWorkstream},
-		"no reason":       {DispositionInput{ProductID: "p2", Reason: " "}, "key:k1", caseAt(5), ErrCaseInvalid},
+		"no actor":        {DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "x"}, " ", caseAt(5), ErrCaseInvalid},
+		"no time":         {DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "x"}, "key:k1", time.Time{}, ErrCaseInvalid},
+		"unknown product": {DispositionInput{ProductID: "p9", Code: DispositionNoActionRequired, Reason: "x"}, "key:k1", caseAt(5), ErrCaseNoWorkstream},
+		"no reason":       {DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: " "}, "key:k1", caseAt(5), ErrCaseInvalid},
+		"no code":         {DispositionInput{ProductID: "p2", Reason: "x"}, "key:k1", caseAt(5), ErrCaseInvalid},
+		"cites nothing":   {DispositionInput{ProductID: "p2", Code: DispositionCoveredByPosition, Reason: "x"}, "key:k1", caseAt(5), ErrCaseInvalid},
 	} {
 		if err := c.CorrectDisposition(tc.in, tc.actor, tc.at); !errors.Is(err, tc.want) {
 			t.Errorf("CorrectDisposition %s: err = %v, want %v", name, err, tc.want)
@@ -658,7 +666,7 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 	if err := c.Reopen("again", "key:k2", caseAt(7)); !errors.Is(err, ErrCaseOpen) {
 		t.Fatalf("Reopen an open case: %v", err)
 	}
-	if err := c.CorrectDisposition(DispositionInput{ProductID: "p2", Reason: "x"}, "key:k1", caseAt(7)); !errors.Is(err, ErrCaseOpen) {
+	if err := c.CorrectDisposition(DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "x"}, "key:k1", caseAt(7)); !errors.Is(err, ErrCaseOpen) {
 		t.Fatalf("CorrectDisposition on an open case: %v", err)
 	}
 
@@ -668,7 +676,7 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 	if err := c.ChangeWorkstream("p1", WorkstreamChange{State: &done}, "key:k1", caseAt(8)); err != nil {
 		t.Fatal(err)
 	}
-	again := closeInput(ClosureRemediationInTickets, caseAt(9), DispositionInput{ProductID: "p2", Reason: "still not confirmed"})
+	again := closeInput(ClosureRemediationInTickets, caseAt(9), DispositionInput{ProductID: "p2", Code: DispositionNoActionRequired, Reason: "still not confirmed"})
 	if err := c.Close(again, decisions); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
@@ -682,7 +690,7 @@ func TestCase_CloseReopenCloseAgain(t *testing.T) {
 	if c.Dispositions[0].Current() || c.Dispositions[0].Reason != "the fix is tracked in the ticket" {
 		t.Fatal("the first disposition stays as history")
 	}
-	if err := c.CorrectDisposition(DispositionInput{ProductID: "p1", Reason: "x"}, "key:k1", caseAt(10)); !errors.Is(err, ErrCaseInvalid) {
+	if err := c.CorrectDisposition(DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: "x"}, "key:k1", caseAt(10)); !errors.Is(err, ErrCaseInvalid) {
 		t.Fatalf("an account for a workstream that is done: %v", err)
 	}
 }
@@ -694,7 +702,7 @@ func TestCase_CloseWithNoFinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dup := closeInput(ClosureDuplicate, caseAt(1), DispositionInput{ProductID: "p1", Reason: "handled in the other case"})
+	dup := closeInput(ClosureDuplicate, caseAt(1), DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: "handled in the other case"})
 	dup.DuplicateOf = "case-9"
 	if err := c.Close(dup, nil); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -718,7 +726,7 @@ func TestCase_CloseIgnoresWhatIsNotLinked(t *testing.T) {
 	if got := c.LinkedFindings(); len(got) != 2 {
 		t.Fatalf("linked = %v", got)
 	}
-	err = c.Close(closeInput(ClosureAllNotAffected, caseAt(1), DispositionInput{ProductID: "p1", Reason: "x"}), nil)
+	err = c.Close(closeInput(ClosureAllNotAffected, caseAt(1), DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: "x"}), nil)
 	var refusal *CaseCloseRefusal
 	if !errors.As(err, &refusal) || len(refusal.Undecided) != 2 {
 		t.Fatalf("refusal = %+v (%v)", refusal, err)
@@ -727,7 +735,7 @@ func TestCase_CloseIgnoresWhatIsNotLinked(t *testing.T) {
 		seenMatch("p1", "r1", "pkg:generic/a@1", "f1"), seenMatch("p1", "r1", "pkg:generic/b@1", "f1")}}, "key:k1", caseAt(2)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Close(closeInput(ClosureAllNotAffected, caseAt(3), DispositionInput{ProductID: "p1", Reason: "x"}),
+	if err := c.Close(closeInput(ClosureAllNotAffected, caseAt(3), DispositionInput{ProductID: "p1", Code: DispositionNoActionRequired, Reason: "x"}),
 		map[FindingID]FindingDecision{"f1": {Decided: true, Stance: StanceNotAffected}}); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

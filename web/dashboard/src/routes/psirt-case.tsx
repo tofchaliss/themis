@@ -21,6 +21,7 @@ import { decideHash, releaseHash } from "@/lib/router";
 import {
   CLOSE_REASONS,
   CaseRefused,
+  DISPOSITION_CODES,
   OPEN_STATES,
   WORKSTREAM_STATES,
   caseHash,
@@ -130,7 +131,7 @@ function Refusal({ r }: { r: PSIRTCaseCloseRefused }) {
   );
 }
 
-type Account = { reason: string; refs: string };
+type Account = { code: string; reason: string; refs: string };
 
 function CloseForm({ c, run, onDone }: { c: PSIRTCase; run: Runner; onDone: () => void }) {
   const [reason, setReason] = useState<string>(CLOSE_REASONS[0]);
@@ -139,7 +140,7 @@ function CloseForm({ c, run, onDone }: { c: PSIRTCase; run: Runner; onDone: () =
   const [accounts, setAccounts] = useState<Record<string, Account>>({});
   const [refused, setRefused] = useState<PSIRTCaseCloseRefused | null>(null);
   const notDone = c.workstreams.filter((w) => w.state !== "done");
-  const acc = (id: string): Account => accounts[id] ?? { reason: "", refs: "" };
+  const acc = (id: string): Account => accounts[id] ?? { code: "", reason: "", refs: "" };
   const setAcc = (id: string, patch: Partial<Account>) => setAccounts((a) => ({ ...a, [id]: { ...acc(id), ...patch } }));
 
   async function close(e: FormEvent) {
@@ -149,7 +150,7 @@ function CloseForm({ c, run, onDone }: { c: PSIRTCase; run: Runner; onDone: () =
       .filter((w) => acc(w.product_id).reason.trim())
       .map((w) => {
         const a = acc(w.product_id);
-        return { product_id: w.product_id, reason: a.reason.trim(), evidence_refs: a.refs.split(/[\s,]+/).filter(Boolean) };
+        return { product_id: w.product_id, code: a.code, reason: a.reason.trim(), evidence_refs: a.refs.split(/[\s,]+/).filter(Boolean) };
       });
     const ok = await run(
       "POST",
@@ -197,6 +198,19 @@ function CloseForm({ c, run, onDone }: { c: PSIRTCase; run: Runner; onDone: () =
               <span className="w-40 text-[13px]">
                 {w.product_name || w.product_id} <span className="text-xs text-muted">({words(w.state)})</span>
               </span>
+              <Select
+                aria-label={`Code for ${w.product_name || w.product_id}`}
+                className="w-auto"
+                value={acc(w.product_id).code}
+                onChange={(e) => setAcc(w.product_id, { code: e.target.value })}
+              >
+                <option value="">pick a code</option>
+                {DISPOSITION_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {words(code)}
+                  </option>
+                ))}
+              </Select>
               <Input
                 aria-label={`Account for ${w.product_name || w.product_id}`}
                 placeholder="why it is not done"
@@ -406,6 +420,20 @@ export function PSIRTCaseView({ id }: { id: string }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <Opening c={c} />
+          {(c.open_duplicates?.length ?? 0) > 0 && (
+            <p role="note" className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-[13px]">
+              Another open case is about the same issue:{" "}
+              {c.open_duplicates?.map((d, i) => (
+                <span key={d.id}>
+                  {i > 0 && ", "}
+                  <a className="font-mono text-accent" href={caseHash(d.id)}>
+                    {d.id}
+                  </a>
+                </span>
+              ))}
+              . An admin consolidates the two (the case of the issue that absorbed the other stays).
+            </p>
+          )}
           {c.closure && (
             <p className="text-[13px]">
               Closed {when(c.closure.at)} by {c.closure.by}: {words(c.closure.reason)}. {c.closure.evidence}
@@ -512,7 +540,8 @@ export function PSIRTCaseView({ id }: { id: string }) {
             <ul className="flex flex-col gap-1 text-[13px]">
               {c.dispositions.map((d) => (
                 <li key={`${d.product_id}/${d.version}`} className={d.current ? "" : "text-muted"}>
-                  <b>{names.get(d.product_id) || d.product_id}</b>, version {d.version} ({words(d.state_at_close)} at the close): {d.reason}
+                  <b>{names.get(d.product_id) || d.product_id}</b>, version {d.version} ({words(d.state_at_close)} at the close)
+                  {d.code && <>, {words(d.code)}</>}: {d.reason}
                   {d.evidence_refs.length > 0 && <> Rests on: {d.evidence_refs.join(", ")}.</>} {d.recorded_by}, {when(d.recorded_at)}
                   {!d.current && " (superseded)"}
                 </li>

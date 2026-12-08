@@ -191,8 +191,8 @@ func TestPSIRTCase_CloseReopenIsKept(t *testing.T) {
 	err := c.Close(domain.CaseCloseInput{
 		Reason: domain.ClosureRemediationInTickets, Evidence: "the ticket carries the fix", Actor: "key:k-1", At: caseMinute(3),
 		Dispositions: []domain.DispositionInput{
-			{ProductID: "p1", Reason: "tracked in the ticket", EvidenceRefs: []string{"T-1", "finding:f1"}, Source: "dana"},
-			{ProductID: "p2", Reason: "the name match was not confirmed"},
+			{ProductID: "p1", Code: domain.DispositionWorkInTickets, Reason: "tracked in the ticket", EvidenceRefs: []string{"T-1", "finding:f1"}, Source: "dana"},
+			{ProductID: "p2", Code: domain.DispositionExposureNotConfirmed, Reason: "the name match was not confirmed"},
 		},
 	}, map[domain.FindingID]domain.FindingDecision{"f1": {Decided: true, Stance: domain.StanceAffected}})
 	if err != nil {
@@ -221,7 +221,7 @@ func TestPSIRTCase_CloseReopenIsKept(t *testing.T) {
 	}
 
 	// A correction is a new version; the one before it stays, marked superseded.
-	if err := c.CorrectDisposition(domain.DispositionInput{ProductID: "p2", Reason: "the product is out of support"}, "key:k-2", caseMinute(4)); err != nil {
+	if err := c.CorrectDisposition(domain.DispositionInput{ProductID: "p2", Code: domain.DispositionNoActionRequired, Reason: "the product is out of support"}, "key:k-2", caseMinute(4)); err != nil {
 		t.Fatal(err)
 	}
 	c = mustSaveCase(t, st, c)
@@ -288,7 +288,7 @@ func TestPSIRTCase_List(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := closing.Close(domain.CaseCloseInput{Reason: domain.ClosureAllNotAffected, Evidence: "x", Actor: "key:k-1", At: caseMinute(62),
-		Dispositions: []domain.DispositionInput{{ProductID: "p1", Reason: "x"}}},
+		Dispositions: []domain.DispositionInput{{ProductID: "p1", Code: domain.DispositionNoActionRequired, Reason: "x"}}},
 		map[domain.FindingID]domain.FindingDecision{"f1": {Decided: true, Stance: domain.StanceNotAffected}}); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestPSIRTOverview_Reads(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := closing.Close(domain.CaseCloseInput{Reason: domain.ClosureAllNotAffected, Evidence: "x", Actor: "key:k-1", At: caseMinute(62),
-		Dispositions: []domain.DispositionInput{{ProductID: "p1", Reason: "x"}}},
+		Dispositions: []domain.DispositionInput{{ProductID: "p1", Code: domain.DispositionNoActionRequired, Reason: "x"}}},
 		map[domain.FindingID]domain.FindingDecision{"f1": {Decided: true, Stance: domain.StanceNotAffected}}); err != nil {
 		t.Fatal(err)
 	}

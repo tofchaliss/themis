@@ -268,7 +268,8 @@ func (s *Store) IssueCases(ctx context.Context, ids []domain.IssueID) ([]app.Cas
 }
 
 // IssueCVEs lists the CVEs a case on the issue reads: its own CVEs in force, then those of every
-// issue absorbed into it that has no case of its own. The founding CVE comes first.
+// issue absorbed into it that has no case of its own, or whose case a consolidation closed into
+// another (D14). The founding CVE comes first.
 func (s *Store) IssueCVEs(ctx context.Context, id domain.IssueID) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE down(id, depth) AS (
@@ -276,7 +277,8 @@ func (s *Store) IssueCVEs(ctx context.Context, id domain.IssueID) ([]string, err
 			UNION ALL
 			SELECT m.absorbed_id, down.depth + 1 FROM psirt_issue_merges m JOIN down ON m.survivor_id = down.id
 			 WHERE m.split_at IS NULL AND down.depth < $2
-			   AND NOT EXISTS (SELECT 1 FROM psirt_cases c WHERE c.issue_id = m.absorbed_id))
+			   AND NOT EXISTS (SELECT 1 FROM psirt_cases c WHERE c.issue_id = m.absorbed_id
+			                   AND NOT EXISTS (SELECT 1 FROM psirt_case_consolidations k WHERE k.duplicate_case = c.id AND k.undone_at IS NULL)))
 		SELECT i.key FROM down JOIN psirt_issue_identifiers i ON i.issue_id = down.id
 		 WHERE i.kind = 'cve' AND i.ended_at IS NULL
 		 GROUP BY i.key ORDER BY min(down.depth), bool_or(i.founding) DESC, min(i.id)`, string(id), mergeDepthLimit)
@@ -289,7 +291,8 @@ func (s *Store) IssueCVEs(ctx context.Context, id domain.IssueID) ([]string, err
 // caseOfCVEs is the query that picks, for each CVE of the text array named by param, the case
 // that reads it: the nearest case up the merges from the issue that holds the CVE in force. A
 // case whose own CVE is the one asked is found with no identifier at all, so a case written
-// before issues existed is still found. It answers (cve, case_id), one row per CVE that has one.
+// before issues existed is still found. A duplicate a consolidation closed is never the answer:
+// its survivor is, up the merges. It answers (cve, case_id), one row per CVE that has one.
 func caseOfCVEs(param string) string {
 	return `
 	WITH RECURSIVE up(cve, id, depth) AS (
@@ -299,7 +302,9 @@ func caseOfCVEs(param string) string {
 		 WHERE m.split_at IS NULL AND up.depth < ` + strconv.Itoa(mergeDepthLimit) + `),
 	found(cve, case_id, depth, opened_at) AS (
 		SELECT up.cve, c.id, up.depth, c.opened_at FROM up JOIN psirt_cases c ON c.issue_id = up.id
+		 WHERE NOT EXISTS (SELECT 1 FROM psirt_case_consolidations k WHERE k.duplicate_case = c.id AND k.undone_at IS NULL)
 		UNION ALL
-		SELECT c.issue_key, c.id, -1, c.opened_at FROM psirt_cases c WHERE c.issue_kind = 'cve' AND c.issue_key = ANY(` + param + `))
+		SELECT c.issue_key, c.id, -1, c.opened_at FROM psirt_cases c WHERE c.issue_kind = 'cve' AND c.issue_key = ANY(` + param + `)
+		   AND NOT EXISTS (SELECT 1 FROM psirt_case_consolidations k WHERE k.duplicate_case = c.id AND k.undone_at IS NULL))
 	SELECT DISTINCT ON (cve) cve, case_id FROM found ORDER BY cve, depth, opened_at DESC`
 }

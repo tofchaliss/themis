@@ -109,6 +109,8 @@ type CaseService struct {
 	estate     EstateReader   // nil: no Registry seam, products come from Knowledge's ties only
 	issues     IssueStore     // nil: no issue layer, a case reads the CVE it was opened on only
 	reports    ReportStore    // nil: no report intake
+	// consolidations is nil when consolidation is not wired: no case is consolidated.
+	consolidations ConsolidationStore
 	ids        IDGenerator
 	clock      Clock
 }
@@ -514,6 +516,13 @@ func (s *CaseService) Close(ctx context.Context, id domain.CaseID, in CloseCaseI
 // Reopen reopens a closed case on new evidence or a new exposure, and brings its exposures up
 // to date in the same act.
 func (s *CaseService) Reopen(ctx context.Context, id domain.CaseID, reason, actor string) (domain.Case, CaseSources, error) {
+	into, err := s.consolidatedInto(ctx, id)
+	if err != nil {
+		return domain.Case{}, CaseSources{}, err
+	}
+	if into != "" {
+		return domain.Case{}, CaseSources{}, fmt.Errorf("%w: case %s stays for it; splitting the merge of their issues reopens this one", ErrConsolidated, into)
+	}
 	var src CaseSources
 	c, err := s.change(ctx, id, func(c *domain.Case) error {
 		now := s.clock.Now()

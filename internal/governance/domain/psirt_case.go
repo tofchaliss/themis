@@ -269,6 +269,10 @@ type Exposure struct {
 	Replaces       string // the reference of the exposure this one corrected or completed
 	ReplacedBy     string // the reference of the exposure that corrected or completed this one
 	IdentitySource string // who says the component is this one, for a replacement
+
+	// LinkedFrom is the case this exposure was linked in from by a consolidation (D14 rule 4);
+	// empty when it was raised on this case.
+	LinkedFrom CaseID
 }
 
 // InForce reports whether the exposure still stands.
@@ -286,14 +290,53 @@ type Workstream struct {
 	Exposures   []Exposure
 }
 
+// DispositionCode classifies the account of a workstream that was not done at a close, from a
+// closed, governed set (gate F2, the owner's choice of 2026-12-08). It is the only field of the
+// account anything counts; the reason stays the case owner's words.
+type DispositionCode string
+
+// The disposition codes.
+const (
+	DispositionWorkInTickets        DispositionCode = "work_in_tickets"        // the remaining work is in the linked tickets
+	DispositionOutOfSupport         DispositionCode = "out_of_support"         // the product or release is out of support
+	DispositionExposureNotConfirmed DispositionCode = "exposure_not_confirmed" // the investigation did not confirm the exposure
+	DispositionSupersededByRelease  DispositionCode = "superseded_by_release"  // a later release replaces the exposed one
+	DispositionCoveredByPosition    DispositionCode = "covered_by_position"    // a decided Position covers it
+	DispositionNoActionRequired     DispositionCode = "no_action_required"     // nothing needs doing
+)
+
+// DispositionCodes lists the set, in the order a person is offered it.
+var DispositionCodes = []DispositionCode{
+	DispositionWorkInTickets, DispositionOutOfSupport, DispositionExposureNotConfirmed,
+	DispositionSupersededByRelease, DispositionCoveredByPosition, DispositionNoActionRequired,
+}
+
+// Valid reports whether d is a disposition code.
+func (d DispositionCode) Valid() bool {
+	for _, c := range DispositionCodes {
+		if d == c {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsEvidence reports whether an account with this code must cite what it rests on (D14's
+// "a disposition that cites nothing is allowed only where its code implies no evidence exists"):
+// a ticket, a release or a Position exists to be named; an unsupported product, an exposure
+// not confirmed and nothing to do are the absence of one.
+func (d DispositionCode) NeedsEvidence() bool {
+	return d == DispositionWorkInTickets || d == DispositionSupersededByRelease || d == DispositionCoveredByPosition
+}
+
 // WorkstreamDisposition is the case owner's recorded account of a workstream that was not done
 // when the case closed (D14): a closure record, never the workstream's state. It is never
 // edited: a correction is a new version, and reopening the case supersedes it and keeps it.
-// The closed set of disposition codes is gate F2 and comes with step I9; until then the reason
-// and what it cites are the record.
+// Code is empty only on an account recorded before the codes existed.
 type WorkstreamDisposition struct {
 	ProductID    string
 	Version      int
+	Code         DispositionCode
 	StateAtClose WorkstreamState
 	Reason       string
 	EvidenceRefs []string // what it rests on: a ticket, a Finding, a report
@@ -322,6 +365,9 @@ const (
 	CaseEventClosed              = "closed"
 	CaseEventReopened            = "reopened"
 	CaseEventDispositionRecorded = "disposition_recorded"
+	CaseEventConsolidated        = "consolidated"         // on the survivor: a duplicate case was linked in
+	CaseEventExposureLinked      = "exposure_linked"      // on the survivor: an exposure linked in from the duplicate
+	CaseEventConsolidationUndone = "consolidation_undone" // on the survivor: a split ended what was linked in
 )
 
 // CaseEvent is one entry of a case's append-only history.
@@ -694,6 +740,7 @@ type FindingDecision struct {
 // DispositionInput is the case owner's account of one workstream that is not done at the close.
 type DispositionInput struct {
 	ProductID    string
+	Code         DispositionCode
 	Reason       string
 	EvidenceRefs []string
 	Source       string
@@ -702,6 +749,7 @@ type DispositionInput struct {
 // trimmed returns the input with its text trimmed and its empty references dropped.
 func (d DispositionInput) trimmed() DispositionInput {
 	d.ProductID, d.Reason, d.Source = strings.TrimSpace(d.ProductID), strings.TrimSpace(d.Reason), strings.TrimSpace(d.Source)
+	d.Code = DispositionCode(strings.TrimSpace(string(d.Code)))
 	var refs []string
 	for _, r := range d.EvidenceRefs {
 		if r = strings.TrimSpace(r); r != "" {
@@ -710,6 +758,26 @@ func (d DispositionInput) trimmed() DispositionInput {
 	}
 	d.EvidenceRefs = refs
 	return d
+}
+
+// check refuses an account with no code from the set, or with nothing cited when its code
+// needs evidence.
+func (d DispositionInput) check() error {
+	switch {
+	case !d.Code.Valid():
+		return invalidCase("the account of the workstream of product %q needs a code: %s", d.ProductID, codeList())
+	case d.Code.NeedsEvidence() && len(d.EvidenceRefs) == 0:
+		return invalidCase("the account of the workstream of product %q is %s: it must cite what it rests on", d.ProductID, d.Code)
+	}
+	return nil
+}
+
+func codeList() string {
+	names := make([]string, len(DispositionCodes))
+	for i, c := range DispositionCodes {
+		names[i] = string(c)
+	}
+	return strings.Join(names, ", ")
 }
 
 // CaseCloseInput is a close as the case owner asks for it.
@@ -782,6 +850,9 @@ func (c *Case) Close(in CaseCloseInput, decisions map[FindingID]FindingDecision)
 		case d.Reason == "":
 			return invalidCase("the account of the workstream of product %q needs a reason", d.ProductID)
 		}
+		if err := d.check(); err != nil {
+			return err
+		}
 		given[d.ProductID] = d
 	}
 
@@ -838,10 +909,10 @@ func (c *Case) dispose(w Workstream, in DispositionInput, actor string, at time.
 		}
 	}
 	c.Dispositions = append(c.Dispositions, WorkstreamDisposition{
-		ProductID: w.ProductID, Version: version, StateAtClose: w.State, Reason: in.Reason, EvidenceRefs: in.EvidenceRefs,
+		ProductID: w.ProductID, Version: version, Code: in.Code, StateAtClose: w.State, Reason: in.Reason, EvidenceRefs: in.EvidenceRefs,
 		Source: in.Source, RecordedBy: actor, RecordedAt: at,
 	})
-	c.record(at, actor, CaseEventDispositionRecorded, w.ProductID, "", string(w.State), in.Reason)
+	c.record(at, actor, CaseEventDispositionRecorded, w.ProductID, "", string(in.Code), in.Reason)
 }
 
 // CorrectDisposition records a new version of the account of one workstream on a CLOSED case.
@@ -864,6 +935,9 @@ func (c *Case) CorrectDisposition(in DispositionInput, actor string, at time.Tim
 	}
 	if w.State == WorkstreamDone {
 		return invalidCase("the workstream of product %q is done: it needs no account", w.ProductID)
+	}
+	if err := in.check(); err != nil {
+		return err
 	}
 	c.dispose(*w, in, actor, at.UTC())
 	return nil

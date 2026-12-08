@@ -36,6 +36,19 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 		return domain.Case{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	saved, err := saveCaseTx(ctx, tx, c)
+	if err != nil {
+		return domain.Case{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Case{}, err
+	}
+	return saved, nil
+}
+
+// saveCaseTx writes the case inside tx, on SaveCase's rules.
+func saveCaseTx(ctx context.Context, tx pgx.Tx, c domain.Case) (domain.Case, error) {
+	var err error
 	updated := c.Opening.At
 	if n := len(c.History); n > 0 {
 		updated = c.History[n-1].At
@@ -92,17 +105,17 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO psirt_exposures (case_id, product_id, release_id, component_key, component_name, component_purl,
 					evidence, version_status, finding_id, added_at, ended_at, cve,
-					ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+					ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source, linked_from)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
 				ON CONFLICT (case_id, product_id, release_id, component_key, cve, ref) DO UPDATE SET
 					component_name = EXCLUDED.component_name, component_purl = EXCLUDED.component_purl, evidence = EXCLUDED.evidence,
 					version_status = EXCLUDED.version_status, finding_id = EXCLUDED.finding_id, ended_at = EXCLUDED.ended_at,
 					outcome = EXCLUDED.outcome, outcome_by = EXCLUDED.outcome_by, outcome_at = EXCLUDED.outcome_at,
-					outcome_reason = EXCLUDED.outcome_reason, replaced_by = EXCLUDED.replaced_by`,
+					outcome_reason = EXCLUDED.outcome_reason, replaced_by = EXCLUDED.replaced_by, linked_from = EXCLUDED.linked_from`,
 				string(c.ID), w.ProductID, e.ReleaseID, e.ComponentKey, e.ComponentName, e.ComponentPURL,
 				string(e.Evidence), string(e.VersionStatus), string(e.FindingID), e.AddedAt.UTC(), timeOrNil(e.EndedAt), exposureCVE(c, e),
 				e.Ref, string(e.Report), string(e.Outcome), e.OutcomeBy, timeOrNil(e.OutcomeAt), e.OutcomeReason, e.Replaces, e.ReplacedBy,
-				e.IdentitySource); err != nil {
+				e.IdentitySource, string(e.LinkedFrom)); err != nil {
 				return domain.Case{}, err
 			}
 		}
@@ -116,16 +129,13 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 		// superseded.
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO psirt_workstream_dispositions (case_id, product_id, version, state_at_close, reason, evidence_refs, source,
-				recorded_by, recorded_at, superseded_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+				recorded_by, recorded_at, superseded_at, code)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 			ON CONFLICT (case_id, product_id, version) DO UPDATE SET superseded_at = EXCLUDED.superseded_at`,
 			string(c.ID), d.ProductID, d.Version, string(d.StateAtClose), d.Reason, refs, d.Source,
-			d.RecordedBy, d.RecordedAt.UTC(), timeOrNil(d.SupersededAt)); err != nil {
+			d.RecordedBy, d.RecordedAt.UTC(), timeOrNil(d.SupersededAt), string(d.Code)); err != nil {
 			return domain.Case{}, err
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return domain.Case{}, err
 	}
 	c.Version++
 	return c, nil
@@ -224,7 +234,7 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 	}
 	exposures, err := q.Query(ctx, `SELECT product_id, release_id, component_key, component_name, component_purl,
 		       evidence, version_status, finding_id, added_at, ended_at, cve,
-		       ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source
+		       ref, report_id, outcome, outcome_by, outcome_at, outcome_reason, replaces, replaced_by, identity_source, linked_from
 		FROM psirt_exposures WHERE case_id = $1
 		ORDER BY release_id COLLATE "C", component_key COLLATE "C", cve COLLATE "C", ref COLLATE "C"`, id)
 	if err != nil {
@@ -233,15 +243,16 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 	defer exposures.Close()
 	for exposures.Next() {
 		var (
-			e                                          domain.Exposure
-			product, ev, vs, findingID, report, outcome string
-			ended, outcomeAt                           *time.Time
+			e                                                   domain.Exposure
+			product, ev, vs, findingID, report, outcome, linked string
+			ended, outcomeAt                                    *time.Time
 		)
 		if err := exposures.Scan(&product, &e.ReleaseID, &e.ComponentKey, &e.ComponentName, &e.ComponentPURL,
 			&ev, &vs, &findingID, &e.AddedAt, &ended, &e.CVE,
-			&e.Ref, &report, &outcome, &e.OutcomeBy, &outcomeAt, &e.OutcomeReason, &e.Replaces, &e.ReplacedBy, &e.IdentitySource); err != nil {
+			&e.Ref, &report, &outcome, &e.OutcomeBy, &outcomeAt, &e.OutcomeReason, &e.Replaces, &e.ReplacedBy, &e.IdentitySource, &linked); err != nil {
 			return domain.Case{}, false, err
 		}
+		e.LinkedFrom = domain.CaseID(linked)
 		e.Report, e.Outcome, e.OutcomeAt = domain.ReportID(report), domain.ReportOutcome(outcome), utcOrZero(outcomeAt)
 		e.Evidence, e.VersionStatus, e.FindingID = domain.ExposureEvidence(ev), domain.VersionStatus(vs), domain.FindingID(findingID)
 		e.AddedAt, e.EndedAt = e.AddedAt.UTC(), utcOrZero(ended)
@@ -252,7 +263,7 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 		return domain.Case{}, false, err
 	}
 
-	dispositions, err := q.Query(ctx, `SELECT product_id, version, state_at_close, reason, evidence_refs, source,
+	dispositions, err := q.Query(ctx, `SELECT product_id, version, code, state_at_close, reason, evidence_refs, source,
 		       recorded_by, recorded_at, superseded_at
 		FROM psirt_workstream_dispositions WHERE case_id = $1 ORDER BY recorded_at, version, product_id COLLATE "C"`, id)
 	if err != nil {
@@ -261,12 +272,12 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 	c.Dispositions, err = pgx.CollectRows(dispositions, func(row pgx.CollectableRow) (domain.WorkstreamDisposition, error) {
 		var (
 			d          domain.WorkstreamDisposition
-			st         string
+			st, code   string
 			refs       []string
 			superseded *time.Time
 		)
-		err := row.Scan(&d.ProductID, &d.Version, &st, &d.Reason, &refs, &d.Source, &d.RecordedBy, &d.RecordedAt, &superseded)
-		d.StateAtClose, d.RecordedAt, d.SupersededAt = domain.WorkstreamState(st), d.RecordedAt.UTC(), utcOrZero(superseded)
+		err := row.Scan(&d.ProductID, &d.Version, &code, &st, &d.Reason, &refs, &d.Source, &d.RecordedBy, &d.RecordedAt, &superseded)
+		d.Code, d.StateAtClose, d.RecordedAt, d.SupersededAt = domain.DispositionCode(code), domain.WorkstreamState(st), d.RecordedAt.UTC(), utcOrZero(superseded)
 		if len(refs) > 0 {
 			d.EvidenceRefs = refs
 		}

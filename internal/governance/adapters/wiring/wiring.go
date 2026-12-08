@@ -225,8 +225,11 @@ func Wire(
 	// Customer report intake (step I9 part 2): a report is filed onto an issue, and a case
 	// takes up every report waiting on its issue when it is opened or saved.
 	cases = cases.WithReports(st)
+	// Duplicate consolidation (step I9 part 3a): a person consolidates two cases of one issue;
+	// a split of the merge behind it undoes it.
+	cases = cases.WithConsolidations(st)
 	handler = handler.WithCases(cases)
-	issues := app.NewIssueService(st, sysClock{})
+	issues := app.NewIssueService(st, sysClock{}).WithConsolidationUndo(cases)
 	if kn != nil {
 		issues = issues.WithRecords(kn)
 	}

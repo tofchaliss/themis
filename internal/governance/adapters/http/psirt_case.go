@@ -57,7 +57,10 @@ func writeCaseErr(w http.ResponseWriter, title string, err error) {
 		writeProblem(w, http.StatusNotFound, title, err.Error())
 	case errors.Is(err, domain.ErrCaseIssue), errors.Is(err, domain.ErrCaseInvalid), errors.Is(err, domain.ErrWorkstreamNeedsTicket):
 		writeProblem(w, http.StatusBadRequest, title, err.Error())
-	case errors.Is(err, domain.ErrCaseClosed), errors.Is(err, domain.ErrCaseOpen), errors.Is(err, app.ErrConcurrent):
+	case errors.Is(err, app.ErrConsolidationsUnavailable):
+		writeProblem(w, http.StatusServiceUnavailable, title, err.Error())
+	case errors.Is(err, domain.ErrCaseClosed), errors.Is(err, domain.ErrCaseOpen), errors.Is(err, app.ErrConcurrent),
+		errors.Is(err, app.ErrNotDuplicates), errors.Is(err, app.ErrConsolidated):
 		writeProblem(w, http.StatusConflict, title, err.Error())
 	default:
 		writeProblem(w, http.StatusInternalServerError, title, err.Error())
@@ -137,6 +140,34 @@ func (h *Handler) GetPSIRTCase(w http.ResponseWriter, r *http.Request, caseID ge
 		writeCaseErr(w, "cannot read the PSIRT case", err)
 		return
 	}
+	v := toCaseView(c)
+	// The other open cases of the issue (D14): read when the case is read, and a failure to read
+	// them never hides the case.
+	if dups, err := h.cases.DuplicateCases(r.Context(), c); err == nil && len(dups) > 0 {
+		refs := make([]gen.PSIRTCaseRef, 0, len(dups))
+		for _, d := range dups {
+			refs = append(refs, gen.PSIRTCaseRef{Id: string(d.ID), IssueId: optStr(string(d.IssueID)), State: gen.PSIRTCaseRefState(d.State), Owner: optStr(d.Owner)})
+		}
+		v.OpenDuplicates = &refs
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// ConsolidatePSIRTCase handles POST /psirt/cases/{caseId}/consolidate.
+func (h *Handler) ConsolidatePSIRTCase(w http.ResponseWriter, r *http.Request, caseID gen.PSIRTCaseId) {
+	var body gen.PSIRTCaseConsolidate
+	if !decode(w, r, &body) {
+		return
+	}
+	actor, ok := h.caseWrite(w, r, body.ActorId)
+	if !ok {
+		return
+	}
+	c, err := h.cases.Consolidate(r.Context(), domain.CaseID(caseID), domain.CaseID(body.DuplicateCase), body.Reason, actor)
+	if err != nil {
+		writeCaseErr(w, "cannot consolidate the cases", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, toCaseView(c))
 }
 
@@ -197,7 +228,7 @@ func (h *Handler) RefreshPSIRTCase(w http.ResponseWriter, r *http.Request, caseI
 }
 
 func toDispositionInput(in gen.PSIRTDispositionInput, productID string) domain.DispositionInput {
-	d := domain.DispositionInput{ProductID: productID, Reason: in.Reason, Source: derefStr(in.Source)}
+	d := domain.DispositionInput{ProductID: productID, Code: domain.DispositionCode(in.Code), Reason: in.Reason, Source: derefStr(in.Source)}
 	if in.EvidenceRefs != nil {
 		d.EvidenceRefs = *in.EvidenceRefs
 	}
@@ -428,13 +459,19 @@ func toCaseView(c domain.Case) gen.PSIRTCase {
 				FindingId: optStr(string(e.FindingID)), InForce: e.InForce(), AddedAt: e.AddedAt, EndedAt: timeptrIf(e.EndedAt),
 				Ref: optStr(e.Ref), ReportId: optStr(string(e.Report)), Outcome: outcomePtr(e.Outcome), OutcomeBy: optStr(e.OutcomeBy),
 				OutcomeAt: timeptrIf(e.OutcomeAt), OutcomeReason: optStr(e.OutcomeReason), Replaces: optStr(e.Replaces),
-				ReplacedBy: optStr(e.ReplacedBy), IdentitySource: optStr(e.IdentitySource),
+				ReplacedBy: optStr(e.ReplacedBy), IdentitySource: optStr(e.IdentitySource), LinkedFrom: optStr(string(e.LinkedFrom)),
 			})
 		}
 		v.Workstreams = append(v.Workstreams, wv)
 	}
 	for _, d := range c.Dispositions {
+		var code *gen.PSIRTDispositionCode
+		if d.Code != "" {
+			x := gen.PSIRTDispositionCode(d.Code)
+			code = &x
+		}
 		v.Dispositions = append(v.Dispositions, gen.PSIRTDisposition{
+			Code:      code,
 			ProductId: d.ProductID, Version: d.Version, StateAtClose: gen.PSIRTDispositionStateAtClose(d.StateAtClose),
 			Reason: d.Reason, EvidenceRefs: nonNil(d.EvidenceRefs), Source: optStr(d.Source),
 			RecordedBy: d.RecordedBy, RecordedAt: d.RecordedAt, SupersededAt: timeptrIf(d.SupersededAt), Current: d.Current(),

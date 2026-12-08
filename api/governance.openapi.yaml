@@ -482,6 +482,43 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/cases/{caseId}/consolidate:
+    post:
+      operationId: consolidatePSIRTCase
+      summary: >-
+        Consolidate a duplicate case into this one (EDR-PSIRT-02 D14). Admin scope. Both cases
+        must be open and about one issue, and this case must be the case of the issue that
+        absorbed the other. This case links what the duplicate holds (a workstream only for a
+        product it has none for, a missing exposure under its own workstream, each link naming
+        the case it came from), and the duplicate closes as `duplicate` of this one. Nothing is
+        moved or deleted. A split of the merge behind it undoes it.
+      parameters:
+        - $ref: '#/components/parameters/PSIRTCaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PSIRTCaseConsolidate'
+      responses:
+        '200':
+          description: OK, the surviving case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTCase'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/cases/{caseId}/workstreams/{productId}:
     post:
       operationId: changePSIRTWorkstream
@@ -4512,6 +4549,9 @@ components:
         identity_source:
           type: string
           description: Who says the component is this one, for a replacement (an SBOM, a scanner report, an inventory, a person).
+        linked_from:
+          type: string
+          description: The case a consolidation linked this exposure in from (EDR-PSIRT-02 D14); absent when it was raised on this case.
     PSIRTWorkstream:
       type: object
       required: [product_id, product_name, owner, state, ticket, added_at, exposures]
@@ -4543,13 +4583,18 @@ components:
       required: [product_id, version, state_at_close, reason, evidence_refs, recorded_by, recorded_at, current]
       description: >-
         The case owner's account of a workstream that was not done when the case closed
-        (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited. The
-        closed set of disposition codes comes with step I9.
+        (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited.
       properties:
         product_id:
           type: string
         version:
           type: integer
+        code:
+          type: string
+          description: >-
+            The code from the closed set (gate F2). Absent on an account recorded before the
+            codes existed: it is never guessed.
+          enum: [work_in_tickets, out_of_support, exposure_not_confirmed, superseded_by_release, covered_by_position, no_action_required]
         state_at_close:
           type: string
           enum: [open, assessed, remediation_linked, done]
@@ -4631,6 +4676,39 @@ components:
             $ref: '#/components/schemas/PSIRTCaseEvent'
         version:
           type: integer
+        open_duplicates:
+          type: array
+          description: >-
+            On a read of one open case: the other open cases about the same issue, the pair a
+            merge left (EDR-PSIRT-02 D14). A person consolidates them; until then both stay open
+            and both say so.
+          items:
+            $ref: '#/components/schemas/PSIRTCaseRef'
+    PSIRTCaseRef:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: string
+        issue_id:
+          type: string
+        state:
+          type: string
+          enum: [intake, investigation, assessment, remediation_coordination, closed]
+        owner:
+          type: string
+    PSIRTCaseConsolidate:
+      type: object
+      required: [duplicate_case, reason]
+      properties:
+        duplicate_case:
+          type: string
+          description: The case that closes into this one.
+        reason:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
     PSIRTCaseSources:
       type: object
       required: [candidates_read, unplaced_findings]
@@ -4902,11 +4980,18 @@ components:
           description: DEVELOPMENT identity; ignored when authenticated.
     PSIRTDispositionInput:
       type: object
-      required: [reason]
+      required: [code, reason]
       properties:
         product_id:
           type: string
           description: Required inside a close; taken from the path on a correction.
+        code:
+          type: string
+          description: >-
+            The classification, from the closed set (gate F2, EDR-PSIRT-02 D14). work_in_tickets,
+            superseded_by_release and covered_by_position must cite what they rest on in
+            evidence_refs.
+          enum: [work_in_tickets, out_of_support, exposure_not_confirmed, superseded_by_release, covered_by_position, no_action_required]
         reason:
           type: string
         evidence_refs:

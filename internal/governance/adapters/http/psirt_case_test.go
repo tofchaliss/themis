@@ -284,6 +284,7 @@ type caseView struct {
 	} `json:"workstreams"`
 	Dispositions []struct {
 		ProductID    string   `json:"product_id"`
+		Code         *string  `json:"code"`
 		Version      int      `json:"version"`
 		StateAtClose string   `json:"state_at_close"`
 		Reason       string   `json:"reason"`
@@ -453,8 +454,8 @@ func TestPSIRTCases_Lifecycle(t *testing.T) {
 		t.Fatalf("ticket = %d: %s", status, body)
 	}
 	closeBody["dispositions"] = []map[string]any{
-		{"product_id": "p1", "reason": "the fix is tracked in the ticket", "evidence_refs": []string{"T-1"}, "source": "dana"},
-		{"product_id": "p2", "reason": "the name match was not confirmed"},
+		{"product_id": "p1", "code": "work_in_tickets", "reason": "the fix is tracked in the ticket", "evidence_refs": []string{"T-1"}, "source": "dana"},
+		{"product_id": "p2", "code": "exposure_not_confirmed", "reason": "the name match was not confirmed"},
 	}
 	status, body = call(t, http.MethodPost, base+"/close", closeBody)
 	closed := decodeInto[caseResult](t, body).Case
@@ -463,7 +464,7 @@ func TestPSIRTCases_Lifecycle(t *testing.T) {
 		t.Fatalf("close = %d: %s", status, body)
 	}
 	d := closed.Dispositions[0]
-	if d.ProductID != "p1" || d.Version != 1 || d.StateAtClose != "remediation_linked" || len(d.EvidenceRefs) != 1 || d.Source == nil ||
+	if d.ProductID != "p1" || d.Version != 1 || d.Code == nil || *d.Code != "work_in_tickets" || d.StateAtClose != "remediation_linked" || len(d.EvidenceRefs) != 1 || d.Source == nil ||
 		*d.Source != "dana" || !d.Current || d.SupersededAt != nil {
 		t.Errorf("disposition = %+v", d)
 	}
@@ -493,7 +494,7 @@ func TestPSIRTCases_Lifecycle(t *testing.T) {
 	}
 
 	// A correction is a new version; then the case is reopened.
-	status, body = call(t, http.MethodPost, base+"/workstreams/p2/disposition", map[string]any{"reason": "the product is out of support", "evidence_refs": []string{"note-1"}})
+	status, body = call(t, http.MethodPost, base+"/workstreams/p2/disposition", map[string]any{"code": "out_of_support", "reason": "the product is out of support", "evidence_refs": []string{"note-1"}})
 	corrected := decodeInto[caseView](t, body)
 	if status != http.StatusOK || len(corrected.Dispositions) != 3 || corrected.Dispositions[2].Version != 2 || corrected.Dispositions[1].Current ||
 		corrected.Dispositions[1].SupersededAt == nil {

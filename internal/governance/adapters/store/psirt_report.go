@@ -135,7 +135,9 @@ func (s *Store) CaseOfIssue(ctx context.Context, id domain.IssueID) (domain.Case
 			UNION ALL
 			SELECT m.survivor_id, up.depth + 1 FROM psirt_issue_merges m JOIN up ON m.absorbed_id = up.id
 			 WHERE m.split_at IS NULL AND up.depth < $2)
-		SELECT c.id FROM up JOIN psirt_cases c ON c.issue_id = up.id ORDER BY up.depth, c.opened_at DESC LIMIT 1`,
+		SELECT c.id FROM up JOIN psirt_cases c ON c.issue_id = up.id
+		 WHERE NOT EXISTS (SELECT 1 FROM psirt_case_consolidations k WHERE k.duplicate_case = c.id AND k.undone_at IS NULL)
+		 ORDER BY up.depth, c.opened_at DESC LIMIT 1`,
 		string(id), mergeDepthLimit).Scan(&caseID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Case{}, false, nil

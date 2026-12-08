@@ -2193,7 +2193,9 @@ and audit is exactly what this record exists for. So:
 **The code set is the owner's to agree, not an implementer's to invent**, and it belongs to I9's
 domain-model approval along with the records it sits on. The candidate set, offered for that
 approval and not settled here: `work_in_tickets` · `out_of_support` · `exposure_not_confirmed` ·
-`superseded_by_release` · `covered_by_position` · `no_action_required`. It is deliberately
+`superseded_by_release` · `covered_by_position` · `no_action_required`. **Agreed by the owner on
+2026-12-08 (decision card, F2): exactly these six codes, no `other`.** Built in step I9 part 3a
+(section 22). It is deliberately
 **separate from D14's `closure_reason`**, which classifies why the *case* closed; one case closing
 `remediation_in_tickets` can hold one workstream `work_in_tickets` and another
 `exposure_not_confirmed`, and collapsing the two axes would lose which product was in which
@@ -5342,6 +5344,74 @@ only, because every issue on the VM has a case. The test case stays open on the 
 **Reading.** Filing, placement through the Registry, the obligation met by the case, the
 refusal of a second case and a person's outcome all work on the estate. Part 2 is done; part 3
 is the disposition codes (F2), consolidation (D14) and the case events (F1, O10).
+
+## 22. Step I9 (part 3a) as built (2026-12-08)
+
+The owner said "let us go for part 3" on 2026-12-08. Part 3 is split in two, one PR and one VM
+check each: **3a** the disposition codes (F2) and duplicate consolidation (D14); **3b** the four
+case events (F1) and who is told (O10). This section is 3a.
+
+**F2, answered by the owner (decision card, 2026-12-08): "The 6 proposed codes".** The set is
+closed: `work_in_tickets` · `out_of_support` · `exposure_not_confirmed` ·
+`superseded_by_release` · `covered_by_position` · `no_action_required`.
+
+### 22.1 What exists
+
+| Part | Where |
+| --- | --- |
+| Every new account of a workstream at a close, and every correction, carries a code from the set. `work_in_tickets`, `superseded_by_release` and `covered_by_position` must cite what they rest on | `domain.DispositionCode`; `Case.Close`, `Case.CorrectDisposition`; migration `000037_psirt_consolidation` (`psirt_workstream_dispositions.code`, a CHECK on the set) |
+| An account written before the codes keeps its words and has no code; it is never guessed | `code = ''` on old rows; the API leaves `code` out |
+| A case read alone names the other open cases about the same issue (the pair a merge left), so both say so | `CaseService.DuplicateCases`; `open_duplicates` on `GET /psirt/cases/{id}` |
+| A person consolidates: `POST /psirt/cases/{id}/consolidate` with the duplicate and a reason. The survivor links what the duplicate holds on D14's four rules; the duplicate closes as `duplicate` of it; one row records who and why. Both cases and the row are written in one transaction | `Case.LinkFrom`, `Case.CloseConsolidated`, `CaseService.Consolidate`; `psirt_case_consolidations`; `psirt_exposures.linked_from` |
+| After a consolidation the survivor reads the duplicate's CVEs, and answers for them and for the duplicate's issue (a new report on it goes to the survivor) | `IssueCVEs`, `caseOfCVEs`, `CaseOfIssue` skip a consolidated duplicate |
+| A split of the merge behind a consolidation undoes it before the split is written: the links end on the survivor, the duplicate reopens, the row ends | `IssueService.SplitMerge` → `CaseService.UndoConsolidations`; `Case.Unlink` |
+| The close form in the GUI asks for the code of each account; an account shows its code; a case shows its open duplicates | `web/dashboard/src/routes/psirt-case.tsx` |
+
+### 22.2 Readings made while building
+
+1. **Which codes need evidence.** D14 allows an account that cites nothing "only where its code
+   implies no evidence exists". Read as: a ticket, a later release and a Position exist to be
+   named; an unsupported product, an exposure not confirmed and nothing to do are the absence of
+   one.
+2. **The case that stays is the case of the issue that absorbed the other.** The survivor's case
+   reads the CVEs of the issues merged into it, so only that direction keeps every CVE read by
+   one case. To keep the other case, a person splits the merge and merges the other way.
+3. **A consolidation is the duplicate's close, without the closing guard.** The guard exists so
+   no work is abandoned; here nothing is, because the survivor links everything the duplicate
+   holds and the work goes on there. The duplicate records no workstream accounts.
+4. **A link is a row of the survivor.** It names the case it came from (`linked_from`) and is
+   then kept up to date by the survivor's own reads like any exposure; an exposure the survivor
+   held once and ended comes back as the link (one row per exposure).
+5. **The duplicate cannot be reopened by hand** while the consolidation stands (409). A split
+   reopens it.
+6. **The undo runs before the split is written.** If it fails, the merge stays in force and
+   nothing is half done. A workstream the link created stays on the survivor, with no exposure in
+   force, as history.
+7. **Consolidation does not pick an owner** for a workstream it creates (D14): it arrives
+   unowned.
+
+### 22.3 Not done, on purpose
+
+1. **No GUI button** to consolidate; it is an admin `POST` (`PSIRT-CONSOLIDATE-GUI-1`). The case
+   page says when a duplicate exists.
+2. **No event** for a consolidation or its undo; the case events are part 3b.
+3. **The D8 counter "consolidations outstanding"** is not on the Overview yet; the issue read
+   already counts open cases per issue (`open_cases`).
+
+### 22.4 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestCase_CloseRequestIsInvalid`, `TestCase_CloseReopenCloseAgain` (domain) | An account with no code, a code outside the set, or a code that needs evidence and cites none is refused; the code is kept |
+| `TestCase_LinkFrom`, `_RevivesAnEndedExposure`, `_Refusals`, `TestCase_CloseConsolidated`, `TestCase_Unlink` | D14's four rules; covered exposures not linked twice; the duplicate untouched; its close without the guard; the undo ends the links only |
+| `app/psirt_consolidation_test.go` | Duplicates read; consolidation only in the merge's direction; reopen refused while consolidated; a split undoes it; every store failure leaves the merge in force |
+| `TestPSIRTCases_Consolidate`, `_ConsolidateGates`, the close test | The routes, 409 / 404 / 400 / 503, admin only, `open_duplicates`, a failed duplicates read still shows the case |
+| `TestPSIRTConsolidation_Store`, `_DispositionCode`, `TestMigration_PSIRTConsolidation` | Over Postgres: before and after for the CVE reads and the case of an issue; a second consolidation and a stale case refused; the undo once only; the code CHECK; migration 37 down and up |
+
+### 22.5 VM check (part 3a) — pending
+
+Owner runs it after the merge: migration 37; the codes on a close; two cases of two issues
+merged; the duplicates shown; the consolidation; the split and its undo.
 
 ## Appendix A — Review record
 

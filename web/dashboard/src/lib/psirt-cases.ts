@@ -27,6 +27,15 @@ export const caseHash = (id: string) => `${casesHash}/${enc(id)}`;
 export const OPEN_STATES = ["intake", "investigation", "assessment", "remediation_coordination"] as const;
 export const WORKSTREAM_STATES = ["open", "assessed", "remediation_linked", "done"] as const;
 export const CLOSE_REASONS = ["no_exposure_confirmed", "all_not_affected", "remediation_in_tickets", "duplicate"] as const;
+/** The closed set of workstream account codes (EDR-PSIRT-02 F2). The first three must cite what they rest on. */
+export const DISPOSITION_CODES = [
+  "work_in_tickets",
+  "out_of_support",
+  "exposure_not_confirmed",
+  "superseded_by_release",
+  "covered_by_position",
+  "no_action_required",
+] as const;
 
 export const TRIAGE_STATES = ["awaiting_triage", "under_investigation", "triaged"] as const;
 

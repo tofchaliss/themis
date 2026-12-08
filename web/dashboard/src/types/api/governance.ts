@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/cases/{caseId}/consolidate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consolidate a duplicate case into this one (EDR-PSIRT-02 D14). Admin scope. Both cases must be open and about one issue, and this case must be the case of the issue that absorbed the other. This case links what the duplicate holds (a workstream only for a product it has none for, a missing exposure under its own workstream, each link naming the case it came from), and the duplicate closes as `duplicate` of this one. Nothing is moved or deleted. A split of the merge behind it undoes it. */
+        post: operations["consolidatePSIRTCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/cases/{caseId}/workstreams/{productId}": {
         parameters: {
             query?: never;
@@ -2458,6 +2475,8 @@ export interface components {
             replaced_by?: string;
             /** @description Who says the component is this one, for a replacement (an SBOM, a scanner report, an inventory, a person). */
             identity_source?: string;
+            /** @description The case a consolidation linked this exposure in from (EDR-PSIRT-02 D14); absent when it was raised on this case. */
+            linked_from?: string;
         };
         /** @description The work for one associated product. Its states are progress and never a decision, and a workstream confirms nothing about the product. */
         PSIRTWorkstream: {
@@ -2472,10 +2491,15 @@ export interface components {
             added_at: string;
             exposures: components["schemas"]["PSIRTExposure"][];
         };
-        /** @description The case owner's account of a workstream that was not done when the case closed (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited. The closed set of disposition codes comes with step I9. */
+        /** @description The case owner's account of a workstream that was not done when the case closed (EDR-PSIRT-02 D14). A closure record, never the workstream's state, and never edited. */
         PSIRTDisposition: {
             product_id: string;
             version: number;
+            /**
+             * @description The code from the closed set (gate F2). Absent on an account recorded before the codes existed: it is never guessed.
+             * @enum {string}
+             */
+            code?: "work_in_tickets" | "out_of_support" | "exposure_not_confirmed" | "superseded_by_release" | "covered_by_position" | "no_action_required";
             /** @enum {string} */
             state_at_close: "open" | "assessed" | "remediation_linked" | "done";
             reason: string;
@@ -2515,6 +2539,22 @@ export interface components {
             dispositions: components["schemas"]["PSIRTDisposition"][];
             history: components["schemas"]["PSIRTCaseEvent"][];
             version: number;
+            /** @description On a read of one open case: the other open cases about the same issue, the pair a merge left (EDR-PSIRT-02 D14). A person consolidates them; until then both stay open and both say so. */
+            open_duplicates?: components["schemas"]["PSIRTCaseRef"][];
+        };
+        PSIRTCaseRef: {
+            id: string;
+            issue_id?: string;
+            /** @enum {string} */
+            state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
+            owner?: string;
+        };
+        PSIRTCaseConsolidate: {
+            /** @description The case that closes into this one. */
+            duplicate_case: string;
+            reason: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
         };
         /** @description What the read of the sources behind this answer could not do. What could not be read is left as it was and is never read as "nothing there". */
         PSIRTCaseSources: {
@@ -2663,6 +2703,11 @@ export interface components {
         PSIRTDispositionInput: {
             /** @description Required inside a close; taken from the path on a correction. */
             product_id?: string;
+            /**
+             * @description The classification, from the closed set (gate F2, EDR-PSIRT-02 D14). work_in_tickets, superseded_by_release and covered_by_position must cite what they rest on in evidence_refs.
+             * @enum {string}
+             */
+            code: "work_in_tickets" | "out_of_support" | "exposure_not_confirmed" | "superseded_by_release" | "covered_by_position" | "no_action_required";
             reason: string;
             /** @description What it rests on - a ticket, a Finding, a report. */
             evidence_refs?: string[];
@@ -3387,6 +3432,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PSIRTCaseResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    consolidatePSIRTCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                caseId: components["parameters"]["PSIRTCaseId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PSIRTCaseConsolidate"];
+            };
+        };
+        responses: {
+            /** @description OK, the surviving case. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTCase"];
                 };
             };
             400: components["responses"]["Problem"];
