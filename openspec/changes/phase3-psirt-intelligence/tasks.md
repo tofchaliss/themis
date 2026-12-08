@@ -678,7 +678,7 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   obligation, never an automatic opening, because correlating a report and deciding to investigate
   it are two acts. Themis opens no case quietly and swallows no report either.
   **Part 2 built 2026-12-08** (EDR section 21): duplicates read before filing; the four
-  branches; the obligation written with every filing and met only by a case. VM check pending.
+  branches; the obligation written with every filing and met only by a case. VM check of part 2 passed 2026-12-08 (EDR 21.5).
 - [ ] 9.8 The **full combination matrix** of what the reporter named, on its two rules: a release
   resolves to its product **through Registry's own graph** (resolving is not inventing), and
   nothing is ever manufactured upward from a name — a component name alone creates nothing below
