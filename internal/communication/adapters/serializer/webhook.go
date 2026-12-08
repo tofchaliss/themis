@@ -117,6 +117,12 @@ func (r OutwardRenderer) RenderWebhook(ctx context.Context, in app.Intent) (stri
 		doc.Summary = rebuildRecommendedSummary(label, s)
 	case app.WebhookPSIRTAssociated:
 		doc.Summary = psirtSummary(firstNonEmpty(s[app.SnapshotPSIRTLabel], label), s)
+	case app.WebhookPSIRTCaseOpened:
+		doc.Summary = psirtCaseOpenedSummary(s)
+		doc.Link = r.psirtCaseLink(s[app.SnapshotPSIRTCaseID])
+	case app.WebhookPSIRTCaseRequired:
+		doc.Summary = psirtCaseRequiredSummary(s)
+		doc.Link = r.psirtCaseLink("")
 	case app.WebhookRemediationMetrics:
 		doc.Product = ""
 		doc.Summary = fmt.Sprintf("Remediation: %s open findings; %s of %s running SLA clocks within SLA, %s breached",
@@ -144,6 +150,47 @@ func (r OutwardRenderer) RenderWebhook(ctx context.Context, in app.Intent) (stri
 		return "", nil, err
 	}
 	return doc.Summary, body, nil
+}
+
+// psirtCaseLink points into the dashboard's PSIRT case page, or its list of cases when there is
+// no case yet. Empty without a dashboard URL.
+func (r OutwardRenderer) psirtCaseLink(caseID string) string {
+	if r.dashboard == "" {
+		return ""
+	}
+	if caseID == "" {
+		return r.dashboard + "/#/psirt/cases"
+	}
+	return r.dashboard + "/#/psirt/cases/" + url.PathEscape(caseID)
+}
+
+// psirtCaseOpenedSummary tells the people who take cases that one was opened (O10): on what, by
+// whom or by which rule, and which products it covers.
+func psirtCaseOpenedSummary(s map[string]string) string {
+	out := "PSIRT case opened on " + firstNonEmpty(s[app.SnapshotPSIRTIssueKey], "an issue")
+	if s[app.SnapshotPSIRTOpenedBy] == "rule" {
+		out += " by the rule " + firstNonEmpty(s[app.SnapshotPSIRTActor], "?")
+		if v := s[app.SnapshotPSIRTReason]; v != "" {
+			out += " (" + v + ")"
+		}
+	} else {
+		out += " by " + firstNonEmpty(s[app.SnapshotPSIRTActor], "a person")
+		if v := s[app.SnapshotPSIRTReason]; v != "" {
+			out += ": " + v
+		}
+	}
+	if p := listed(s[app.SnapshotPSIRTProducts]); p != "" {
+		out += ". Products: " + p
+	}
+	return out + ". It needs an owner who works it."
+}
+
+// psirtCaseRequiredSummary tells them a report arrived on an issue with no case: nothing happens
+// until a person opens one.
+func psirtCaseRequiredSummary(s map[string]string) string {
+	report := firstNonEmpty(s[app.SnapshotPSIRTReportName], s[app.SnapshotPSIRTReportID], "a report")
+	return fmt.Sprintf("PSIRT case required: the report %q was filed by %s on an issue that has no case. Nobody works it until a person opens the case.",
+		report, firstNonEmpty(s[app.SnapshotPSIRTActor], "someone"))
 }
 
 // PSIRTLimit is the sentence every PSIRT summary carries (EDR-PSIRT-02 D9): a tie is Themis's

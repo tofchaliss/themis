@@ -22,6 +22,7 @@ type memReports struct {
 	required []domain.CaseRequired
 	dups     []app.DuplicateRow
 	asked    []string
+	told     []app.OutboxNote // the case-required notes filings carried
 	// fail makes one operation fail by name; drop makes GetReport lose a report.
 	fail map[string]error
 	drop domain.ReportID
@@ -43,6 +44,9 @@ func (m *memReports) FileReport(_ context.Context, f app.ReportFiling) (int64, e
 		m.issues.put(i)
 	}
 	m.reports[f.Report.ID] = app.StoredReport{Report: f.Report, Unplaced: f.Unplaced, IssueID: f.IssueID, Effect: f.Effect}
+	if f.Required != nil {
+		m.told = append(m.told, *f.Required)
+	}
 	id := int64(len(m.required) + 1)
 	m.required = append(m.required, domain.CaseRequired{ID: id, IssueID: f.IssueID, ReportID: f.Report.ID, RaisedBy: f.Report.FiledBy, RaisedAt: f.Report.FiledAt})
 	return id, nil
@@ -243,6 +247,14 @@ func TestReport_ExistingIssue(t *testing.T) {
 	res = w.file(t, app.FileReportInput{Report: report("p2", "rel-b", "other"), Issue: string(bare.ID), Reason: "it names this CVE"})
 	if res.Effect != app.ReportCaseRequired || res.Case != nil {
 		t.Fatalf("case required = %+v", res)
+	}
+	// Only this filing tells that a case is required (F1); the others opened or touched a case.
+	if len(w.reports.told) != 1 || w.reports.told[0].EventType != app.EventPSIRTCaseRequired {
+		t.Fatalf("told = %+v", w.reports.told)
+	}
+	if f := w.reports.told[0].Event.(domain.CaseRequiredFact); f.SecurityIssueID != "bare" || f.ReportSourceRecordID != string(res.Report.ID) ||
+		f.ReasonCode != domain.CaseRequiredReportOnIssueWithoutCase {
+		t.Fatalf("required = %+v", f)
 	}
 	queue, err := w.svc.CaseRequired(ctx)
 	if err != nil || len(queue) != 1 || queue[0].IssueID != "bare" || queue[0].Title != "lib crashes" {

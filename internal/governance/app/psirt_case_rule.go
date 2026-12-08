@@ -227,7 +227,7 @@ func (s *CaseService) ReopenOnExposure(ctx context.Context, id domain.CaseID) (b
 	}
 	now := s.clock.Now()
 	reason := "new exposure: release " + match.ReleaseID + ", component " + match.ComponentKey
-	err = c.Reopen(reason, CaseSystemActor, now)
+	err = c.ReopenFor(domain.ReopenNewExposure, reason, CaseSystemActor, now)
 	if err == nil {
 		_, err = c.Observe(seen, CaseSystemActor, now)
 	}

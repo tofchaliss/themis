@@ -5437,6 +5437,76 @@ Run by the owner on the test VM after PR 326 merged, all twelve checks as expect
 The part 2 test case ("VM check test report", section 21.5) is closed with it, so no test case
 is left open on the VM.
 
+## 23. Step I9 (part 3b) as built (2026-12-08)
+
+The second half of part 3: the four Case-lifecycle events of D9 to the contract of gate F1,
+and who is told, on O10 as the owner answered it on 2026-12-04 ("notify on `psirt_case_opened`
+and `psirt_case_required`; not on `reopened` or `closed` by default"). No migration in either
+context.
+
+### 23.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The four payloads, snake_case, and which history entry tells which | `domain/psirt_case_facts.go` (`CaseOpenedFact` · `CaseReopenedFact` · `CaseClosedFact` · `CaseRequiredFact`, `Case.LifecycleFact`) |
+| Why a case was reopened | `domain.ReopenCause` (`person` · `new_exposure` · `report_attached` · `consolidation_undone`) and `Case.ReopenFor`; `Reopen` is a person's |
+| Event types and the note of an entry | `app/psirt_case_events.go` (`governance.psirt_case_{opened,reopened,closed,required}`) |
+| Written with the case | `saveCaseTx`: an opening, reopening or closing entry inserted now writes its outbox row in the same transaction; an entry already stored writes nothing |
+| Written with the filing | `FileReport`: a filing whose issue has no case (D15's third branch) writes the required row in the filing's transaction |
+| Frozen contracts | four schemas under `adapters/store/schemas/`, pinned in `schemaRefByEventType`, guarded by the contract test (now 23 types) |
+| Told (O10) | Communication consumes `psirt_case_opened` and `psirt_case_required` on the governance stream it already reads; two opt-in webhook kinds of the same names; the Teams card "PSIRT: case opened" / "PSIRT: case required" with a link to the case, or to the list of cases |
+
+### 23.2 Readings made while building
+
+1. **`case_version` is the history row's sequence number**, not the case row's optimistic-lock
+   counter: F1 says the event names "that immutable history row", and the sequence is exactly
+   that. A case closed at entry 6 and reopened at entry 7 tells versions 6 and 7.
+2. **The idempotency boundary is the store's, as F1 puts it.** A repeated or double-submitted
+   command is refused before any row exists: a close of a closed case answers 409 from the
+   domain, a stale write answers 409 from the version check. The history insert is
+   `ON CONFLICT DO NOTHING`, and only a row inserted now writes its event, so a later save of
+   the same case cannot tell it twice. Redelivery is the envelope id, as everywhere.
+3. **The reopening's cause is not stored in the history table.** It rides with the entry until
+   the entry is stored and its event written; the note already says the same in words, so no
+   migration was added for it. An entry loaded later reads as a person's, which is never used
+   because only new entries tell.
+4. **A consolidation tells a closing; a split's undo tells a reopening** (cause
+   `consolidation_undone`). Both are real transitions of the duplicate.
+5. **"The case owner" as an audience (O10) is a route, not an address.** A case owner is a
+   free-text name, and a rule-opened case and a required case have none: O10's own words are
+   "whoever would own it". So the two kinds go to the audience the route names (the people who
+   take PSIRT cases), by plain route only. A mail to the named owner needs an address book that
+   does not exist: backlog `PSIRT-CASE-NOTICE-OWNER-1`.
+6. **Off until a route is set**, as O10 says: with no `psirt_case_opened=` or
+   `psirt_case_required=` route nothing is recorded in Communication. The events are published
+   and stored in either case.
+7. **The required event fires once per filing that raises an obligation on an issue with no
+   case**, which is once per (issue, report): a report is filed once. It is not told again when
+   a case later meets it; the opening tells that.
+
+### 23.3 What is left out on purpose
+
+- A route by release tag for the two kinds: a case is not a release.
+- The reopened and closed events have no consumer (O10).
+- The owner mail (`PSIRT-CASE-NOTICE-OWNER-1`).
+
+### 23.4 What the tests prove
+
+- Domain: each lifecycle entry tells its fact with the right ids, version and fields; a rule's
+  opening names the rule and not a person; work inside the case tells nothing; the cause of a
+  reopening; the required fact. App: each entry kind maps to its event type; a filing on an
+  issue with no case carries the required note and the other filings do not.
+- Store (Postgres): an opening, a close and a reopen write one row each, keyed by the case, with
+  the pinned schema ref, and a later save writes none; a required filing writes its row.
+- Contract: the four payloads with every optional field set validate against the frozen schemas.
+- Communication: the two kinds are recorded only on a route, fail closed with no subject, the
+  reopened and closed types are out of interest, and the cards' text and links.
+
+### 23.5 VM check (part 3b) — pending
+
+Owner runs it after the merge: the four rows in the outbox for a test case (opened, closed,
+reopened) and one required row; the two routes set; one Teams card for each.
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing

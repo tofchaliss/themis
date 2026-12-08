@@ -84,6 +84,8 @@ var teamsEventTitles = map[string]string{
 	"remediation_metrics": "Remediation metrics",
 	"fix_available":       "Vendor fix available",
 	"psirt_associated":    "PSIRT: vulnerabilities newly tied to a release",
+	"psirt_case_opened":   "PSIRT: case opened",
+	"psirt_case_required": "PSIRT: case required",
 }
 
 // teamsMessage wraps a Themis webhook document in the message shape a Teams Workflows

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/governance/governance.psirt_case_reopened.v1.schema.json",
+  "title": "governance.psirt_case_reopened.v1",
+  "description": "Integration-contract v1 (EDR-PSIRT-02 D9, gate F1, step I9 part 3b): a closed PSIRT case was reopened, with its cause. Published and not told by default (O10): a reopening reaches its owner through the routes of what caused it. Snake_case, additive; ids verbatim as TEXT. case_version is the sequence number of the case's append-only history row this event tells, so an event names a row that never changes; a repeated command is refused by the case's version check before any row exists, and transport redelivery is caught by the envelope id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "security_issue_id",
+    "case_id",
+    "case_version",
+    "cause",
+    "actor",
+    "reason",
+    "occurred_at"
+  ],
+  "properties": {
+    "security_issue_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cause": {
+      "type": "string",
+      "enum": [
+        "person",
+        "new_exposure",
+        "report_attached",
+        "consolidation_undone"
+      ]
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The person, or the system actor for a reopening on a new exposure."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The person's reason, or the evidence that reopened it."
+    },
+    "owner": {
+      "type": "string"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

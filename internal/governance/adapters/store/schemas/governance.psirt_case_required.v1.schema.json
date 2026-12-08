@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/governance/governance.psirt_case_required.v1.schema.json",
+  "title": "governance.psirt_case_required.v1",
+  "description": "Integration-contract v1 (EDR-PSIRT-02 D9 and D15, gate F1, step I9 part 3b): a report was filed on a Security Issue that has no case, so a case is required and nobody has taken it on. An obligation, not a case transition: it carries no case_id and no case_version, and is published once per (issue, report). Told on its route to the people who take cases (O10). Snake_case, additive; ids verbatim as TEXT.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "security_issue_id",
+    "report_source_record_id",
+    "reason_code",
+    "actor",
+    "occurred_at"
+  ],
+  "properties": {
+    "security_issue_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "report_source_record_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The report that raised the obligation."
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": [
+        "report_on_issue_without_case"
+      ]
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Who filed the report."
+    },
+    "report_title": {
+      "type": "string"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

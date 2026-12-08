@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/governance/governance.psirt_case_closed.v1.schema.json",
+  "title": "governance.psirt_case_closed.v1",
+  "description": "Integration-contract v1 (EDR-PSIRT-02 D9, gate F1, step I9 part 3b): a PSIRT case was closed by a named person, with the closure reason and each workstream's state and account code. Published and not told by default (O10). Snake_case, additive; ids verbatim as TEXT. case_version is the sequence number of the case's append-only history row this event tells, so an event names a row that never changes; a repeated command is refused by the case's version check before any row exists, and transport redelivery is caught by the envelope id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "security_issue_id",
+    "case_id",
+    "case_version",
+    "actor",
+    "closure_reason",
+    "evidence",
+    "workstreams",
+    "occurred_at"
+  ],
+  "properties": {
+    "security_issue_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "closure_reason": {
+      "type": "string",
+      "enum": [
+        "no_exposure_confirmed",
+        "all_not_affected",
+        "remediation_in_tickets",
+        "duplicate"
+      ]
+    },
+    "evidence": {
+      "type": "string"
+    },
+    "duplicate_of": {
+      "type": "string",
+      "description": "The case that stays, for a duplicate."
+    },
+    "workstreams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product_id",
+          "state"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "assessed",
+              "remediation_linked",
+              "done"
+            ]
+          },
+          "disposition_code": {
+            "type": "string",
+            "enum": [
+              "work_in_tickets",
+              "out_of_support",
+              "exposure_not_confirmed",
+              "superseded_by_release",
+              "covered_by_position",
+              "no_action_required"
+            ],
+            "description": "The code of the account in force for a workstream not done at the close (F2). Absent when the workstream was done, or on an account recorded before the codes existed."
+          }
+        }
+      }
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

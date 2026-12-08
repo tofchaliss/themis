@@ -62,6 +62,10 @@ const (
 	// eventRebuildRecommendationExpired — a recommendation waited 7 days unanswered (D26, step
 	// R4). People are told on the `rebuild_recommended` route; nothing starts.
 	eventRebuildRecommendationExpired = "governance.rebuild_recommendation_expired"
+	// The two PSIRT case facts that are told (EDR-PSIRT-02 D9, O10): an opening and a required
+	// case, each on its own opt-in route. A reopening and a closing are not consumed.
+	eventPSIRTCaseOpened   = "governance.psirt_case_opened"
+	eventPSIRTCaseRequired = "governance.psirt_case_required"
 )
 
 // Subscription declares Communication's bus binding (EB-07 / D7): it consumes the Governance
@@ -78,6 +82,7 @@ var Subscription = eventbus.Subscription{
 		eventReviewDueSoon, eventDispositionStale, eventSLABreached,
 		eventFixAvailable,
 		eventRebuildRequested, eventRebuildRecommended, eventRebuildRecommendationExpired,
+		eventPSIRTCaseOpened, eventPSIRTCaseRequired,
 	},
 }
 
@@ -157,6 +162,8 @@ func (c *Consumer) Handle(ctx context.Context, env event.Envelope) error {
 		return c.recordRebuildRecommendationExpired(ctx, env)
 	case eventPSIRTAssociated:
 		return c.recordPSIRTAssociated(ctx, env)
+	case eventPSIRTCaseOpened, eventPSIRTCaseRequired:
+		return c.recordPSIRTCase(ctx, env)
 	default:
 		return nil // not a Communication-consumed event — ignore
 	}

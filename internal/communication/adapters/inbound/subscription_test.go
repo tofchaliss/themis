@@ -20,13 +20,18 @@ func TestSubscription(t *testing.T) {
 		"governance.review_due_soon", "governance.disposition_stale", "governance.sla_breached",
 		"governance.fix_available",                                       // EDR-INCIDENT-01 D1
 		"governance.rebuild_requested", "governance.rebuild_recommended", // EDR-REBUILD-01 R3
+		"governance.psirt_case_opened", "governance.psirt_case_required", // EDR-PSIRT-02 O10
 	} {
 		if !s.InInterest(want) {
 			t.Errorf("interest set missing %s", want)
 		}
 	}
-	if len(s.Interest) != 11 {
-		t.Errorf("interest set = %v, want 11 types", s.Interest)
+	if len(s.Interest) != 13 {
+		t.Errorf("interest set = %v, want 13 types", s.Interest)
+	}
+	// A reopening and a closing are published and told to nobody (O10).
+	if s.InInterest("governance.psirt_case_reopened") || s.InInterest("governance.psirt_case_closed") {
+		t.Error("psirt_case_reopened and _closed must be out of interest")
 	}
 	// A Governance lifecycle event Communication does not consume is out of interest.
 	if s.InInterest("governance.finding_resolved") {

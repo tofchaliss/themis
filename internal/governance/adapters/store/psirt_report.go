@@ -58,6 +58,11 @@ func (s *Store) FileReport(ctx context.Context, f app.ReportFiling) (int64, erro
 		string(f.IssueID), string(r.ID), r.FiledBy, r.FiledAt.UTC()).Scan(&id); err != nil {
 		return 0, err
 	}
+	if f.Required != nil {
+		if err := insertJSONNote(ctx, tx, string(f.IssueID), *f.Required); err != nil {
+			return 0, err
+		}
+	}
 	return id, tx.Commit(ctx)
 }
 

@@ -53,6 +53,11 @@ var schemaRefByEventType = map[string]string{
 	app.EventRebuildRecommended:           "governance.rebuild_recommended.v1",
 	app.EventRebuildRequested:             "governance.rebuild_requested.v1",
 	app.EventRebuildRecommendationExpired: "governance.rebuild_recommendation_expired.v1",
+	// EDR-PSIRT-02 D9, gate F1 (step I9 part 3b): the Case-lifecycle family.
+	app.EventPSIRTCaseOpened:   "governance.psirt_case_opened.v1",
+	app.EventPSIRTCaseReopened: "governance.psirt_case_reopened.v1",
+	app.EventPSIRTCaseClosed:   "governance.psirt_case_closed.v1",
+	app.EventPSIRTCaseRequired: "governance.psirt_case_required.v1",
 }
 
 // schemaRefFor returns the pinned v1 schema_ref for a published event type. An unmapped

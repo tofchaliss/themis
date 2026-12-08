@@ -183,7 +183,7 @@ func (s *CaseService) UndoConsolidations(ctx context.Context, absorbedFamily []d
 		// Unlink and Reopen need; the duplicate is reopened only when it is closed.
 		_ = survivor.Unlink(dup.ID, reason, actor, now)
 		if dup.State == domain.CaseClosed {
-			_ = dup.Reopen("the merge behind its consolidation was split: "+strings.TrimSpace(reason), actor, now)
+			_ = dup.ReopenFor(domain.ReopenConsolidationUndone, "the merge behind its consolidation was split: "+strings.TrimSpace(reason), actor, now)
 		}
 		k.UndoneBy, k.UndoneAt, k.UndoneReason = strings.TrimSpace(actor), now, strings.TrimSpace(reason)
 		if err := s.consolidations.UndoConsolidation(ctx, survivor, dup, k); err != nil {

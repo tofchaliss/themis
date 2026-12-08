@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -84,12 +85,19 @@ func saveCaseTx(ctx context.Context, tx pgx.Tx, c domain.Case) (domain.Case, err
 			return domain.Case{}, app.ErrConcurrent
 		}
 	}
+	var notes []app.OutboxNote
 	for _, e := range c.History {
-		if _, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO psirt_case_events (case_id, seq, at, actor, kind, product_id, from_value, to_value, note)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (case_id, seq) DO NOTHING`,
-			string(c.ID), e.Seq, e.At.UTC(), e.Actor, e.Kind, e.ProductID, e.From, e.To, e.Note); err != nil {
+			string(c.ID), e.Seq, e.At.UTC(), e.Actor, e.Kind, e.ProductID, e.From, e.To, e.Note)
+		if err != nil {
 			return domain.Case{}, err
+		}
+		// A lifecycle entry written now tells its event (F1): one per history row, never again
+		// for a row already stored.
+		if n, ok := app.CaseLifecycleNote(c, e); ok && tag.RowsAffected() == 1 {
+			notes = append(notes, n)
 		}
 	}
 	for _, w := range c.Workstreams {
@@ -137,8 +145,22 @@ func saveCaseTx(ctx context.Context, tx pgx.Tx, c domain.Case) (domain.Case, err
 			return domain.Case{}, err
 		}
 	}
+	for _, n := range notes {
+		if err := insertJSONNote(ctx, tx, string(c.ID), n); err != nil {
+			return domain.Case{}, err
+		}
+	}
 	c.Version++
 	return c, nil
+}
+
+// insertJSONNote marshals a note's event and writes it to the outbox under subject.
+func insertJSONNote(ctx context.Context, tx pgx.Tx, subject string, n app.OutboxNote) error {
+	payload, err := json.Marshal(n.Event)
+	if err != nil {
+		return err
+	}
+	return insertNote(ctx, tx, subject, n, payload)
 }
 
 // exposureCVE is the CVE an exposure is stored under: its own, or the case's for one built
