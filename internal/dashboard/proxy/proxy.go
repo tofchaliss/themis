@@ -19,6 +19,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/themis-project/themis/internal/platform/auth"
 )
 
 // Config wires the proxy. Every field is supplied by the composition root from env.
@@ -62,6 +64,13 @@ func New(cfg Config) (*Proxy, error) {
 				r.Out.Header.Del("X-API-Key")
 				if cfg.APIKey != "" {
 					r.Out.Header.Set("X-API-Key", cfg.APIKey)
+				}
+				// The operator header is the session's, set by the gate on the request
+				// context; a value a browser sent is dropped like its key
+				// (PSIRT-BULLETIN-ACTOR-1, EDR-GUI-01 D4).
+				r.Out.Header.Del(auth.OperatorHeader)
+				if name := auth.OperatorFrom(r.In.Context()); name != "" {
+					r.Out.Header.Set(auth.OperatorHeader, name)
 				}
 			},
 		}

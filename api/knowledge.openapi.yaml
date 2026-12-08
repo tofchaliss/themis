@@ -987,7 +987,8 @@ components:
           type: string
           description: >-
             Who said it, resolved by the server: "key:" and the key id, or "dev:unauthenticated"
-            on a node with auth off.
+            on a node with auth off. A statement made through the dashboard adds the signed-in
+            person as the key's statement: "key:<id> operator:<name>" (PSIRT-BULLETIN-ACTOR-1).
         set_at:
           type: string
           format: date-time
@@ -1336,6 +1337,10 @@ components:
           format: date-time
         actor:
           type: string
+          description: >-
+            "key:" and the key id that made the change, or "unauthenticated" on a node with auth
+            off. A change made through the dashboard adds the signed-in person as the key's
+            statement: "key:<id> operator:<name>" (PSIRT-BULLETIN-ACTOR-1).
         action:
           type: string
           description: created | updated | removed.

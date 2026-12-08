@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/themis-project/themis/internal/knowledge/adapters/http/gen"
 	"github.com/themis-project/themis/internal/knowledge/app"
@@ -36,6 +37,19 @@ func aliasActor(ctx context.Context) string {
 		return aliasActorKeyPrefix + p.KeyID
 	}
 	return aliasActorUnauthedDev
+}
+
+// withOperator adds the person the dashboard names beside its key (auth.OperatorHeader,
+// PSIRT-BULLETIN-ACTOR-1) to a key actor, as that key's statement: "key:<id> operator:<name>".
+// An actor that is not a key is returned as it is: without a key the name is never read.
+func withOperator(actor string, r *http.Request) string {
+	if !strings.HasPrefix(actor, aliasActorKeyPrefix) {
+		return actor
+	}
+	if name := auth.OperatorName(r); name != "" {
+		return actor + " operator:" + name
+	}
+	return actor
 }
 
 func toGenAlias(a domain.Alias) gen.PSIRTAlias {
@@ -103,7 +117,7 @@ func (h *Handler) setAlias(w http.ResponseWriter, r *http.Request) {
 	res, err := h.aliases.Set(r.Context(), app.AliasInput{
 		SourceVendor: vendor, SourceName: in.SourceName, ComponentIdentity: in.ComponentIdentity,
 		State: string(in.State), Reason: in.Reason,
-	}, aliasActor(r.Context()))
+	}, withOperator(aliasActor(r.Context()), r))
 	switch {
 	case errors.Is(err, domain.ErrAliasInvalid):
 		writeProblem(w, http.StatusBadRequest, "invalid alias", err.Error())

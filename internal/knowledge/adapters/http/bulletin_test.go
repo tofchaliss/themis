@@ -199,6 +199,33 @@ func TestBulletinRegister_Lifecycle(t *testing.T) {
 	}
 }
 
+// PSIRT-BULLETIN-ACTOR-1: the person the dashboard names beside its key is recorded as that
+// key's statement; without a key the header is ignored.
+func TestBulletinRegister_OperatorNamedByTheDashboard(t *testing.T) {
+	srv := bulletinServer(t, newBulletinMem(), nil)
+	post := func(scope, operator string) string {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/psirt/bulletins", strings.NewReader(`{"bulletin_id":"BUL-`+scope+`","title":"A flaw"}`))
+		if scope != "" {
+			req.Header.Set("X-Test-Scope", scope)
+		}
+		req.Header.Set(auth.OperatorHeader, operator)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var b bulletinOut
+		_ = json.NewDecoder(resp.Body).Decode(&b)
+		return b.CreatedBy
+	}
+	if got := post(auth.ScopeAdmin, " alice "); got != "key:k-admin operator:alice" {
+		t.Errorf("with operator = %q", got)
+	}
+	if got := post("", "mallory"); got != "unauthenticated" {
+		t.Errorf("auth off = %q, the header must not be read without a key", got)
+	}
+}
+
 // Refusals map to their statuses: 400 bad body / invalid, 403 non-admin, 404, 409, 503, 500.
 func TestBulletinRegister_Refusals(t *testing.T) {
 	mem := newBulletinMem()

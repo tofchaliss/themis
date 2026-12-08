@@ -33,6 +33,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("link", { name: "Admin" })).toHaveAttribute("href", "#/admin");
     expect(screen.getByRole("link", { name: "Feeds" })).toHaveAttribute("href", "#/feeds");
     expect(screen.getByRole("link", { name: "Rebuild policy" })).toHaveAttribute("href", "#/rebuild-policy");
+    expect(screen.getByRole("link", { name: "PSIRT aliases" })).toHaveAttribute("href", "#/psirt-aliases");
     act(() => {
       window.location.hash = "#/";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -134,6 +135,7 @@ describe("App shell", () => {
       ["#/psirt/cases", "Overview/PSIRT cases"],
       ["#/psirt/cases/c1", "Overview/PSIRT cases/Case"],
       ["#/rebuild-policy", "Settings/Rebuild policy"],
+      ["#/psirt-aliases", "Settings/PSIRT aliases"],
     ]) {
       act(() => {
         window.location.hash = hash as string;

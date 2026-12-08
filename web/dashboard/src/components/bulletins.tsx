@@ -10,7 +10,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Paged } from "@/components/pager";
 import { ago, when } from "@/components/when";
 import { apiDelete, apiPost, apiPut, type WhoAmI } from "@/lib/api";
-import type { Bulletin, BulletinInput, PSIRTAlert } from "@/lib/queries";
+import { useBulletinHistory, type Bulletin, type BulletinInput, type PSIRTAlert } from "@/lib/queries";
 
 /** Who may change the register: the admin scope when the session states scopes, else (auth
  * off, where no scopes are stated) whoever may write. */
@@ -33,6 +33,34 @@ function Link({ href, children }: { href: string; children: string }) {
   );
 }
 
+const ACTION_LABEL: Record<string, string> = { created: "Added", updated: "Changed", removed: "Removed" };
+
+/** "alice (key k-1)" for "key:k-1 operator:alice", the key alone when no person was named, and
+ * anything else as written (PSIRT-BULLETIN-ACTOR-1). */
+export function actorLabel(actor: string): string {
+  const m = /^key:(\S+) operator:(.+)$/.exec(actor);
+  if (m) return `${m[2]} (key ${m[1]})`;
+  return actor;
+}
+
+/** A bulletin's history, oldest first: when, who and what (PSIRT-BULLETIN-ACTOR-1). */
+export function BulletinHistory({ id }: { id: string }) {
+  const hist = useBulletinHistory(id);
+  if (hist.isPending) return <p className="text-[11px] text-muted">Reading the history…</p>;
+  if (hist.error) return <p className="text-[11px] text-crit">The history could not be read: {hist.error.message}</p>;
+  const rows = hist.data ?? [];
+  if (rows.length === 0) return <p className="text-[11px] text-muted">No change recorded.</p>;
+  return (
+    <ol aria-label="Bulletin history" className="flex flex-col gap-0.5 text-[11px] text-ink-2">
+      {rows.map((c, i) => (
+        <li key={i}>
+          {when(c.at)}: {ACTION_LABEL[c.action] ?? c.action} by {actorLabel(c.actor)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function BulletinForm({ draft, onClose }: { draft: BulletinDraft; onClose: () => void }) {
   const b = draft.bulletin;
   const qc = useQueryClient();
@@ -48,6 +76,7 @@ export function BulletinForm({ draft, onClose }: { draft: BulletinDraft; onClose
   const [confirmRemove, setConfirmRemove] = useState(false);
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["psirt-bulletins"] });
+    void qc.invalidateQueries({ queryKey: ["psirt-bulletin-history"] });
     void qc.invalidateQueries({ queryKey: ["psirt-alerts"] });
     onClose();
   };
@@ -123,6 +152,12 @@ export function BulletinForm({ draft, onClose }: { draft: BulletinDraft; onClose
           <p className="text-[11px] text-muted">
             Last changed {when(b.updated_at)}. Every change is kept in the bulletin's history; a removed bulletin leaves the list, its history stays.
           </p>
+        )}
+        {b && (
+          <section className="flex flex-col gap-1">
+            <h3 className="text-xs font-semibold">History</h3>
+            <BulletinHistory id={b.id} />
+          </section>
         )}
       </form>
     </Sheet>

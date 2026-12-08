@@ -674,11 +674,12 @@ three angles, and two of them proposed fixes that would not have worked.
   database inside its bound. The owner also raised `max_connections` to 400 on that VM.
   Raising `max_connections` on the server is the operator's other lever and needs no code.
 
-- [ ] **No metric for the PSIRT enrichment queue length** (id `PSIRT-ENRICH-METRIC-1`,
+- [x] **No metric for the PSIRT enrichment queue length** (id `PSIRT-ENRICH-METRIC-1`,
   2026-12-03, S4). The number of waiting records is on `GET /psirt/alerts` (`enrichment`) and
   in `psirt_source_statements.enrichment_state`, and the worker logs each pass, but there is no
   gauge to alert on. Add one when the queue has run on the estate long enough to know what a
   normal length is. EDR-PSIRT-02 section 8.4.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): gauge `themis_psirt_enrichment_queue{state}`.
 
 - [ ] **PSIRT intelligence and triage** (id `PSIRT-INTEL-1`, owner 2026-12-01, feature). The
   alert does discovery, matching and showing in one page read, stores nothing and matches by
@@ -940,7 +941,7 @@ three angles, and two of them proposed fixes that would not have worked.
   the fence's "this process does not assess" on the node's health. EDR-PSIRT-02 section 10.3,
   reading 14.
 
-- [ ] **Stored CVE.org records carry no package identity** (id `PSIRT-IDENTITY-BACKFILL-1`,
+- [x] **Stored CVE.org records carry no package identity** (id `PSIRT-IDENTITY-BACKFILL-1`,
   2026-12-04, found building I3, S3: the "Same package" strength stays rare until it is done).
   Strength 2 of the PSIRT ladder needs the source to state a package identity. Only CVE.org
   does (`packageURL`, or `packageName` in the registry of `collectionURL`), and only a record
@@ -949,6 +950,7 @@ three angles, and two of them proposed fixes that would not have worked.
   asks CVE.org again about every stored CVE.org record, at the queue's pace, so the identity
   is stored for the history too. It belongs with `PSIRT-BACKFILL-1` (one history run, not
   two). EDR-PSIRT-02 section 9.3, readings 3 and 4.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): step 1 of the history run `THEMIS_PSIRT_HISTORY_FROM`.
 
 - [ ] **A change to an advisory released more than 14 days ago is not seen** (id
   `PSIRT-ADVISORY-CHANGES-1`, 2026-12-07, left out of I7 on purpose, S3). The vendor's advisory
@@ -1056,42 +1058,54 @@ three angles, and two of them proposed fixes that would not have worked.
   cards only. Each further vendor is one more reader behind the same port (`app.WorldSource`)
   and one more name of the setting. EDR-PSIRT-02 section 17.4.
 
-- [ ] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
+- [x] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
   on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an
   alias from a row ("Confirm", "Not ours"). The list in force and its history are on
   `GET /psirt/aliases` (`?history=true`) and nowhere in the GUI, and a rejected pair leaves the
   row it was stated from, so the way back is `POST /psirt/aliases` with a new statement.
   Wanted: a list of the statements in force with who, when and why, each with its history and
   a way to state the opposite. Admin only, like the write. EDR-PSIRT-02 section 9.4.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): Settings tab "PSIRT aliases", admin only.
 
-- [ ] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
+- [x] **Retention of PSIRT index rows is answered and not enforced** (id `PSIRT-RETAIN-1`,
   2026-12-03, S4 today). The owner answered O1 and O5 of EDR-PSIRT-02: an index row is kept 13
   months, and a row, a source record or any of its history that a candidate, a card, a join, an
   alias or a case refers to is never pruned. Step I1 prunes nothing. No row can be 13 months
   old before 2028-01, and nothing points at an index row until I3, I5 and I9 exist, so the one
   rule that matters could not be tested yet. Build the pruner when the first thing that can
   point at a row exists, with a test that a referenced row survives at any age.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): daily pass, `THEMIS_PSIRT_RETAIN_MONTHS`, Governance `GET /psirt/references` read first; nothing is pruned without it.
 
-- [ ] **A longer PSIRT history is a separate run that does not exist yet** (id
+- [x] **A longer PSIRT history is a separate run that does not exist yet** (id
   `PSIRT-BACKFILL-1`, 2026-12-03, feature). The owner answered O6 of EDR-PSIRT-02: history
   beyond the first 30 days is an operator-started run. Step I1 reads `THEMIS_PSIRT_BACKFILL_DAYS`
   on the first run only, and the modified-date walk takes in no record published before the
   covered range. To build: a one-time run that walks an older publish-date range in one-day
   slices and then moves the covered start back, with its own progress line.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): `THEMIS_PSIRT_HISTORY_FROM=YYYY-MM-DD`, NVD only.
 
-- [ ] **Every NVD client paces itself, so together they can pass NVD's limit** (id
+- [x] **Every NVD client paces itself, so together they can pass NVD's limit** (id
   `KN-NVD-PACE-1`, 2026-12-03, S3). The per-CVE enrichment, the gather, the latest-published
   read, the optional discovery and now the PSIRT worker each build their own NVD client, and
   the request gap is kept per client. With one key NVD allows 50 calls in 30 seconds for all
   of them together. A refused call fails its sweep or slice and is retried, so nothing is
   lost, but a busy hour is slower than it needs to be. Fix: one shared pacer per NVD base URL
   and key.
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): one pacer per base URL and key.
 
-- [ ] **Bulletin history names the dashboard key, not the GUI user** (id
+- [x] **Bulletin history names the dashboard key, not the GUI user** (id
   `PSIRT-BULLETIN-ACTOR-1`, 2026-11-24). A bulletin changed in the GUI is recorded with the
   dashboard's node key as its actor, like every GUI write (EDR-GUI-01 D4). Fix with key
   pass-through, or a verified operator name sent by the proxy. Also open: a GUI view of a
   bulletin's history, and product-scoped editing (EDR-PSIRT-01 R2).
+  **Done 2026-12-08** (EDR-PSIRT-02 section 25): `X-Themis-Operator` from the dashboard session; recorded as `key:<id> operator:<name>`; history shown in the edit form. Product-scoped editing stays open (EDR-PSIRT-01 R2); other writes: `GUI-OPERATOR-ACTOR-1`.
+
+- [ ] **Most GUI writes still record only the dashboard's key** (id `GUI-OPERATOR-ACTOR-1`,
+  2026-12-08, S4). Since `PSIRT-BULLETIN-ACTOR-1` the dashboard forwards the signed-in person in
+  `X-Themis-Operator`, and Knowledge records it on bulletin changes and alias statements. Every
+  other write (Governance decisions, cases, issues, the rebuild policy) still records
+  `key:<dashboard key>`. Wanted: the same `key:<id> operator:<name>` where a node records an
+  actor, or per-operator key pass-through (EDR-GUI-01 D4 v2). EDR-PSIRT-02 section 25.3.
 
 - [x] **AI recommendation on the decision page** (id `GUI-AI-DECIDE-1`, owner 2026-11-24).
   The new GUI could not ask the AI for a position. The decision page now has an **Ask the AI**

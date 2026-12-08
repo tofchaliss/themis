@@ -8,12 +8,13 @@ import type { BuildInfo } from "@/lib/api";
 import { useWhoAmI } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-export const SETTINGS_VIEWS = ["settings", "feeds", "rebuild-policy", "admin"] as const;
+export const SETTINGS_VIEWS = ["settings", "feeds", "rebuild-policy", "psirt-aliases", "admin"] as const;
 
 const TABS: { id: (typeof SETTINGS_VIEWS)[number]; label: string; hash: string; adminOnly?: boolean }[] = [
   { id: "settings", label: "General", hash: "#/settings" },
   { id: "feeds", label: "Feeds", hash: "#/feeds" },
   { id: "rebuild-policy", label: "Rebuild policy", hash: "#/rebuild-policy" },
+  { id: "psirt-aliases", label: "PSIRT aliases", hash: "#/psirt-aliases", adminOnly: true },
   { id: "admin", label: "Admin", hash: "#/admin", adminOnly: true },
 ];
 

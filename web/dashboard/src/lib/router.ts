@@ -18,6 +18,7 @@ export type Route =
   | { view: "admin" }
   | { view: "watches" }
   | { view: "rebuild-policy" }
+  | { view: "psirt-aliases" }
   | { view: "settings" }
   | { view: "guide" }
   | { view: "faq" }
@@ -46,6 +47,7 @@ export function parseHash(hash: string): Route {
   if (path === "/admin") return { view: "admin" };
   if (path === "/watches") return { view: "watches" };
   if (path === "/rebuild-policy") return { view: "rebuild-policy" };
+  if (path === "/psirt-aliases") return { view: "psirt-aliases" };
   if (path === "/settings") return { view: "settings" };
   if (path === "/guide") return { view: "guide" };
   if (path === "/faq") return { view: "faq" };

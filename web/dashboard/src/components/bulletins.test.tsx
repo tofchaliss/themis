@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { canEditBulletins } from "./bulletins";
+import { actorLabel, BulletinForm, canEditBulletins } from "./bulletins";
 import { PSIRTCard } from "./psirt-card";
 import { mockFetch, renderWithQuery, type Routes } from "@/test/helpers";
 
@@ -167,5 +167,39 @@ describe("the bulletin register", () => {
     await screen.findByRole("option", { name: "Bulletins (0)" });
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     expect(screen.getByText("An admin adds bulletins here.")).toBeInTheDocument();
+  });
+});
+
+describe("bulletin history (PSIRT-BULLETIN-ACTOR-1)", () => {
+  it("names the person the dashboard acted for, beside its key", () => {
+    expect(actorLabel("key:k1 operator:alice")).toBe("alice (key k1)");
+    expect(actorLabel("key:k1")).toBe("key:k1");
+    expect(actorLabel("unauthenticated")).toBe("unauthenticated");
+  });
+
+  it("lists every change of the bulletin in the edit form", async () => {
+    mockFetch({
+      "GET /api/knowledge/psirt/bulletins/b1/history": [
+        200,
+        [
+          { at: "2026-11-20T09:00:00Z", actor: "key:k1 operator:alice", action: "created" },
+          { at: "2026-11-21T09:00:00Z", actor: "key:k1", action: "updated" },
+        ],
+      ],
+    });
+    renderWithQuery(<BulletinForm draft={{ bulletin: vuln }} onClose={() => {}} />);
+    const list = await screen.findByRole("list", { name: "Bulletin history" });
+    expect(within(list).getByText(/Added by alice \(key k1\)/)).toBeInTheDocument();
+    expect(within(list).getByText(/Changed by key:k1/)).toBeInTheDocument();
+  });
+
+  it("says when nothing was recorded and when the history could not be read", async () => {
+    mockFetch({ "GET /api/knowledge/psirt/bulletins/b1/history": [200, []] });
+    const a = renderWithQuery(<BulletinForm draft={{ bulletin: vuln }} onClose={() => {}} />);
+    expect(await screen.findByText("No change recorded.")).toBeInTheDocument();
+    a.unmount();
+    mockFetch({ "GET /api/knowledge/psirt/bulletins/b1/history": [500, { title: "boom" }] });
+    renderWithQuery(<BulletinForm draft={{ bulletin: vuln }} onClose={() => {}} />);
+    expect(await screen.findByText(/The history could not be read/)).toBeInTheDocument();
   });
 });

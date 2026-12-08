@@ -30,14 +30,19 @@ func (h *Handler) WithBulletins(b *app.BulletinService) *Handler {
 
 // bulletinCaller is who asks: the edit rule's view of the key, and the actor the history
 // records. No principal means auth is off on this node, where every caller may write.
-func bulletinCaller(ctx context.Context) (domain.BulletinEditor, string) {
-	p, ok := auth.PrincipalFrom(ctx)
+//
+// The actor is the authenticated key, "key:<id>". When the request also names the person the
+// dashboard acted for (auth.OperatorHeader, PSIRT-BULLETIN-ACTOR-1), it is added as that key's
+// statement: "key:<id> operator:<name>". The name is never read without a key, so an
+// unauthenticated caller cannot write a person into the history.
+func bulletinCaller(r *http.Request) (domain.BulletinEditor, string) {
+	p, ok := auth.PrincipalFrom(r.Context())
 	if !ok {
 		return domain.BulletinEditor{Admin: true}, unauthenticatedActor
 	}
 	actor := unauthenticatedActor
 	if p.KeyID != "" {
-		actor = "key:" + p.KeyID
+		actor = withOperator(aliasActorKeyPrefix+p.KeyID, r)
 	}
 	return domain.BulletinEditor{Admin: p.IsAdmin()}, actor
 }
@@ -106,7 +111,7 @@ func (h *Handler) CreateBulletin(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-	editor, actor := bulletinCaller(r.Context())
+	editor, actor := bulletinCaller(r)
 	b, err := h.bulletins.Create(r.Context(), fromGenBulletinInput(in), editor, actor)
 	if err != nil {
 		writeBulletinError(w, err)
@@ -122,7 +127,7 @@ func (h *Handler) UpdateBulletin(w http.ResponseWriter, r *http.Request, id stri
 		writeProblem(w, http.StatusBadRequest, "invalid request body", err.Error())
 		return
 	}
-	editor, actor := bulletinCaller(r.Context())
+	editor, actor := bulletinCaller(r)
 	b, err := h.bulletins.Update(r.Context(), id, fromGenBulletinInput(in), editor, actor)
 	if err != nil {
 		writeBulletinError(w, err)
@@ -133,7 +138,7 @@ func (h *Handler) UpdateBulletin(w http.ResponseWriter, r *http.Request, id stri
 
 // RemoveBulletin handles DELETE /psirt/bulletins/{id}.
 func (h *Handler) RemoveBulletin(w http.ResponseWriter, r *http.Request, id string) {
-	editor, actor := bulletinCaller(r.Context())
+	editor, actor := bulletinCaller(r)
 	if err := h.bulletins.Remove(r.Context(), id, editor, actor); err != nil {
 		writeBulletinError(w, err)
 		return

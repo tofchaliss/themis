@@ -5563,6 +5563,69 @@ identifiers, a report always asks for an investigation and cannot be dropped sil
 of one issue are consolidated by a person and a split undoes it, the closing accounts carry a
 governed code, and the four case events are published with the two O10 chose told.
 
+## 25. The small PSIRT items as built (2026-12-08)
+
+After I9 the owner asked for the seven small PSIRT items left in the backlog in one PR
+("all of it in single PR", 2026-12-08): `KN-NVD-PACE-1`, `PSIRT-ENRICH-METRIC-1`,
+`PSIRT-RETAIN-1`, `PSIRT-BACKFILL-1`, `PSIRT-IDENTITY-BACKFILL-1`, `PSIRT-BULLETIN-ACTOR-1` and
+`PSIRT-ALIAS-GUI-1`, plus the bulletin VM check B3 (`GUI-PSIRT-1`) in the same VM block. No
+migration in any context.
+
+### 25.1 What was built
+
+| Item | What it does now |
+| --- | --- |
+| `KN-NVD-PACE-1` | Every NVD client in one Knowledge process shares **one pacer per base URL and key** (`feed.sharedNVDPacer`). The per-CVE enrichment, the gather, the latest-published read, the discovery and the PSIRT worker together stay inside one key's limit. |
+| `PSIRT-ENRICH-METRIC-1` | A gauge `themis_psirt_enrichment_queue{state}` (`pending`, `recheck`, `failing`) on Knowledge's `/metrics`, set after every enrichment pass, empty ones included, so a drained queue reads 0. |
+| `PSIRT-RETAIN-1` | Once a day Knowledge removes the source records whose **last activity** (published, modified or last read) is older than `THEMIS_PSIRT_RETAIN_MONTHS` (default 13; O1), with every version and link, and the index lines only they name. Before anything is removed it asks Governance `GET /psirt/references`; if Governance cannot be asked, **nothing is removed**. |
+| `PSIRT-BACKFILL-1` + `PSIRT-IDENTITY-BACKFILL-1` | **One** operator-started run, `THEMIS_PSIRT_HISTORY_FROM=YYYY-MM-DD` (O6). After each NVD worker run: first every stored CVE.org record goes back into the enrichment queue **once** (a marker row `cveorg / identity_recheck` in the checkpoint table, not shown as coverage); then NVD's publish walk is read **back** from its covered start to that day, one day slice at a time, newest first, 60 slices per run and the next run a minute later. Its log line is `psirt history run`. |
+| `PSIRT-BULLETIN-ACTOR-1` | The dashboard proxy forwards the signed-in person in `X-Themis-Operator` (taken from the session; a browser's own value is dropped). Knowledge records a bulletin change, and an alias statement, as `key:<id> operator:<name>`. The bulletin edit form shows the bulletin's history: when, what, and who. |
+| `PSIRT-ALIAS-GUI-1` | A Settings tab **PSIRT aliases** (admin only, `#/psirt-aliases`): every pair with its statement in force (who, when, why), its full history, and **State the opposite** with a required reason (`POST /psirt/aliases`). |
+
+### 25.2 Readings
+
+1. **Retention protects by reference, never by age** (O1, O5). A line is never removed while it
+   has a tie (in force **or retired**: a retired tie is history somebody may read), a card, a
+   card fetch, or a CVE Governance points at; a record is never removed while it names such a
+   line in any version, first named a line that stays, or is an advisory Governance points at.
+   The two sets are settled in rounds in one transaction: a line goes only if every record that
+   names it goes, and a record goes only if every line it names goes.
+2. **What Governance points at** is: every CVE an issue holds **in force**, every CVE a case or
+   one of its exposures was ever about, and every advisory an issue holds in force. A split
+   releases an identifier (O5: "the protection is released when a split removes the last
+   correlation"); a case is never deleted, so its CVEs stay referenced. This is a new read edge
+   Knowledge → Governance (`THEMIS_GOVERNANCE_URL`, default `http://localhost:8083`, read key).
+   It is the only way Knowledge can know what a Security Issue cites.
+3. **A record's age is its last activity, not its publish date.** A history run stores records
+   published years ago; with a publish-date clock the next retention pass would remove them at
+   once. With the last-activity clock a record the history run stores today is kept 13 months
+   from today.
+4. **The history run moves the covered start back and nothing else.** The forward walks keep
+   their checkpoints; the changes walk takes in changes of the older records from then on,
+   because its "known" bound is the covered start. A failed slice leaves the covered start where
+   the last stored slice put it. NVD only: the vendor advisory list keeps its 30 days (I7).
+5. **The identity step re-asks CVE.org about its own records** through the normal queue, at the
+   queue's pace: a record whose answer now states a package identity gets a new version, which
+   is what rung 2 reads. A record still waiting is left as it is.
+6. **The operator name is the key's statement, not a verified identity.** The node verifies the
+   dashboard's key, as before (EDR-GUI-01 D4), and records the name the key says it acted for
+   beside it. The name is never read without a key, so an unauthenticated caller cannot write a
+   person into a history. Per-operator key pass-through remains EDR-GUI-01's v2 answer.
+
+### 25.3 Left out on purpose
+
+- The operator name is recorded for bulletins and alias statements only. Every other write still
+  records the dashboard's key; the same header is the seam for them (backlog
+  `GUI-OPERATOR-ACTOR-1`).
+- Settled case signals (`PSIRT-CASE-SIGNAL-RETAIN-1`), Governance's identifier, merge and report
+  rows, and the bulletin history have no retention rule; nothing there is pruned.
+
+### 25.4 VM check
+
+Pending: one block after the merge (retention log line and a dry count, the queue gauge, a
+short history run, the operator on a bulletin and an alias, the alias tab, and the bulletin
+B3 GUI check).
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/themis-project/themis/internal/dashboard/proxy"
+	"github.com/themis-project/themis/internal/platform/auth"
 )
 
 // echoBackend records what the proxy actually sent — path, query, and the key header —
@@ -15,6 +16,7 @@ type echoBackend struct {
 	gotPath  string
 	gotQuery string
 	gotKey   string
+	gotOp    string
 }
 
 func (b *echoBackend) handler() http.Handler {
@@ -22,6 +24,7 @@ func (b *echoBackend) handler() http.Handler {
 		b.gotPath = r.URL.Path
 		b.gotQuery = r.URL.RawQuery
 		b.gotKey = r.Header.Get("X-API-Key")
+		b.gotOp = r.Header.Get(auth.OperatorHeader)
 		w.Header().Set("X-Themis-AI-Reason", "insufficient")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -154,5 +157,27 @@ func TestProxy_UnknownNodeIs404WithValidNames(t *testing.T) {
 func TestProxy_BadTargetURLFailsConstruction(t *testing.T) {
 	if _, err := proxy.New(proxy.Config{Targets: map[string]string{"knowledge": "http://bad url with spaces"}}); err == nil {
 		t.Fatal("New accepted an unparseable target URL")
+	}
+}
+
+// PSIRT-BULLETIN-ACTOR-1: the operator the gate put on the request goes out in the header; a
+// browser's own value is dropped, with or without a session operator.
+func TestProxy_ForwardsTheSessionOperatorOnly(t *testing.T) {
+	be := &echoBackend{}
+	srv := httptest.NewServer(be.handler())
+	defer srv.Close()
+	p := newProxy(t, map[string]string{"knowledge": srv.URL}, "node-secret")
+
+	req := httptest.NewRequest(http.MethodPost, "/api/knowledge/psirt/bulletins", nil)
+	req.Header.Set(auth.OperatorHeader, "mallory")
+	p.ServeHTTP(httptest.NewRecorder(), req.WithContext(auth.WithOperator(req.Context(), "alice")))
+	if be.gotOp != "alice" {
+		t.Errorf("operator = %q, want the session's", be.gotOp)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/knowledge/psirt/bulletins", nil)
+	req.Header.Set(auth.OperatorHeader, "mallory")
+	p.ServeHTTP(httptest.NewRecorder(), req)
+	if be.gotOp != "" {
+		t.Errorf("operator = %q, want none without a session", be.gotOp)
 	}
 }

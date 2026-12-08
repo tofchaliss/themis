@@ -58,6 +58,7 @@ describe("router", () => {
     expect(parseHash("#/psirt/cases")).toEqual({ view: "psirt-cases" });
     expect(parseHash("#/psirt/cases/c%201")).toEqual({ view: "psirt-case", id: "c 1" });
     expect(parseHash("#/reports")).toEqual({ view: "reports" });
+    expect(parseHash("#/psirt-aliases")).toEqual({ view: "psirt-aliases" });
     expect(parseHash("#/feeds")).toEqual({ view: "feeds" });
     expect(parseHash("#/admin")).toEqual({ view: "admin" });
     expect(parseHash("#/elsewhere")).toEqual({ view: "classic", hash: "#/elsewhere" });

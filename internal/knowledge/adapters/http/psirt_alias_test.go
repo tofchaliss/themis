@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -153,5 +154,26 @@ func TestPSIRTAliases_RefusalsAndFailures(t *testing.T) {
 	}
 	if s, _ := call(t, http.MethodPost, bare.URL+"/psirt/aliases", "", ok); s != http.StatusServiceUnavailable {
 		t.Errorf("set, not wired = %d, want 503", s)
+	}
+}
+
+// PSIRT-BULLETIN-ACTOR-1: the person the dashboard names beside its key is recorded on the
+// alias statement as that key's statement.
+func TestPSIRTAliases_OperatorNamedByTheDashboard(t *testing.T) {
+	srv, _, _ := aliasServer(t)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/psirt/aliases", strings.NewReader(
+		`{"source_name":"libfoo","component_identity":"name:libfoo","state":"confirmed","reason":"same"}`))
+	req.Header.Set("X-Test-Scope", auth.ScopeAdmin)
+	req.Header.Set(auth.OperatorHeader, "alice")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var res struct {
+		Alias aliasOut `json:"alias"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil || resp.StatusCode != http.StatusCreated || res.Alias.ActorID != "key:k-admin operator:alice" {
+		t.Fatalf("status %d, actor %q, %v", resp.StatusCode, res.Alias.ActorID, err)
 	}
 }

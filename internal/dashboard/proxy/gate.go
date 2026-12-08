@@ -167,6 +167,8 @@ func (g Gate) Wrap(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusUnauthorized, "authentication required", "sign in at /login")
 			return
 		}
+		// The proxy forwards who is signed in beside the node key (PSIRT-BULLETIN-ACTOR-1).
+		r = r.WithContext(auth.WithOperator(r.Context(), p.Name))
 		if isRead(r) {
 			next.ServeHTTP(w, r)
 			return
