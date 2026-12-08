@@ -5233,9 +5233,24 @@ issue is the person's place for "these records are one flaw". Knowledge only gai
 | `TestSecurityIssue_Store` | Over Postgres: a held identifier refused by the database; a joined CVE and an absorbed issue's CVE read by the case; the nearest case wins; counters count one issue per merged pair; list and Overview follow joins; split identifier and split merge kept and undone once only |
 | `TestSecurityIssue_ExposurePerCVE`, `TestMigration_PSIRTIssues` | Two exposures of one component by CVE; migration 35 down and up, and the backfill of a case written before issues |
 
-### 20.5 VM check (part 1)
+### 20.5 VM check (part 1) — passed 2026-12-08
 
-Waiting for the owner's run after the merge.
+Run by the owner on the test VM after the merge: rebuild, restart Knowledge and Governance,
+then one join of a proposed advisory and its split through the API with the admin key.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Governance migration | 35, not dirty | 35, not dirty |
+| Every case got its issue | cases = issues = founding CVEs; no case without its own issue | 5 = 5 = 5; 0 |
+| Every exposure names its CVE | none without | 123 exposures, 0 without |
+| The issue of the first case whose CVE a vendor advisory names | its CVE, its case, the advisory as a proposal nobody holds | 1 CVE, 1 open case, proposals read, 1 Red Hat advisory (moderate) proposed, held by none |
+| Join the advisory with a reason | the advisory in force beside the founding CVE | 2 identifiers, both in force |
+| The same join again | 409 | 409 |
+| Split it with a reason | 200; both rows kept, the join and the split with who and why | 200; the founding CVE in force, the advisory ended, joined and ended by the admin key with both reasons |
+| Errors in the Governance log | none | none |
+
+**Reading.** The backfill, the proposal read from Knowledge, the person's join, the refusal of a
+held identifier and the split all work on the estate. Part 1 is done; part 2 is report intake.
 
 ## Appendix A — Review record
 

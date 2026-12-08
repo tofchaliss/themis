@@ -653,7 +653,8 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   history is lost. D11's one open point is designed **here, before any table**: how the Faultline
   card, today made from a canonical CVE, carries an issue that has none.
   **Part 1 built 2026-12-08** (EDR section 20): the issue and its identifiers in Governance,
-  cards unchanged. An issue with no CVE arrives with report intake (part 2).
+  cards unchanged. An issue with no CVE arrives with report intake (part 2). VM check of part 1
+  passed 2026-12-08 (EDR 20.5).
 - [ ] 9.6 **Correlation is a person's act** (D12, owner P-7): every join of a source record into a
   Security Issue is approved by a person — **no automatic join, also not when an advisory names
   its CVE**. A source-stated link is **evidence**: recorded as that source's assertion, raising a
