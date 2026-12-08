@@ -5315,12 +5315,33 @@ Part 2 of I9 is customer report intake (D15) with its outcomes and the completio
 | `TestPSIRTReports_API`, `_Refusals`, `_Gates`, the dashboard gate test | The routes and their errors (400, 404, 409 for an absorbed issue or an existing case, 503 when not wired), the filed-but-case-failed reply, admin only for the writes |
 | `TestPSIRTReport_Store`, `TestPSIRTReport_Refusals`, `TestMigration_PSIRTReports` | Over Postgres: filing in one transaction, a held report refused, the queue, meeting only open obligations, the case of an issue up the merges, duplicates; migration 36 down and up |
 
-### 21.5 VM check (part 2) — pending
+### 21.5 VM check (part 2) — passed 2026-12-08
 
-Owner runs it after the merge: migration 36; a test report filed as new (its case opens); the
-possible duplicates for its release; a second report filed onto an issue with no case (it
-waits in the queue); the case opened on that issue (the queue empties); and one outcome
-recorded. Results go here.
+Run by the owner on the test VM after the merge: rebuild, restart Governance and the
+dashboard, then the filings and the outcome through the API with the admin key, on one release
+and one component that an engine match already holds in a case.
+
+| Check | Expected | Seen |
+| --- | --- | --- |
+| Governance migration | 36, not dirty | 36, not dirty |
+| Possible duplicates for the release and component | at least one issue, with why | 4 issues: one by component and release, three by release |
+| A test report filed as new | `new_case`, nothing unplaced, a case with one report exposure | `new_case`, nothing unplaced, a case in intake, exposure `<report>.1` with evidence `report` on the release and component |
+| A second report onto that issue, naming an unknown release and a component | `attached`, both kept as unplaced | `attached`; unplaced: the release (not known to the Registry) and the component (no release named) |
+| The case-required queue and the obligations of the issue | queue without the issue; 2 obligations, both met by the case | queue 0; 2 rows, both met by the case |
+| Opening the case of the issue again | 409 | 409 |
+| `disproved` with a reason on the first report exposure | recorded by the admin key; the exposure kept and no longer in force | `disproved`, by the admin key, not in force |
+| The case history | opened, report attached twice, the outcome | opened, workstream added, exposure added, `report_attached` twice, `report_outcome` disproved |
+| Errors in the Governance log | none | none |
+
+Note: the first report was filed on a case's engine-matched component, but its own case reads
+no CVE, so the engine had nothing to confirm there; confirmation is proved by the tests
+(`TestReport_ConfirmedByTheEngine`). The second check was made on an issue that already had a
+case; the branch "issue with no case → queue → a person opens the case" is proved by the tests
+only, because every issue on the VM has a case. The test case stays open on the VM.
+
+**Reading.** Filing, placement through the Registry, the obligation met by the case, the
+refusal of a second case and a person's outcome all work on the estate. Part 2 is done; part 3
+is the disposition codes (F2), consolidation (D14) and the case events (F1, O10).
 
 ## Appendix A — Review record
 
