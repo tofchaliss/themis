@@ -445,6 +445,11 @@ configuration. (6) User guide and FAQ links at the top right.
 **API.** One additive field, `build`, on the dashboard's own `/whoami` (not proxied, no node
 API changes); an older dashboard states none and the page says so.
 
+**Realization (2026-12-08).** Built in #324. The owner then found the Settings gear left the
+screen on long pages (the whole document scrolled and the rail stretched); #325 made the shell
+one screen high so only `main` scrolls. Both merged; the owner checked both on the VM the same
+day ("done").
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and
