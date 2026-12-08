@@ -5502,10 +5502,26 @@ context.
 - Communication: the two kinds are recorded only on a route, fail closed with no subject, the
   reopened and closed types are out of interest, and the cards' text and links.
 
-### 23.5 VM check (part 3b) — pending
+### 23.5 VM check (part 3b) — passed 2026-12-08
 
-Owner runs it after the merge: the four rows in the outbox for a test case (opened, closed,
-reopened) and one required row; the two routes set; one Teams card for each.
+Run by the owner on the test VM after PR 328 merged. The routes `psirt_case_opened=teams-sec`
+and `psirt_case_required=teams-sec` are now on there (a copy of the env file before them is
+`communication.env.bak-i9-3b`).
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Case events already in the outbox before the test | 4 (the block had been run once before; the routes were already set) |
+| 2 | A test report filed as a new issue | 201, its case opened |
+| 3 | Owner, close, reopen | 200, 200, 200 |
+| 4 | The case's events | `psirt_case_opened` version 1, `psirt_case_closed` version 4 (`no_exposure_confirmed`), `psirt_case_reopened` version 5 (cause `person`); each with its pinned `.v1` schema ref. The versions are the history rows: 2 and 3 were the owner and the report, which tell nothing |
+| 5 | Closed again | 200; per type: opened 1, closed 2, reopened 1 (one per transition, none repeated) |
+| 6 | Communication | one webhook intent, `psirt_case_opened` to `teams-sec`, delivered on the first attempt; the closings and the reopening told nobody (O10) |
+| 7 | Governance and Communication errors | none |
+
+The `sent` column read false in check 4 because the relay had not run in the second between the
+writes and the read; the delivered card in check 6 shows the events crossed the bus. The
+required event was not exercised on the VM (it has no issue without a case); its tests are in
+23.4. The test case is closed.
 
 ## Appendix A — Review record
 
