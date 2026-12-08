@@ -16,6 +16,7 @@ import (
 
 	"github.com/themis-project/themis/internal/knowledge/adapters/evidence"
 	"github.com/themis-project/themis/internal/knowledge/adapters/feed"
+	"github.com/themis-project/themis/internal/knowledge/adapters/governance"
 	knhttp "github.com/themis-project/themis/internal/knowledge/adapters/http"
 	"github.com/themis-project/themis/internal/knowledge/adapters/inbound"
 	"github.com/themis-project/themis/internal/knowledge/adapters/registry"
@@ -153,6 +154,14 @@ type Knowledge struct {
 	// about the stored records NVD left without a score or names. nil unless the ingest
 	// worker is on; the composition root runs its loop.
 	PSIRTEnrich *app.PSIRTEnrichService
+	// PSIRTRetain prunes the PSIRT index rows nothing points at once they are older than the
+	// retention (EDR-PSIRT-02 O1, O5; PSIRT-RETAIN-1). nil unless a Governance URL is set and
+	// the retention is on: without Governance's references nothing may be pruned.
+	PSIRTRetain *app.PSIRTRetainService
+	// PSIRTHistory is the operator-started history run of the NVD ingest worker; nil unless
+	// THEMIS_PSIRT_HISTORY_FROM names a day and the worker is on. The composition root runs it
+	// in the worker's own loop, after each run, so the two walks never write at once.
+	PSIRTHistory *app.PSIRTHistoryService
 }
 
 // RediscoveryConfig tunes the KN-RECOR-1 sweep. Zero values select the app defaults
@@ -255,6 +264,14 @@ type PSIRTConfig struct {
 	// call, and the ingest switch is the operator's opt-in for those on the PSIRT path. A
 	// person's check fetches either way: the person is the opt-in.
 	GatherLimit int
+	// GovernanceURL is Governance's read API, asked what its Security Issues and cases point at
+	// before anything is pruned (PSIRT-RETAIN-1). "" → no retention.
+	GovernanceURL string
+	// RetainMonths is how long an index row nothing points at is kept (O1: 13). 0 → no retention.
+	RetainMonths int
+	// HistoryFrom starts the operator's history run back to that day (O6; PSIRT-BACKFILL-1).
+	// Zero → none. It runs only while IngestEnabled.
+	HistoryFrom time.Time
 }
 
 // RockyConfig configures the optional Rocky errata feeds (GUI-5, EDR-VEX-01 D11; KN-MODULE-4).
@@ -532,6 +549,11 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		kn.PSIRTIngest = app.NewPSIRTIngestService(feed.NVDSourceName,
 			feed.NewNVDWorldSource(feed.NewNVDClient(nvd.BaseURL, nvd.APIKey, nvd.HTTP)),
 			st, sysClock{}, psirt.BackfillDays, psirt.ReconcileLookbackDays)
+		if !psirt.HistoryFrom.IsZero() {
+			// The operator-started history run (PSIRT-BACKFILL-1 + PSIRT-IDENTITY-BACKFILL-1):
+			// NVD's publish walk back to the named day, and CVE.org's records asked again.
+			kn.PSIRTHistory = app.NewPSIRTHistoryService(kn.PSIRTIngest, st, feed.CVEOrgSourceName, psirt.HistoryFrom, 0)
+		}
 		if psirt.RedHatAdvisories {
 			// The list cannot be walked by change date, so only the publish walk runs and
 			// the daily reconcile reaches further back (WithoutChangesWalk).
@@ -542,6 +564,10 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 		// The enrichment queue (I2): CVE.org is asked in the background, one record at a time.
 		kn.PSIRTEnrich = app.NewPSIRTEnrichService(feed.CVEOrgSourceName,
 			feed.NewCVEOrgClient(psirt.CVEOrgURL, psirt.HTTP), st, sysClock{}, psirt.EnrichLimit)
+	}
+	if strings.TrimSpace(psirt.GovernanceURL) != "" && psirt.RetainMonths > 0 {
+		refs := governance.NewClient(psirt.GovernanceURL, psirt.HTTP).WithAPIKey(readAPIKey)
+		kn.PSIRTRetain = app.NewPSIRTRetainService(refs, st, sysClock{}, psirt.RetainMonths)
 	}
 	if cveorg.Enabled {
 		kn.CVEOrg = app.NewCVEOrgEnrichmentService(feed.NewCVEOrgClient(cveorg.BaseURL, cveorg.HTTP), st, ratings)

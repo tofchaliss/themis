@@ -111,6 +111,9 @@ type config struct {
 	psirtGatherLimit   int           // THEMIS_PSIRT_GATHER_LIMIT — how many CVE cards one background pass fetches for PSIRT matches whose strength fetches by itself: "Same package" and "Confirmed name" (EDR-PSIRT-02 D5, step I4 part 2; default 20; "0" or "off" = no automatic fetch). Each fetch asks every gather source (NVD, Red Hat) once for one CVE. It runs only with THEMIS_PSIRT_INGEST_ENABLED=1, the opt-in for outbound calls on the PSIRT path. A person's "Check" of a name-only match fetches whatever this says. A CVE no source has yet is asked again after 12h, then at doubling waits up to 7 days; a source that failed after 15m, doubling up to 12h.
 	psirtWarmInterval  time.Duration // THEMIS_PSIRT_WARM_INTERVAL — how often Knowledge prepares the answer of the Overview's opening view of the PSIRT alert ahead of a page read (default 4m; "0" or "off" disables; backlog PSIRT-COLD-READ-1). Keep it under 5m, which is how long an answer is kept; a longer period leaves gaps in which the first reader computes it.
 	psirtMatchInterval time.Duration // THEMIS_PSIRT_MATCH_INTERVAL — how often the background matching walks the product inventories, ties the world index to their components and stores each tie with its strength (EDR-PSIRT-02 I3; default 10m; "0" or "off" disables — the alert then shows only the ties an earlier pass stored and says estate_unavailable). It reads Registry (THEMIS_REGISTRY_URL) and Evidence with THEMIS_API_KEY and writes only Knowledge's own tables.
+	governanceURL      string        // THEMIS_GOVERNANCE_URL — Governance read-API base URL, asked what its Security Issues and cases point at before the PSIRT index is pruned (PSIRT-RETAIN-1; default "http://localhost:8083"; empty ⇒ nothing is ever pruned). Reads with THEMIS_API_KEY.
+	psirtRetainMonths  int           // THEMIS_PSIRT_RETAIN_MONTHS — how many months a PSIRT index row nothing points at is kept (EDR-PSIRT-02 O1; default 13; "0" or "off" keeps everything). Once a day a pass removes the source records whose last activity (published, modified or last read) is older, with every version, and the index lines only they name — never a line with a tie, a card, a card fetch, or a CVE or advisory a Security Issue or case points at, nor a record that names one. When Governance cannot be asked the pass removes nothing.
+	psirtHistoryFrom   time.Time     // THEMIS_PSIRT_HISTORY_FROM — a day (YYYY-MM-DD) starts the operator's one-time history run (EDR-PSIRT-02 O6; PSIRT-BACKFILL-1, PSIRT-IDENTITY-BACKFILL-1). Runs only with THEMIS_PSIRT_INGEST_ENABLED=1, after each worker run: first every stored CVE.org record is put back into the enrichment queue once (so its package identity is stored), then NVD is read back from the oldest stored day to this day, one day slice at a time, newest first, 60 days per run and the next run a minute later until the day is reached. Its progress line is "psirt history run". Empty (the default) or unreadable ⇒ no history run; a day already covered does nothing.
 	psirtPollInterval  time.Duration // THEMIS_PSIRT_POLL_INTERVAL — Go duration between worker runs (default 12h; falls back to 12h if unparseable). A failed run is tried again sooner, from one minute doubling up to this.
 
 	alpineEnabled      bool          // THEMIS_ALPINE_ENABLED=1 — enable the scheduled Alpine secdb feed (branch-DB fetch, fixed apk version bounds folded onto already-carded CVEs; EDR-VEX-01 D7; default off).
@@ -199,6 +202,9 @@ func loadConfig() config {
 		psirtWarmInterval:  loopInterval(os.Getenv("THEMIS_PSIRT_WARM_INTERVAL"), defaultPSIRTWarmInterval),
 		psirtMatchInterval: loopInterval(os.Getenv("THEMIS_PSIRT_MATCH_INTERVAL"), defaultPSIRTMatchInterval),
 		psirtPollInterval:  parseDurationDefault(os.Getenv("THEMIS_PSIRT_POLL_INTERVAL"), 12*time.Hour),
+		governanceURL:      envDefault("THEMIS_GOVERNANCE_URL", "http://localhost:8083"),
+		psirtHistoryFrom:   historyDay(os.Getenv("THEMIS_PSIRT_HISTORY_FROM")),
+		psirtRetainMonths:  envCountOrOff("THEMIS_PSIRT_RETAIN_MONTHS", app.DefaultPSIRTRetainMonths),
 
 		alpineEnabled:      os.Getenv("THEMIS_ALPINE_ENABLED") == "1",
 		alpineURL:          os.Getenv("THEMIS_ALPINE_URL"),
@@ -336,6 +342,9 @@ func main() {
 		PollInterval:          cfg.psirtPollInterval,
 		EnrichLimit:           cfg.psirtEnrichLimit,
 		GatherLimit:           cfg.psirtGatherLimit,
+		GovernanceURL:         cfg.governanceURL,
+		RetainMonths:          cfg.psirtRetainMonths,
+		HistoryFrom:           cfg.psirtHistoryFrom,
 	})
 
 	// Whether the Evidence read seam carries a credential is the difference between a working
@@ -482,7 +491,12 @@ func main() {
 	// THEMIS_PSIRT_INGEST_ENABLED=1 — and said so either way, because "not fed" and "nothing
 	// published" must not look alike.
 	if kn.PSIRTIngest != nil {
-		go psirtIngestLoop(kn.PSIRTIngest, "psirt-nvd", cfg.psirtPollInterval, logger.Component("psirt-ingest"))
+		go psirtIngestLoop(kn.PSIRTIngest, kn.PSIRTHistory, "psirt-nvd", cfg.psirtPollInterval, logger.Component("psirt-ingest"))
+		if kn.PSIRTHistory != nil {
+			logger.Info("psirt history run enabled", observability.String("back_to", cfg.psirtHistoryFrom.Format("2006-01-02")))
+		} else if raw := strings.TrimSpace(os.Getenv("THEMIS_PSIRT_HISTORY_FROM")); raw != "" {
+			logger.Warn("THEMIS_PSIRT_HISTORY_FROM is not a day (YYYY-MM-DD); no history run", observability.String("value", raw))
+		}
 		logger.Info("psirt ingest worker enabled",
 			observability.String("interval", cfg.psirtPollInterval.String()),
 			observability.Int("backfill_days", cfg.psirtBackfillDays),
@@ -495,7 +509,7 @@ func main() {
 		// Vendor advisories as one more source (I7): its own opt-in, because it is another
 		// outbound host. A name the node does not know is said, never read as "off".
 		if kn.PSIRTAdvisories != nil {
-			go psirtIngestLoop(kn.PSIRTAdvisories, "psirt-redhat", cfg.psirtPollInterval, logger.Component("psirt-advisories"))
+			go psirtIngestLoop(kn.PSIRTAdvisories, nil, "psirt-redhat", cfg.psirtPollInterval, logger.Component("psirt-advisories"))
 			logger.Info("psirt vendor advisories enabled", observability.String("vendor", feed.RedHatAdvisorySourceName),
 				observability.String("interval", cfg.psirtPollInterval.String()))
 		} else {
@@ -530,6 +544,16 @@ func main() {
 		logger.Info("psirt matching enabled", observability.String("interval", cfg.psirtMatchInterval.String()))
 	} else {
 		logger.Info("psirt matching DISABLED — the PSIRT alert shows only the matches an earlier pass stored (THEMIS_PSIRT_MATCH_INTERVAL)")
+	}
+
+	// The retention of the PSIRT index (PSIRT-RETAIN-1): once a day, and only with Governance's
+	// references in hand.
+	if kn.PSIRTRetain != nil {
+		go psirtRetainLoop(kn.PSIRTRetain, logger.Component("psirt-retain"))
+		logger.Info("psirt index retention enabled", observability.Int("months", cfg.psirtRetainMonths),
+			observability.String("governance_url", cfg.governanceURL))
+	} else {
+		logger.Info("psirt index retention DISABLED — nothing is pruned (THEMIS_PSIRT_RETAIN_MONTHS, THEMIS_GOVERNANCE_URL)")
 	}
 
 	// The answer of the Overview's opening view is prepared ahead of a page read
@@ -931,7 +955,7 @@ func backfillLoop(source string, bf *app.BackfillService, health *app.FeedHealth
 // slice; it is tried again sooner (one minute, doubling up to the interval), never skipped.
 // Every run is logged, a quiet one included: "nothing new" and "stopped working" must not look
 // alike (the NVD-WATCH-1 reasoning).
-func psirtIngestLoop(svc *app.PSIRTIngestService, source string, interval time.Duration, logger *observability.Logger) {
+func psirtIngestLoop(svc *app.PSIRTIngestService, history *app.PSIRTHistoryService, source string, interval time.Duration, logger *observability.Logger) {
 	failures := 0
 	time.Sleep(20 * time.Second) // let the service settle before the first run
 	for {
@@ -956,8 +980,48 @@ func psirtIngestLoop(svc *app.PSIRTIngestService, source string, interval time.D
 			observability.Default().RecordFeedPoll(source, observability.FeedPollComplete)
 			observability.Default().RecordFeedRecords(source, observability.FeedRecordsFolded, rep.Created+rep.Revised)
 		}
-		time.Sleep(app.NextIngestDelay(interval, failures))
+		wait := app.NextIngestDelay(interval, failures)
+		// The history run goes after a good forward run, in the same loop, so the two walks
+		// never write at once; while days remain, the next run comes a minute later.
+		if history != nil && err == nil && psirtHistoryStep(history, logger) {
+			wait = time.Minute
+		}
+		time.Sleep(wait)
 	}
+}
+
+// psirtHistoryStep does one history run and writes its progress line. It reports whether days
+// remain (or the run failed and should be tried again soon).
+func psirtHistoryStep(history *app.PSIRTHistoryService, logger *observability.Logger) bool {
+	rep, err := history.RunOnce(context.Background())
+	fields := []observability.Field{
+		observability.String("back_to", rep.Target.Format("2006-01-02")),
+		observability.String("covered_from", rep.CoveredFrom.Format(time.RFC3339)),
+		observability.Int("days_left", rep.DaysLeft), observability.Int("slices", rep.Slices),
+		observability.Int("read", rep.Read), observability.Int("created", rep.Created), observability.Int("revised", rep.Revised),
+		observability.Int("cveorg_requeued", rep.IdentityRequeued),
+		observability.String("cveorg_requeued_at", rep.IdentityRequeuedAt.Format(time.RFC3339)),
+	}
+	switch {
+	case err != nil:
+		logger.Error("psirt history run failed; the covered start stays and the slice is read again", append(fields, observability.Err(err))...)
+		return true
+	case rep.Waiting:
+		return false
+	case rep.Slices > 0 || rep.IdentityRequeued > 0:
+		logger.Info("psirt history run", append(fields, observability.Bool("done", rep.Done))...)
+	}
+	return !rep.Done
+}
+
+// historyDay reads THEMIS_PSIRT_HISTORY_FROM: a day, YYYY-MM-DD. Empty or unreadable is zero
+// (no history run; the caller says so).
+func historyDay(raw string) time.Time {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}
+	}
+	return d
 }
 
 // advisoryVendors reads THEMIS_PSIRT_ADVISORIES: vendor names, comma-separated, in lower case,
@@ -1110,6 +1174,24 @@ const (
 // each with its error and a later due time, and is tried again after a wait that doubles from
 // one minute. A pass that asked about nothing is not logged: an empty queue every five minutes
 // is not news, and the queue length is on every alert read.
+// psirtRetainLoop prunes the PSIRT index once a day, the first time ten minutes after start. A
+// failed pass removed nothing (one transaction, or Governance unread) and waits for the next day.
+func psirtRetainLoop(svc *app.PSIRTRetainService, logger *observability.Logger) {
+	time.Sleep(10 * time.Minute)
+	for {
+		rep, err := svc.RunOnce(context.Background())
+		if err != nil {
+			logger.Error("psirt retention pass failed; nothing was pruned", observability.Err(err))
+		} else {
+			logger.Info("psirt retention pass complete",
+				observability.String("cutoff", rep.Cutoff.Format(time.RFC3339)),
+				observability.Int("records_removed", rep.Records), observability.Int("versions_removed", rep.Statements),
+				observability.Int("lines_removed", rep.Lines))
+		}
+		time.Sleep(24 * time.Hour)
+	}
+}
+
 func psirtEnrichLoop(svc *app.PSIRTEnrichService, limit int, logger *observability.Logger) {
 	const source = "psirt-cveorg"
 	failures := 0
@@ -1122,6 +1204,11 @@ func psirtEnrichLoop(svc *app.PSIRTEnrichService, limit int, logger *observabili
 			observability.Int("done", rep.Done), observability.Int("recheck_later", rep.Recheck),
 			observability.Int("stored_new", rep.Created), observability.Int("stored_revised", rep.Revised),
 			observability.Int("still_waiting", rep.Waiting),
+		}
+		// The queue gauge follows every pass that could count the queue, empty ones included
+		// (PSIRT-ENRICH-METRIC-1); a pass that could not count leaves the last value.
+		if err == nil || rep.Queue != (app.EnrichCounts{}) {
+			observability.Default().SetPSIRTEnrichQueue(rep.Queue.Pending, rep.Queue.Recheck, rep.Queue.Failing)
 		}
 		wait := psirtEnrichIdle
 		switch {

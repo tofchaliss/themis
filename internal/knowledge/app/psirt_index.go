@@ -412,6 +412,9 @@ func (s *WorldIndexService) state(ctx context.Context) ([]SourceCoverage, *Enric
 		return c
 	}
 	for _, cp := range cps {
+		if cp.Walk != WalkPublished && cp.Walk != WalkModified {
+			continue // a marker, such as the history run's WalkIdentityRecheck: no coverage
+		}
 		c := get(cp.Source)
 		if cp.Walk == WalkPublished {
 			c.CoveredFrom, c.CoveredUpTo = cp.CoveredFrom, cp.CoveredUpTo

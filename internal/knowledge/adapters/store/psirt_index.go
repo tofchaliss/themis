@@ -297,6 +297,28 @@ func (s *Store) SaveIngestCheckpoint(ctx context.Context, cp app.IngestCheckpoin
 	return err
 }
 
+// ExtendIngestCheckpointBack moves a walk's covered start back to from, for the history run
+// (PSIRT-BACKFILL-1); it never moves it forward, and the upper bound is untouched.
+func (s *Store) ExtendIngestCheckpointBack(ctx context.Context, source string, walk app.IngestWalk, from time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE psirt_ingest_checkpoints
+		   SET covered_from = LEAST(covered_from, $3), updated_at = now()
+		 WHERE source = $1 AND walk = $2`, source, string(walk), from.UTC())
+	return err
+}
+
+// RequeueForEnrichment puts every current record of source that is not waiting back into the
+// enrichment queue, due now, for the history run's identity step (PSIRT-IDENTITY-BACKFILL-1).
+// Only Themis's own observation columns move; no history row is written.
+func (s *Store) RequeueForEnrichment(ctx context.Context, source string) (int, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE psirt_source_statements
+		   SET enrichment_state = 'pending', enrichment_next_at = NULL, enrichment_failures = 0, enrichment_error = ''
+		 WHERE source = $1 AND superseded_at IS NULL AND enrichment_state NOT IN ('pending', 'recheck')`, source)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // IngestCheckpoints returns every checkpoint, by source then walk.
 func (s *Store) IngestCheckpoints(ctx context.Context) ([]app.IngestCheckpoint, error) {
 	rows, err := s.pool.Query(ctx, `SELECT source, walk, covered_from, covered_up_to FROM psirt_ingest_checkpoints ORDER BY source, walk`)

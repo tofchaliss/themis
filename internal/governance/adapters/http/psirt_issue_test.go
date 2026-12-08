@@ -19,11 +19,12 @@ import (
 // memIssueStore is the issue store in memory, with the two rules the real one keeps: an
 // identifier is in force on one issue at a time, and an issue is absorbed once at a time.
 type memIssueStore struct {
-	issues map[domain.IssueID]domain.Issue
-	merges []domain.IssueMerge
-	cases  *memCaseStore
-	seq    int64
-	err    error
+	issues  map[domain.IssueID]domain.Issue
+	merges  []domain.IssueMerge
+	cases   *memCaseStore
+	seq     int64
+	err     error
+	refsErr error
 }
 
 func (m *memIssueStore) holder(kind, key string) (domain.IssueID, bool) {
@@ -130,6 +131,22 @@ func (m *memIssueStore) IssueCases(_ context.Context, ids []domain.IssueID) ([]a
 		}
 	}
 	return out, nil
+}
+
+func (m *memIssueStore) References(context.Context) (app.PSIRTReferences, error) {
+	if m.refsErr != nil {
+		return app.PSIRTReferences{}, m.refsErr
+	}
+	var refs app.PSIRTReferences
+	for _, i := range m.issues {
+		for _, id := range i.Identifiers {
+			if id.InForce() && id.Kind == domain.IdentifierAdvisory {
+				refs.Advisories = append(refs.Advisories, app.AdvisoryRef{Source: id.Source, Key: id.Key})
+			}
+		}
+		refs.CVEs = append(refs.CVEs, i.CVEs()...)
+	}
+	return refs, nil
 }
 
 func (m *memIssueStore) IssueCVEs(_ context.Context, id domain.IssueID) ([]string, error) {
@@ -413,5 +430,29 @@ func TestSecurityIssue_Gates(t *testing.T) {
 		if s, _ := call(t, http.MethodGet, admin.URL+path, nil); s != http.StatusInternalServerError {
 			t.Errorf("store down %s = %d, want 500", path, s)
 		}
+	}
+}
+
+// GET /psirt/references (PSIRT-RETAIN-1): the CVEs and advisories the issues hold in force, for
+// Knowledge's retention; a split identifier is no longer listed.
+func TestIssue_References(t *testing.T) {
+	fx := newIssueFixture()
+	at := fixedClock{}.Now()
+	fx.issues.issues["iss-1"] = domain.Issue{ID: "iss-1", Identifiers: []domain.IssueIdentifier{
+		{Kind: domain.IdentifierCVE, Key: "CVE-2026-0001", Founding: true},
+		{Kind: domain.IdentifierAdvisory, Key: "ADV-1", Source: "redhat"},
+		{Kind: domain.IdentifierAdvisory, Key: "ADV-2", Source: "redhat", EndedBy: "key:a", EndedAt: at},
+	}}
+	srv := fx.serve(t, []string{"read"}, true)
+	s, b := call(t, http.MethodGet, srv.URL+"/psirt/references", nil)
+	if s != http.StatusOK || string(b) != `{"advisories":[{"key":"ADV-1","source":"redhat"}],"cves":["CVE-2026-0001"]}`+"\n" {
+		t.Fatalf("references = %d %s", s, b)
+	}
+	if s, _ := call(t, http.MethodGet, fx.serve(t, []string{"read"}, false).URL+"/psirt/references", nil); s != http.StatusServiceUnavailable {
+		t.Errorf("not wired = %d, want 503", s)
+	}
+	fx.issues.refsErr = errors.New("db down")
+	if s, _ := call(t, http.MethodGet, srv.URL+"/psirt/references", nil); s != http.StatusInternalServerError {
+		t.Errorf("store down = %d, want 500", s)
 	}
 }

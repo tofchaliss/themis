@@ -215,6 +215,22 @@ func (m *memIssues) IssueCases(_ context.Context, ids []domain.IssueID) ([]app.C
 	return out, nil
 }
 
+func (m *memIssues) References(context.Context) (app.PSIRTReferences, error) {
+	if err := m.fail["refs"]; err != nil {
+		return app.PSIRTReferences{}, err
+	}
+	var refs app.PSIRTReferences
+	for _, i := range m.issues {
+		for _, id := range i.Identifiers {
+			if id.InForce() && id.Kind == domain.IdentifierAdvisory {
+				refs.Advisories = append(refs.Advisories, app.AdvisoryRef{Source: id.Source, Key: id.Key})
+			}
+		}
+		refs.CVEs = append(refs.CVEs, i.CVEs()...)
+	}
+	return refs, nil
+}
+
 func (m *memIssues) IssueCVEs(_ context.Context, id domain.IssueID) ([]string, error) {
 	if err := m.fail["cves"]; err != nil {
 		return nil, err
@@ -627,4 +643,22 @@ func (r *racyIssues) IssueByIdentifier(ctx context.Context, kind, key string) (d
 		return "", false, errIssueDB
 	}
 	return r.memIssues.IssueByIdentifier(ctx, kind, key)
+}
+
+// References passes the store's answer through (PSIRT-RETAIN-1).
+func TestIssue_References(t *testing.T) {
+	st := newMemIssues()
+	st.issues["iss-1"] = domain.Issue{ID: "iss-1", Identifiers: []domain.IssueIdentifier{
+		{Kind: domain.IdentifierCVE, Key: "CVE-2026-0001", Founding: true},
+		{Kind: domain.IdentifierAdvisory, Key: "ADV-1", Source: "redhat"},
+	}}
+	svc := app.NewIssueService(st, fixedClock{})
+	refs, err := svc.References(context.Background())
+	if err != nil || len(refs.CVEs) != 1 || refs.CVEs[0] != "CVE-2026-0001" || len(refs.Advisories) != 1 || refs.Advisories[0] != (app.AdvisoryRef{Source: "redhat", Key: "ADV-1"}) {
+		t.Fatalf("references = %+v, %v", refs, err)
+	}
+	st.fail["refs"] = errors.New("db down")
+	if _, err := svc.References(context.Background()); err == nil {
+		t.Fatal("a store failure must be returned")
+	}
 }

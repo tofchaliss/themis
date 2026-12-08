@@ -366,3 +366,19 @@ func TestNVDClient_UnpacedEndpointIssuesRequestsImmediately(t *testing.T) {
 		t.Fatalf("took %v for %d unpaced requests — pacing must not apply off the public endpoint", d, len(slices))
 	}
 }
+
+// KN-NVD-PACE-1: every client of one base URL and key shares one pacer, so together they stay
+// inside NVD's budget; another key or another endpoint is paced on its own.
+func TestNVDClients_ShareOnePacerPerKey(t *testing.T) {
+	a := feed.NewNVDClient("", "k", nil)
+	b := feed.NewNVDClient(feed.NVDBaseURL+"/", "k", nil)
+	if !feed.SharesNVDPacerForTest(a, b) {
+		t.Error("two clients of the same endpoint and key must share a pacer")
+	}
+	if feed.SharesNVDPacerForTest(a, feed.NewNVDClient("", "other", nil)) {
+		t.Error("another key has a budget of its own")
+	}
+	if feed.SharesNVDPacerForTest(a, feed.NewNVDClient("https://nvd.internal.example", "k", nil)) {
+		t.Error("another endpoint is paced on its own")
+	}
+}

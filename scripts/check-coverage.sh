@@ -41,6 +41,7 @@ declare -a infra_pkgs=(
 	knowledge/adapters/store
 	knowledge/adapters/evidence
 	knowledge/adapters/registry
+	knowledge/adapters/governance
 	knowledge/adapters/inbound
 	knowledge/adapters/vex
 	knowledge/adapters/http

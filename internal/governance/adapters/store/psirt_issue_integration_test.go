@@ -294,6 +294,24 @@ func TestSecurityIssue_ExposurePerCVE(t *testing.T) {
 	if ex := got.Workstreams[0].Exposures; len(ex) != 2 || ex[0].CVE != "CVE-2026-0001" || ex[1].CVE != "CVE-2026-0004" || ex[1].FindingID != "f2" {
 		t.Fatalf("exposures = %+v", ex)
 	}
+
+	// PSIRT-RETAIN-1: the references hold the case's CVE, the exposure's CVE and a joined
+	// advisory; a split advisory is released.
+	mustJoin(t, st, "case-1", domain.IdentifierAdvisory, "ADV-1")
+	split := mustJoin(t, st, "case-1", domain.IdentifierAdvisory, "ADV-2")
+	issue := mustGetIssue(t, st, "case-1")
+	ended, err := issue.Split(split.Seq, "not the same", "key:k-1", caseMinute(30))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EndIdentifier(context.Background(), "case-1", ended); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := st.References(context.Background())
+	if err != nil || len(refs.CVEs) != 2 || refs.CVEs[0] != "CVE-2026-0001" || refs.CVEs[1] != "CVE-2026-0004" ||
+		len(refs.Advisories) != 1 || refs.Advisories[0] != (app.AdvisoryRef{Source: "person", Key: "ADV-1"}) {
+		t.Fatalf("references = %+v, %v", refs, err)
+	}
 }
 
 // Migration 35 goes down and comes back: a case written before issues existed gets an issue

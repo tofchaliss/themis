@@ -222,6 +222,8 @@ func TestWorldIndex_CoverageIsStatedPerSource(t *testing.T) {
 			{Source: "vendor-a", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: day(8)},
 			{Source: "vendor-b", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: now},
 			{Source: "vendor-c", Walk: app.WalkPublished, CoveredFrom: day(1), CoveredUpTo: day(1)},
+			// The history run's marker is no coverage: "marker-only" must not be listed.
+			{Source: "marker-only", Walk: app.WalkIdentityRecheck, CoveredFrom: day(2), CoveredUpTo: day(2)},
 		},
 		health: []app.IngestHealth{
 			{Source: "nvd", LastSuccessAt: now.Add(-time.Hour)},

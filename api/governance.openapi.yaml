@@ -617,6 +617,26 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/references:
+    get:
+      operationId: getPSIRTReferences
+      summary: >-
+        What the Security Issues and their cases point at, for Knowledge's retention of the PSIRT
+        index (EDR-PSIRT-02 O1, O5; PSIRT-RETAIN-1): every CVE an issue holds in force, every CVE
+        a case or one of its exposures was ever about, and every advisory an issue holds in force.
+        A source record that names one of them is never pruned. A split releases an identifier;
+        a case never does. Read-only, any key.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTReferences'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/issues/{issueId}:
     get:
       operationId: getSecurityIssue
@@ -4289,6 +4309,28 @@ components:
           type: string
           format: date-time
         held_by:
+          type: string
+    PSIRTReferences:
+      type: object
+      required: [cves, advisories]
+      properties:
+        cves:
+          type: array
+          description: CVE ids, sorted, each once.
+          items:
+            type: string
+        advisories:
+          type: array
+          description: Advisories by the source that published them and their id, sorted.
+          items:
+            $ref: '#/components/schemas/PSIRTAdvisoryRef'
+    PSIRTAdvisoryRef:
+      type: object
+      required: [source, key]
+      properties:
+        source:
+          type: string
+        key:
           type: string
     SecurityIssueView:
       type: object

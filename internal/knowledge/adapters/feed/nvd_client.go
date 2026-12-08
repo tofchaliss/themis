@@ -102,9 +102,11 @@ type NVDClient struct {
 	// nvdMaxPages, so a poll made at most 10 requests and the truncation that made it wrong
 	// was ALSO, accidentally, keeping it inside the rate limit. Walking a 120-day window in
 	// 24-hour slices makes a few hundred requests, which NVD will not serve back-to-back.
-	mu      sync.Mutex
-	minGap  time.Duration
-	lastReq time.Time
+	//
+	// The pacer is SHARED by every client of one base URL and key (KN-NVD-PACE-1): the budget
+	// is NVD's per key, and the enrichment, the gather, the latest-published read, discovery and
+	// the PSIRT worker each build a client, so a gap kept per client let them together pass it.
+	pacer *nvdPacer
 }
 
 // NewNVDClient builds a client against the NVD base URL (default NVDBaseURL). An empty
@@ -120,9 +122,38 @@ func NewNVDClient(baseURL, apiKey string, hc *http.Client) *NVDClient {
 	key := strings.TrimSpace(apiKey)
 	return &NVDClient{
 		baseURL: strings.TrimRight(baseURL, "/"), apiKey: key, http: hc,
-		minGap: nvdMinRequestGap(key, baseURL),
+		pacer: sharedNVDPacer(strings.TrimRight(baseURL, "/"), key),
 	}
 }
+
+// nvdPacer spaces the requests of every client that shares it.
+type nvdPacer struct {
+	mu      sync.Mutex
+	minGap  time.Duration
+	lastReq time.Time
+}
+
+// nvdPacers holds one pacer per (base URL, key), for the life of the process.
+var nvdPacers = struct {
+	mu sync.Mutex
+	m  map[string]*nvdPacer
+}{m: map[string]*nvdPacer{}}
+
+// sharedNVDPacer is the pacer of a base URL and key, made on first use.
+func sharedNVDPacer(baseURL, apiKey string) *nvdPacer {
+	nvdPacers.mu.Lock()
+	defer nvdPacers.mu.Unlock()
+	k := baseURL + "\x00" + apiKey
+	p, ok := nvdPacers.m[k]
+	if !ok {
+		p = &nvdPacer{minGap: nvdMinRequestGap(apiKey, baseURL)}
+		nvdPacers.m[k] = p
+	}
+	return p
+}
+
+// SharesNVDPacerForTest reports whether two clients are paced together.
+func SharesNVDPacerForTest(a, b *NVDClient) bool { return a.pacer == b.pacer }
 
 // nvdMinRequestGap is the minimum spacing between requests, derived from NVD's published rolling
 // 30-second budget with a margin: 50 requests with a key, 5 without. Deriving it from the key
@@ -151,16 +182,17 @@ func NVDRequestGapForTest(apiKey, baseURL string) time.Duration {
 // cancellation, so a shutdown or a timeout during a long walk aborts promptly instead of
 // sleeping through it.
 func (c *NVDClient) pace(ctx context.Context) error {
-	c.mu.Lock()
+	p := c.pacer
+	p.mu.Lock()
 	wait := time.Duration(0)
 	now := time.Now()
-	if !c.lastReq.IsZero() {
-		if elapsed := now.Sub(c.lastReq); elapsed < c.minGap {
-			wait = c.minGap - elapsed
+	if !p.lastReq.IsZero() {
+		if elapsed := now.Sub(p.lastReq); elapsed < p.minGap {
+			wait = p.minGap - elapsed
 		}
 	}
-	c.lastReq = now.Add(wait)
-	c.mu.Unlock()
+	p.lastReq = now.Add(wait)
+	p.mu.Unlock()
 
 	if wait <= 0 {
 		return nil
