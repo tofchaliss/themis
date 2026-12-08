@@ -75,6 +75,7 @@ var adminWrites = []string{
 	"/api/knowledge/psirt/bulletins", "/api/knowledge/psirt/aliases", "/api/knowledge/psirt/checks", "/api/knowledge/verdict-fence",
 	"/api/knowledge/psirt/associations",
 	"/api/governance/psirt/cases", "/api/governance/psirt/triage", "/api/governance/psirt/case-rule",
+	"/api/governance/psirt/issues", "/api/governance/psirt/issue-merges",
 	"/api/communication/psirt-notices",
 }
 

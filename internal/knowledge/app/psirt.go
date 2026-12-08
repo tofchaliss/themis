@@ -412,3 +412,37 @@ func severityRank(sev value.Severity) int {
 		return 0
 	}
 }
+
+// PSIRTRecord is one source record in force that names a CVE, in that source's own words
+// (EDR-PSIRT-02 step I9). Own is true for the CVE's own record; false for a record that names
+// the CVE among others, such as a vendor advisory. Governance reads them to PROPOSE joins into
+// a Security Issue: a record naming a CVE is that source's statement, never a join (D12).
+type PSIRTRecord struct {
+	LineSource
+	Own bool
+}
+
+// Records lists the source records in force that name one CVE, the CVE's own records first,
+// then by source and id. A CVE the index does not hold answers none.
+func (s *PSIRTService) Records(ctx context.Context, cve string) ([]PSIRTRecord, error) {
+	listing, err := s.world.ListingOf(ctx, []string{cve})
+	if err != nil {
+		return nil, err
+	}
+	var out []PSIRTRecord
+	for _, l := range listing.Lines { // ListingOf answers the lines of the CVEs asked, and only those
+		for _, src := range l.Sources {
+			out = append(out, PSIRTRecord{LineSource: src, Own: strings.EqualFold(src.SourceID, cve)})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Own != out[j].Own {
+			return out[i].Own
+		}
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		return out[i].SourceID < out[j].SourceID
+	})
+	return out, nil
+}

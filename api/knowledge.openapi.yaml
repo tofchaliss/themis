@@ -261,6 +261,36 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/records:
+    get:
+      operationId: getPSIRTRecords
+      summary: >
+        The source records in force that name ONE CVE (EDR-PSIRT-02 step I9): the CVE's own
+        records (CVE.org, NVD) and every vendor advisory that names it, each with that source's
+        own words. Read by Governance to PROPOSE joins into a Security Issue (D12): a record
+        that names a CVE is that source's statement, never a join. Stored rows only, no source
+        asked. A CVE that is not in the world index answers an empty list. 400 when `cve` is
+        missing or not a CVE id; 503 when the alert is not wired; 502 when the records cannot
+        be read.
+      parameters:
+        - name: cve
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PSIRTRecords'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/associations/{id}/announce:
     post:
       operationId: reannouncePSIRTAssociation
@@ -1325,6 +1355,45 @@ components:
           type: string
         bulletin_url:
           type: string
+    PSIRTRecords:
+      type: object
+      required: [cve, records]
+      properties:
+        cve:
+          type: string
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTRecord'
+    PSIRTRecord:
+      type: object
+      required: [source, source_id, status, own]
+      description: One source record in force that names the CVE, in that source's own words.
+      properties:
+        source:
+          type: string
+          description: The source key, e.g. cveorg, nvd, redhat.
+        source_id:
+          type: string
+          description: The source's own id for the record. For the CVE's own record, the CVE id; for an advisory, its id.
+        own:
+          type: boolean
+          description: True when the record is the CVE's own record (its id is the CVE), false for a record that names the CVE among others, such as a vendor advisory.
+        status:
+          type: string
+        score:
+          type: number
+          format: double
+          description: That source's own score; absent when it states none.
+        severity:
+          type: string
+          description: That source's own severity word; absent when it states none.
+        published_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
     PSIRTAssociations:
       type: object
       required: [cve, ties]

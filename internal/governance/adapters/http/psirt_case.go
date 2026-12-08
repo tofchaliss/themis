@@ -78,10 +78,15 @@ func (h *Handler) ListPSIRTCases(w http.ResponseWriter, r *http.Request, params 
 		writeCaseErr(w, "cannot list PSIRT cases", err)
 		return
 	}
+	writeJSON(w, http.StatusOK, toCaseSummaries(list))
+}
+
+func toCaseSummaries(list []app.CaseSummary) []gen.PSIRTCaseSummary {
 	out := make([]gen.PSIRTCaseSummary, 0, len(list))
 	for _, c := range list {
 		v := gen.PSIRTCaseSummary{
-			Id: string(c.ID), Issue: gen.PSIRTIssue{Kind: gen.PSIRTIssueKind(c.Issue.Kind), Key: c.Issue.Key},
+			IssueId: optStr(string(c.IssueID)),
+			Id:      string(c.ID), Issue: gen.PSIRTIssue{Kind: gen.PSIRTIssueKind(c.Issue.Kind), Key: c.Issue.Key},
 			State: gen.PSIRTCaseSummaryState(c.State), Owner: c.Owner, OpenedHow: gen.PSIRTCaseSummaryOpenedHow(c.OpenedHow),
 			OpenedAt: c.OpenedAt, ClosedAt: timeptrIf(c.ClosedAt), UpdatedAt: c.UpdatedAt,
 			Workstreams: c.Workstreams, WorkstreamsNotDone: c.WorkstreamsNotDone, Exposures: c.Exposures, Findings: c.Findings,
@@ -92,7 +97,7 @@ func (h *Handler) ListPSIRTCases(w http.ResponseWriter, r *http.Request, params 
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
 // OpenPSIRTCase handles POST /psirt/cases.
@@ -390,7 +395,8 @@ func toCaseResult(c domain.Case, src app.CaseSources) gen.PSIRTCaseResult {
 
 func toCaseView(c domain.Case) gen.PSIRTCase {
 	v := gen.PSIRTCase{
-		Id: string(c.ID), Issue: gen.PSIRTIssue{Kind: gen.PSIRTIssueKind(c.Issue.Kind), Key: c.Issue.Key},
+		IssueId: optStr(string(c.IssueID)),
+		Id:      string(c.ID), Issue: gen.PSIRTIssue{Kind: gen.PSIRTIssueKind(c.Issue.Kind), Key: c.Issue.Key},
 		State: gen.PSIRTCaseState(c.State), Owner: c.Owner, Version: c.Version,
 		Opening: gen.PSIRTCaseOpening{
 			How: gen.PSIRTCaseOpeningHow(c.Opening.How), By: c.Opening.By, At: c.Opening.At, On: gen.PSIRTCaseOpeningOn(c.Opening.On),
@@ -417,7 +423,7 @@ func toCaseView(c domain.Case) gen.PSIRTCase {
 		}
 		for _, e := range ws.Exposures {
 			wv.Exposures = append(wv.Exposures, gen.PSIRTExposure{
-				ReleaseId: e.ReleaseID, ComponentKey: e.ComponentKey, ComponentName: optStr(e.ComponentName), ComponentPurl: optStr(e.ComponentPURL),
+				Cve: optStr(e.CVE), ReleaseId: e.ReleaseID, ComponentKey: e.ComponentKey, ComponentName: optStr(e.ComponentName), ComponentPurl: optStr(e.ComponentPURL),
 				Evidence: gen.PSIRTExposureEvidence(e.Evidence), VersionStatus: gen.PSIRTExposureVersionStatus(e.VersionStatus),
 				FindingId: optStr(string(e.FindingID)), InForce: e.InForce(), AddedAt: e.AddedAt, EndedAt: timeptrIf(e.EndedAt),
 			})

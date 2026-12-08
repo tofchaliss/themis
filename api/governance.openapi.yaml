@@ -552,6 +552,211 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
+  /psirt/issues:
+    get:
+      operationId: getSecurityIssueByCVE
+      summary: >-
+        The Security Issue that holds a CVE in force (EDR-PSIRT-02 D11, step I9), read as
+        GET /psirt/issues/{issueId} reads it. 404 when no issue holds the CVE: an issue is made
+        when a case is opened, so a CVE nobody opened a case on has none.
+      parameters:
+        - name: cve
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issues/{issueId}:
+    get:
+      operationId: getSecurityIssue
+      summary: >-
+        One Security Issue (EDR-PSIRT-02 D11, D12): every identifier it ever held with who
+        stated it, who joined it and why, the issue it was merged into (`root`), every issue of
+        that family, the merges, the cases, and the joins the sources PROPOSE. A proposal is a
+        source's statement (an advisory names a CVE of the issue) and joins nothing: a person
+        approves it with POST /psirt/issues/{issueId}/identifiers. `proposals_read` is false
+        when Knowledge could not be asked; an unread proposal is never "none".
+      parameters:
+        - $ref: '#/components/parameters/SecurityIssueId'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issues/{issueId}/identifiers:
+    post:
+      operationId: joinSecurityIssueIdentifier
+      summary: >-
+        Join one identifier (a CVE or a vendor advisory) into the issue: a person's act, admin
+        scope (D12). Nothing joins by itself, also not when an advisory names its CVE: that
+        statement is shown as a proposal, and this is its approval. The reason is required, and
+        the source that stated the identifier is kept beside it. 409 when the issue was merged into
+        another (act on that one), when the issue holds the identifier already, or when another
+        issue holds it: joining it from there is a merge of the two issues. A case of the issue
+        reads a joined CVE from its next refresh.
+      parameters:
+        - $ref: '#/components/parameters/SecurityIssueId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityIssueJoin'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issues/{issueId}/identifiers/{identifierId}/split:
+    post:
+      operationId: splitSecurityIssueIdentifier
+      summary: >-
+        Undo one join: the identifier is no longer the issue's (admin scope, D12). The row stays,
+        with who joined it, who split it, when and why. The identifier the issue was founded on
+        (the CVE its case was opened on) was never joined and is never split: 409.
+      parameters:
+        - $ref: '#/components/parameters/SecurityIssueId'
+        - name: identifierId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityIssueSplit'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issues/{issueId}/merges:
+    post:
+      operationId: mergeSecurityIssues
+      summary: >-
+        Record that another issue (`absorb`) is the same issue as this one: a person's act, admin
+        scope (D12). Nothing is moved: the absorbed issue keeps its identifiers and its case, and
+        every read follows the merge. When both issues have an open case, both stay open and both
+        are counted until a person consolidates them (D14, step I9 part 3). 409 when either issue
+        is already merged into another, or when the two are already one.
+      parameters:
+        - $ref: '#/components/parameters/SecurityIssueId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityIssueMergeInput'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /psirt/issue-merges/{mergeId}/split:
+    post:
+      operationId: splitSecurityIssueMerge
+      summary: >-
+        Undo a merge: both issues are as they were before it (admin scope, D12). The merge row
+        stays with who split it, when and why. Answers the issue that had been the survivor.
+      parameters:
+        - name: mergeId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityIssueSplit'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityIssueView'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /psirt/triage:
     get:
       operationId: listPSIRTTriage
@@ -1911,6 +2116,12 @@ paths:
           $ref: '#/components/responses/Problem'
 components:
   parameters:
+    SecurityIssueId:
+      name: issueId
+      in: path
+      required: true
+      schema:
+        type: string
     PSIRTCaseId:
       name: caseId
       in: path
@@ -3736,6 +3947,193 @@ components:
       properties:
         proposal_id:
           type: string
+    SecurityIssueIdentifier:
+      type: object
+      required: [id, kind, key, source, founding, joined_by, joined_at, in_force]
+      description: One identifier an issue holds or held, with who stated it and who joined it.
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: What POST .../identifiers/{identifierId}/split names.
+        kind:
+          type: string
+          enum: [cve, advisory]
+        key:
+          type: string
+        source:
+          type: string
+          description: Who stated the identifier. `case` for the CVE a case was opened on, `person` when the person states it, else the source key (e.g. redhat).
+        statement:
+          type: string
+          description: What the source said, e.g. "redhat RHSA-2026:0001 names CVE-2026-0001".
+        founding:
+          type: boolean
+          description: The identifier the issue was founded on. Not a join; never split.
+        joined_by:
+          type: string
+        joined_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        in_force:
+          type: boolean
+        ended_by:
+          type: string
+        ended_at:
+          type: string
+          format: date-time
+        ended_reason:
+          type: string
+    SecurityIssue:
+      type: object
+      required: [id, created_by, created_at, identifiers]
+      properties:
+        id:
+          type: string
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        identifiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityIssueIdentifier'
+    SecurityIssueMerge:
+      type: object
+      required: [id, survivor, absorbed, by, at, reason, in_force]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: What POST /psirt/issue-merges/{mergeId}/split names.
+        survivor:
+          type: string
+        absorbed:
+          type: string
+        by:
+          type: string
+        at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        in_force:
+          type: boolean
+        split_by:
+          type: string
+        split_at:
+          type: string
+          format: date-time
+        split_reason:
+          type: string
+    SecurityIssueProposal:
+      type: object
+      required: [kind, key, source, statement, names_cve]
+      description: >-
+        A join a source states and no person has approved: a record that names a CVE of the
+        issue. `held_by` names the issue that holds the identifier already; joining it is then a
+        merge of the two issues.
+      properties:
+        kind:
+          type: string
+          enum: [advisory]
+        key:
+          type: string
+        source:
+          type: string
+        statement:
+          type: string
+        names_cve:
+          type: string
+        severity:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        held_by:
+          type: string
+    SecurityIssueView:
+      type: object
+      required: [issue, root, family, merges, cases, cves, open_cases, proposals, proposals_read]
+      properties:
+        issue:
+          $ref: '#/components/schemas/SecurityIssue'
+        root:
+          type: string
+          description: The issue this one was merged into, followed to the end; its own id when it was merged into none.
+        family:
+          type: array
+          description: The root and every issue merged into it, the root first.
+          items:
+            $ref: '#/components/schemas/SecurityIssue'
+        merges:
+          type: array
+          description: Every merge, in force or split, that names an issue of the family.
+          items:
+            $ref: '#/components/schemas/SecurityIssueMerge'
+        cases:
+          type: array
+          items:
+            $ref: '#/components/schemas/PSIRTCaseSummary'
+        cves:
+          type: array
+          description: The CVEs in force across the family.
+          items:
+            type: string
+        open_cases:
+          type: integer
+          description: The open cases of the family. More than one is a pair a merge left, for a person to consolidate.
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityIssueProposal'
+        proposals_read:
+          type: boolean
+        proposals_error:
+          type: string
+    SecurityIssueJoin:
+      type: object
+      required: [kind, key, source, reason]
+      properties:
+        kind:
+          type: string
+          enum: [cve, advisory]
+        key:
+          type: string
+        source:
+          type: string
+          description: Who stated the identifier; `person` when the person states it.
+        statement:
+          type: string
+        reason:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    SecurityIssueSplit:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
+    SecurityIssueMergeInput:
+      type: object
+      required: [absorb, reason]
+      properties:
+        absorb:
+          type: string
+          description: The issue that is the same as this one.
+        reason:
+          type: string
+        actor_id:
+          type: string
+          description: DEVELOPMENT identity; ignored when authenticated.
     PSIRTIssue:
       type: object
       required: [kind, key]
@@ -3752,6 +4150,9 @@ components:
       properties:
         id:
           type: string
+        issue_id:
+          type: string
+          description: The Security Issue the case is about (step I9). `issue` stays the CVE the case was opened on.
         issue:
           $ref: '#/components/schemas/PSIRTIssue'
         state:
@@ -3841,6 +4242,9 @@ components:
         missing row: an exposure without a Finding is not an affected release. Only a Position
         says a release is affected.
       properties:
+        cve:
+          type: string
+          description: The CVE of the case's issue the exposure came from (step I9); an issue can hold several.
         release_id:
           type: string
         component_key:
@@ -3966,6 +4370,9 @@ components:
       properties:
         id:
           type: string
+        issue_id:
+          type: string
+          description: The Security Issue the case is about (step I9). `issue` stays the CVE the case was opened on.
         issue:
           $ref: '#/components/schemas/PSIRTIssue'
         state:

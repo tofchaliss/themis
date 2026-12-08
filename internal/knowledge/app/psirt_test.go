@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ type psirtWorld struct {
 	// rows no source holds an own record for.
 	vendor    map[string]string
 	namedOnly map[string]bool
+	// sources are, per CVE, more records naming it beside the CVE's own NVD record.
+	sources map[string][]app.LineSource
 }
 
 func (w *psirtWorld) ListingUpdated(context.Context, int) (app.WorldListing, error) {
@@ -64,7 +67,7 @@ func (w *psirtWorld) Listing(context.Context, int) (app.WorldListing, error) {
 func (w *psirtWorld) lines(rows []app.PublishedCVE) app.WorldListing {
 	out := app.WorldListing{Fed: w.fed, Coverage: w.coverage, Enrichment: w.enrichment}
 	for _, r := range rows {
-		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: []app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}},
+		l := app.WorldLine{PublishedCVE: r, FirstNamedBy: "nvd", Sources: append([]app.LineSource{{Source: "nvd", SourceID: r.CVE, Score: r.Score}}, w.sources[r.CVE]...),
 			Incomplete: w.incomplete[r.CVE], KnownExploited: w.exploited[r.CVE], NamedOnly: w.namedOnly[r.CVE]}
 		if word := w.vendor[r.CVE]; word != "" {
 			l.VendorSeverity, l.VendorSeveritySource = word, "vendor-a"
@@ -573,5 +576,45 @@ func TestPSIRT_AVendorWordStartsAnAlert(t *testing.T) {
 	}
 	if a := res.Alerts[1]; a.CVE != "CVE-2026-3" || !a.NamedOnly || a.VendorSeverity != "critical" || a.VendorSeveritySource != "vendor-a" || a.Score != 0 {
 		t.Errorf("the row a vendor rated: %+v", a)
+	}
+}
+
+// EDR-PSIRT-02 step I9: the records that name one CVE, as Governance reads them to propose a
+// join. The CVE's own records come first, then the others by source and id; a record of another
+// CVE is not among them.
+func TestPSIRT_RecordsNamingOneCVE(t *testing.T) {
+	world := &psirtWorld{
+		rows: []app.PublishedCVE{{CVE: "CVE-2026-8", Score: 9.8}, {CVE: "CVE-2026-9", Score: 5}},
+		sources: map[string][]app.LineSource{"CVE-2026-8": {
+			{Source: "vendor-b", SourceID: "ADV-2", Severity: "important"},
+			{Source: "cveorg", SourceID: "CVE-2026-8"},
+			{Source: "vendor-a", SourceID: "ADV-9"},
+			{Source: "vendor-a", SourceID: "ADV-1"},
+		}},
+	}
+	svc := app.NewPSIRTService(world, &psirtTies{})
+	got, err := svc.Records(context.Background(), "CVE-2026-8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, r := range got {
+		order = append(order, fmt.Sprintf("%s/%s/%v", r.Source, r.SourceID, r.Own))
+	}
+	if want := "cveorg/CVE-2026-8/true nvd/CVE-2026-8/true vendor-a/ADV-1/false vendor-a/ADV-9/false vendor-b/ADV-2/false"; strings.Join(order, " ") != want {
+		t.Fatalf("records = %v, want %s", order, want)
+	}
+	if got[4].Severity != "important" {
+		t.Errorf("the source's own words are carried: %+v", got[4])
+	}
+	if len(world.ofAsked) != 1 || world.ofAsked[0] != "CVE-2026-8" {
+		t.Errorf("asked the index for %v", world.ofAsked)
+	}
+	if none, err := svc.Records(context.Background(), "CVE-2026-7"); err != nil || len(none) != 0 {
+		t.Errorf("a CVE the index does not hold = %v, %v", none, err)
+	}
+	world.err = errors.New("db down")
+	if _, err := svc.Records(context.Background(), "CVE-2026-8"); err == nil {
+		t.Fatal("an index that cannot be read is an error")
 	}
 }

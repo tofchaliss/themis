@@ -44,12 +44,13 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 		_, err = tx.Exec(ctx, `
 			INSERT INTO psirt_cases (id, issue_kind, issue_key, state, owner,
 				opened_how, opened_by, opened_at, opened_on, opened_note, opened_rule, opened_trigger, opened_value, opened_read_from,
-				closed_reason, closed_evidence, closed_duplicate_of, closed_by, closed_at, version, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,1,$20)`,
+				closed_reason, closed_evidence, closed_duplicate_of, closed_by, closed_at, version, updated_at, issue_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,1,$20,$21)`,
 			string(c.ID), c.Issue.Kind, c.Issue.Key, string(c.State), c.Owner,
 			c.Opening.How, c.Opening.By, c.Opening.At.UTC(), c.Opening.On, c.Opening.Note, c.Opening.Rule, c.Opening.Trigger,
 			c.Opening.Value, c.Opening.ReadFrom,
-			string(c.Closure.Reason), c.Closure.Evidence, string(c.Closure.DuplicateOf), c.Closure.By, timeOrNil(c.Closure.At), updated.UTC())
+			string(c.Closure.Reason), c.Closure.Evidence, string(c.Closure.DuplicateOf), c.Closure.By, timeOrNil(c.Closure.At), updated.UTC(),
+			string(c.IssueID))
 		if isUniqueViolation(err) {
 			return domain.Case{}, app.ErrCaseExists
 		}
@@ -90,13 +91,13 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 		for _, e := range w.Exposures {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO psirt_exposures (case_id, product_id, release_id, component_key, component_name, component_purl,
-					evidence, version_status, finding_id, added_at, ended_at)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-				ON CONFLICT (case_id, product_id, release_id, component_key) DO UPDATE SET
+					evidence, version_status, finding_id, added_at, ended_at, cve)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+				ON CONFLICT (case_id, product_id, release_id, component_key, cve) DO UPDATE SET
 					component_name = EXCLUDED.component_name, component_purl = EXCLUDED.component_purl, evidence = EXCLUDED.evidence,
 					version_status = EXCLUDED.version_status, finding_id = EXCLUDED.finding_id, ended_at = EXCLUDED.ended_at`,
 				string(c.ID), w.ProductID, e.ReleaseID, e.ComponentKey, e.ComponentName, e.ComponentPURL,
-				string(e.Evidence), string(e.VersionStatus), string(e.FindingID), e.AddedAt.UTC(), timeOrNil(e.EndedAt)); err != nil {
+				string(e.Evidence), string(e.VersionStatus), string(e.FindingID), e.AddedAt.UTC(), timeOrNil(e.EndedAt), exposureCVE(c, e)); err != nil {
 				return domain.Case{}, err
 			}
 		}
@@ -125,18 +126,36 @@ func (s *Store) SaveCase(ctx context.Context, c domain.Case) (domain.Case, error
 	return c, nil
 }
 
+// exposureCVE is the CVE an exposure is stored under: its own, or the case's for one built
+// before an issue could hold a second CVE.
+func exposureCVE(c domain.Case, e domain.Exposure) string {
+	if e.CVE != "" {
+		return e.CVE
+	}
+	return c.Issue.Key
+}
+
 const caseColumns = `id, issue_kind, issue_key, state, owner,
 	opened_how, opened_by, opened_at, opened_on, opened_note, opened_rule, opened_trigger, opened_value, opened_read_from,
-	closed_reason, closed_evidence, closed_duplicate_of, closed_by, closed_at, version`
+	closed_reason, closed_evidence, closed_duplicate_of, closed_by, closed_at, version, issue_id`
 
 // GetCase loads one case whole; found is false when there is none.
 func (s *Store) GetCase(ctx context.Context, id domain.CaseID) (domain.Case, bool, error) {
 	return s.loadCase(ctx, `id = $1`, string(id))
 }
 
-// CaseByIssue loads the case of an issue; found is false when the issue has none.
+// CaseByIssue loads the case that reads a CVE (step I9): the nearest case up the merges from
+// the issue that holds the CVE in force. found is false when no case reads it.
 func (s *Store) CaseByIssue(ctx context.Context, issue domain.CaseIssue) (domain.Case, bool, error) {
-	return s.loadCase(ctx, `issue_kind = $1 AND issue_key = $2`, issue.Kind, issue.Key)
+	var id string
+	err := s.pool.QueryRow(ctx, caseOfCVEs("$1::text[]"), []string{issue.Key}).Scan(new(string), &id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Case{}, false, nil
+	}
+	if err != nil {
+		return domain.Case{}, false, err
+	}
+	return s.GetCase(ctx, domain.CaseID(id))
 }
 
 func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain.Case, bool, error) {
@@ -145,19 +164,20 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 		c                            domain.Case
 		id, state, reason, duplicate string
 		closedAt                     *time.Time
+		issueID                      string
 	)
 	err := q.QueryRow(ctx, `SELECT `+caseColumns+` FROM psirt_cases WHERE `+where, args...).Scan(
 		&id, &c.Issue.Kind, &c.Issue.Key, &state, &c.Owner,
 		&c.Opening.How, &c.Opening.By, &c.Opening.At, &c.Opening.On, &c.Opening.Note, &c.Opening.Rule, &c.Opening.Trigger,
 		&c.Opening.Value, &c.Opening.ReadFrom,
-		&reason, &c.Closure.Evidence, &duplicate, &c.Closure.By, &closedAt, &c.Version)
+		&reason, &c.Closure.Evidence, &duplicate, &c.Closure.By, &closedAt, &c.Version, &issueID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Case{}, false, nil
 	}
 	if err != nil {
 		return domain.Case{}, false, err
 	}
-	c.ID, c.State, c.Opening.At = domain.CaseID(id), domain.CaseState(state), c.Opening.At.UTC()
+	c.ID, c.IssueID, c.State, c.Opening.At = domain.CaseID(id), domain.IssueID(issueID), domain.CaseState(state), c.Opening.At.UTC()
 	c.Closure.Reason, c.Closure.DuplicateOf, c.Closure.At = domain.CaseClosureReason(reason), domain.CaseID(duplicate), utcOrZero(closedAt)
 
 	events, err := q.Query(ctx, `SELECT seq, at, actor, kind, product_id, from_value, to_value, note
@@ -198,8 +218,8 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 		at[w.ProductID] = i
 	}
 	exposures, err := q.Query(ctx, `SELECT product_id, release_id, component_key, component_name, component_purl,
-		       evidence, version_status, finding_id, added_at, ended_at
-		FROM psirt_exposures WHERE case_id = $1 ORDER BY release_id COLLATE "C", component_key COLLATE "C"`, id)
+		       evidence, version_status, finding_id, added_at, ended_at, cve
+		FROM psirt_exposures WHERE case_id = $1 ORDER BY release_id COLLATE "C", component_key COLLATE "C", cve COLLATE "C"`, id)
 	if err != nil {
 		return domain.Case{}, false, err
 	}
@@ -211,7 +231,7 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 			ended                      *time.Time
 		)
 		if err := exposures.Scan(&product, &e.ReleaseID, &e.ComponentKey, &e.ComponentName, &e.ComponentPURL,
-			&ev, &vs, &findingID, &e.AddedAt, &ended); err != nil {
+			&ev, &vs, &findingID, &e.AddedAt, &ended, &e.CVE); err != nil {
 			return domain.Case{}, false, err
 		}
 		e.Evidence, e.VersionStatus, e.FindingID = domain.ExposureEvidence(ev), domain.VersionStatus(vs), domain.FindingID(findingID)
@@ -252,16 +272,27 @@ func (s *Store) loadCase(ctx context.Context, where string, args ...any) (domain
 // ListCases lists the cases as one line each, the ones that need attention first: open before
 // closed, then the newest opening. state "" lists every state; cve "" every issue.
 func (s *Store) ListCases(ctx context.Context, state domain.CaseState, cve string) ([]app.CaseSummary, error) {
+	cves := []string{}
+	if cve != "" {
+		cves = []string{cve}
+	}
+	return s.listCases(ctx, `($1 = '' OR c.state = $1) AND
+		($2 = '' OR c.id IN (SELECT case_id FROM (`+caseOfCVEs("$3::text[]")+`) f))`, string(state), cve, cves)
+}
+
+// listCases lists the cases the where clause keeps, open ones first, then the newest opening.
+// The clause names the case table c.
+func (s *Store) listCases(ctx context.Context, where string, args ...any) ([]app.CaseSummary, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.issue_kind, c.issue_key, c.state, c.owner, c.opened_how, c.opened_at, c.closed_reason, c.closed_at, c.updated_at,
+		SELECT c.id, c.issue_id, c.issue_kind, c.issue_key, c.state, c.owner, c.opened_how, c.opened_at, c.closed_reason, c.closed_at, c.updated_at,
 		       (SELECT count(*) FROM psirt_workstreams w WHERE w.case_id = c.id),
 		       (SELECT count(*) FROM psirt_workstreams w WHERE w.case_id = c.id AND w.state <> 'done'),
 		       (SELECT count(*) FROM psirt_exposures e WHERE e.case_id = c.id AND e.ended_at IS NULL),
 		       (SELECT count(DISTINCT e.finding_id) FROM psirt_exposures e
 		         WHERE e.case_id = c.id AND e.ended_at IS NULL AND e.finding_id <> '')
 		  FROM psirt_cases c
-		 WHERE ($1 = '' OR c.state = $1) AND ($2 = '' OR (c.issue_kind = 'cve' AND c.issue_key = $2))
-		 ORDER BY (c.state = 'closed'), c.opened_at DESC, c.id`, string(state), cve)
+		 WHERE `+where+`
+		 ORDER BY (c.state = 'closed'), c.opened_at DESC, c.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -269,11 +300,12 @@ func (s *Store) ListCases(ctx context.Context, state domain.CaseState, cve strin
 		var (
 			c                 app.CaseSummary
 			id, state, reason string
+			issueID           string
 			closedAt          *time.Time
 		)
-		err := row.Scan(&id, &c.Issue.Kind, &c.Issue.Key, &state, &c.Owner, &c.OpenedHow, &c.OpenedAt, &reason, &closedAt, &c.UpdatedAt,
+		err := row.Scan(&id, &issueID, &c.Issue.Kind, &c.Issue.Key, &state, &c.Owner, &c.OpenedHow, &c.OpenedAt, &reason, &closedAt, &c.UpdatedAt,
 			&c.Workstreams, &c.WorkstreamsNotDone, &c.Exposures, &c.Findings)
-		c.ID, c.State, c.ClosedReason = domain.CaseID(id), domain.CaseState(state), domain.CaseClosureReason(reason)
+		c.ID, c.IssueID, c.State, c.ClosedReason = domain.CaseID(id), domain.IssueID(issueID), domain.CaseState(state), domain.CaseClosureReason(reason)
 		c.OpenedAt, c.ClosedAt, c.UpdatedAt = c.OpenedAt.UTC(), utcOrZero(closedAt), c.UpdatedAt.UTC()
 		return c, err
 	})
@@ -329,8 +361,7 @@ func (s *Store) Triages(ctx context.Context, cves []string) ([]domain.Triage, er
 // OverviewCases returns the case of each of the given CVEs that has one (EDR-PSIRT-02 D8).
 func (s *Store) OverviewCases(ctx context.Context, cves []string) ([]app.OverviewCase, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT issue_key, id, state FROM psirt_cases
-		 WHERE issue_kind = 'cve' AND issue_key = ANY($1) ORDER BY issue_key`, cves)
+		SELECT f.cve, c.id, c.state FROM (`+caseOfCVEs("$1::text[]")+`) f JOIN psirt_cases c ON c.id = f.case_id ORDER BY f.cve`, cves)
 	if err != nil {
 		return nil, err
 	}
@@ -369,10 +400,18 @@ func (s *Store) OverviewFindings(ctx context.Context, cves []string) ([]app.Over
 // distinct issues that have one, and the cases in remediation coordination.
 func (s *Store) OverviewCounters(ctx context.Context) (app.OverviewCounters, error) {
 	var c app.OverviewCounters
+	// An issue is counted once with the issues merged into it: the open cases of a merged pair
+	// are two cases and one issue (D8, D14).
 	err := s.pool.QueryRow(ctx, `
+		WITH RECURSIVE up(case_id, id, depth) AS (
+			SELECT c.id, CASE WHEN c.issue_id = '' THEN c.id ELSE c.issue_id END, 0 FROM psirt_cases c WHERE c.state <> 'closed'
+			UNION ALL
+			SELECT up.case_id, m.survivor_id, up.depth + 1 FROM psirt_issue_merges m JOIN up ON m.absorbed_id = up.id
+			 WHERE m.split_at IS NULL AND up.depth < $1),
+		roots AS (SELECT DISTINCT ON (case_id) case_id, id FROM up ORDER BY case_id, depth DESC)
 		SELECT count(*) FILTER (WHERE state <> 'closed'),
-		       count(DISTINCT (issue_kind, issue_key)) FILTER (WHERE state <> 'closed'),
+		       (SELECT count(DISTINCT id) FROM roots),
 		       count(*) FILTER (WHERE state = 'remediation_coordination')
-		  FROM psirt_cases`).Scan(&c.OpenCases, &c.IssuesWithOpenCase, &c.InRemediationCoordination)
+		  FROM psirt_cases`, mergeDepthLimit).Scan(&c.OpenCases, &c.IssuesWithOpenCase, &c.InRemediationCoordination)
 	return c, err
 }

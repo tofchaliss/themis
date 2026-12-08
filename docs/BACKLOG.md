@@ -995,6 +995,13 @@ three angles, and two of them proposed fixes that would not have worked.
   2 ties and with them the automatic card fetch and the engine's version verdict. EDR-PSIRT-02
   section 17.3, reading 11.
 
+- [ ] **No page for Security Issues** (id `PSIRT-ISSUE-GUI-1`, 2026-12-08, left out of I9 part
+  1 on purpose, S3: the routes exist). `GET /psirt/issues?cve=` and `GET /psirt/issues/{id}`
+  on Governance show an issue with its identifiers, merges, cases and proposed joins; the
+  joins, merges and their splits are admin `POST`s with a reason, called with `curl`. A panel
+  on the PSIRT case page (identifiers, proposals with a Join button, merge and split) would do.
+  EDR-PSIRT-02 20.3.
+
 - [ ] **No page for PSIRT summaries that wait** (id `PSIRT-NOTICE-GUI-1`, 2026-12-07, left out
   of I8 part 2 on purpose, S3: the routes exist). `GET /api/v1/psirt-notices/waiting` on
   Communication lists the releases whose PSIRT summary waits because the Registry cannot name
