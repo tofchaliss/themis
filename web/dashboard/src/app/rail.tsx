@@ -40,7 +40,7 @@ function RailLink({ item, active }: { item: Item; active: string }) {
 
 export function Rail({ active }: { active: string }) {
   return (
-    <nav aria-label="Primary" className="flex w-[72px] flex-col items-center gap-1.5 border-r border-line bg-rail pt-3 pb-3">
+    <nav aria-label="Primary" className="flex h-dvh w-[72px] flex-col items-center gap-1.5 overflow-y-auto border-r border-line bg-rail pt-3 pb-3">
       <span className="mb-3 text-2xl font-bold text-accent" title="Themis">
         Θ
       </span>
