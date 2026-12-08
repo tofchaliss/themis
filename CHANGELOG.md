@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Governance: the Security Issue** (EDR-PSIRT-02 step I9 part 1, section 20). Migration 35
+  adds `psirt_issues`, `psirt_issue_identifiers` and `psirt_issue_merges`; every case points at
+  an issue (old cases get one with the case's id, founded on the case's CVE), and an exposure
+  names its CVE. A person joins a CVE or an advisory to an issue, merges two issues, and splits
+  either, always with a reason; nothing is deleted. A case reads every CVE of its issue and of
+  the issues merged into it. New routes `GET /psirt/issues?cve=`, `GET /psirt/issues/{id}`, and
+  admin-only `POST`s for join, split, merge and split of a merge. Proposed joins come from the
+  new Knowledge read `GET /psirt/records?cve=` and are never applied by themselves. Knowledge
+  cards are unchanged (owner, 2026-12-08).
+
 ### Changed
 - **Communication: the PSIRT Teams card says what each tie is** (EDR-PSIRT-02 19.2 reading 8):
   the first five ties (CVE, what happened, the component, and the admin's reason for a tie sent

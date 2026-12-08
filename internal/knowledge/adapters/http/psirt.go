@@ -354,3 +354,40 @@ func (h *Handler) GetPSIRTAssociations(w http.ResponseWriter, r *http.Request, p
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// GetPSIRTRecords handles GET /psirt/records: the source records in force that name one CVE,
+// each in its source's own words (EDR-PSIRT-02 step I9). Governance reads them to propose joins
+// into a Security Issue; nothing here joins anything. Stored rows only: no source is asked.
+func (h *Handler) GetPSIRTRecords(w http.ResponseWriter, r *http.Request, params gen.GetPSIRTRecordsParams) {
+	if h.psirt == nil {
+		writeProblem(w, http.StatusServiceUnavailable, "no PSIRT alert wired",
+			"this node does not serve the PSIRT alert")
+		return
+	}
+	cve, err := value.NewCVEID(strings.TrimSpace(params.Cve))
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid cve", "cve is a CVE id, for example CVE-2026-0001")
+		return
+	}
+	records, err := h.psirt.Records(r.Context(), cve.String())
+	if err != nil {
+		writeProblem(w, http.StatusBadGateway, "cannot read the PSIRT records", err.Error())
+		return
+	}
+	out := gen.PSIRTRecords{Cve: cve.String(), Records: make([]gen.PSIRTRecord, 0, len(records))}
+	for _, rec := range records {
+		item := gen.PSIRTRecord{
+			Source: rec.Source, SourceId: rec.SourceID, Own: rec.Own, Status: rec.Status,
+			PublishedAt: timeptr(rec.Published), ModifiedAt: timeptr(rec.Modified),
+		}
+		if rec.Score > 0 {
+			score := rec.Score
+			item.Score = &score
+		}
+		if rec.Severity != "" {
+			item.Severity = strptr(rec.Severity)
+		}
+		out.Records = append(out.Records, item)
+	}
+	writeJSON(w, http.StatusOK, out)
+}

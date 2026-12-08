@@ -223,6 +223,9 @@ type CaseClosure struct {
 // missing row. EndedAt is set when the tie or the match is no longer in force; nothing is
 // deleted.
 type Exposure struct {
+	// CVE is the CVE of the issue the exposure came from: an issue can hold several (step I9),
+	// and one component can be exposed to more than one of them, each with its own Finding.
+	CVE           string
 	ReleaseID     string
 	ComponentKey  string // the component's purl, or "name:<name>" when the SBOM gives none
 	ComponentName string
@@ -302,7 +305,10 @@ type CaseEvent struct {
 // Case is the PSIRT Case: one per issue. Its fields are read freely; they are changed only
 // through its methods, each of which records what it did in the history.
 type Case struct {
-	ID           CaseID
+	ID CaseID
+	// IssueID is the Security Issue the case is about (step I9). Issue stays the CVE the case
+	// was opened on.
+	IssueID      IssueID
 	Issue        CaseIssue
 	State        CaseState
 	Owner        string
@@ -334,6 +340,7 @@ func invalidCase(format string, args ...any) error {
 // SeenExposure is one exposure as a read of the sources found it: an engine match from
 // Governance's own Findings, or a candidate from Knowledge's stored ties.
 type SeenExposure struct {
+	CVE           string // the CVE the read was for; "" is the CVE the case was opened on
 	ProductID     string
 	ProductName   string
 	ReleaseID     string
@@ -465,13 +472,16 @@ func (c *Case) Observe(seen Observation, actor string, at time.Time) (bool, erro
 func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 	at = at.UTC()
 	changed := false
-	type key struct{ product, release, component string }
+	type key struct{ product, release, component, cve string }
 	present := map[key]bool{}
 	for _, s := range seen.Seen {
 		if s.ProductID == "" || s.ReleaseID == "" || s.ComponentKey == "" || !s.Evidence.Valid() {
 			continue // not an exposure a case can hold; the reader states what it could not place
 		}
-		present[key{s.ProductID, s.ReleaseID, s.ComponentKey}] = true
+		if s.CVE == "" {
+			s.CVE = c.Issue.Key
+		}
+		present[key{s.ProductID, s.ReleaseID, s.ComponentKey, s.CVE}] = true
 		w := c.workstream(s.ProductID)
 		if w == nil {
 			c.Workstreams = append(c.Workstreams, Workstream{ProductID: s.ProductID, ProductName: s.ProductName, State: WorkstreamOpen, AddedAt: at})
@@ -480,11 +490,11 @@ func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 		} else if s.ProductName != "" && w.ProductName != s.ProductName {
 			w.ProductName, changed = s.ProductName, true
 		}
-		what := s.ReleaseID + " " + s.ComponentKey
-		i := exposureIndex(w.Exposures, s.ReleaseID, s.ComponentKey)
+		what := c.exposureNote(s.CVE, s.ReleaseID, s.ComponentKey)
+		i := exposureIndex(w.Exposures, s.ReleaseID, s.ComponentKey, s.CVE)
 		if i < 0 {
 			w.Exposures = append(w.Exposures, Exposure{
-				ReleaseID: s.ReleaseID, ComponentKey: s.ComponentKey, ComponentName: s.ComponentName, ComponentPURL: s.ComponentPURL,
+				CVE: s.CVE, ReleaseID: s.ReleaseID, ComponentKey: s.ComponentKey, ComponentName: s.ComponentName, ComponentPURL: s.ComponentPURL,
 				Evidence: s.Evidence, VersionStatus: s.VersionStatus, FindingID: s.FindingID, AddedAt: at,
 			})
 			c.record(at, actor, CaseEventExposureAdded, s.ProductID, "", string(s.Evidence), what)
@@ -512,7 +522,7 @@ func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 		w := &c.Workstreams[wi]
 		for ei := range w.Exposures {
 			e := &w.Exposures[ei]
-			if !e.InForce() || present[key{w.ProductID, e.ReleaseID, e.ComponentKey}] {
+			if !e.InForce() || present[key{w.ProductID, e.ReleaseID, e.ComponentKey, e.CVE}] {
 				continue
 			}
 			// An exposure with no Finding is known from Knowledge only. When Knowledge could not
@@ -521,13 +531,16 @@ func (c *Case) observe(seen Observation, actor string, at time.Time) bool {
 				continue
 			}
 			e.EndedAt = at
-			c.record(at, actor, CaseEventExposureEnded, w.ProductID, string(e.Evidence), "", e.ReleaseID+" "+e.ComponentKey)
+			c.record(at, actor, CaseEventExposureEnded, w.ProductID, string(e.Evidence), "", c.exposureNote(e.CVE, e.ReleaseID, e.ComponentKey))
 		}
 		sort.SliceStable(w.Exposures, func(i, j int) bool {
 			if w.Exposures[i].ReleaseID != w.Exposures[j].ReleaseID {
 				return w.Exposures[i].ReleaseID < w.Exposures[j].ReleaseID
 			}
-			return w.Exposures[i].ComponentKey < w.Exposures[j].ComponentKey
+			if w.Exposures[i].ComponentKey != w.Exposures[j].ComponentKey {
+				return w.Exposures[i].ComponentKey < w.Exposures[j].ComponentKey
+			}
+			return w.Exposures[i].CVE < w.Exposures[j].CVE
 		})
 	}
 	sort.SliceStable(c.Workstreams, func(i, j int) bool {
@@ -548,9 +561,20 @@ func (c *Case) workstream(productID string) *Workstream {
 	return nil
 }
 
-func exposureIndex(list []Exposure, releaseID, componentKey string) int {
+// exposureNote names an exposure in the history: the release and the component, and the CVE
+// when it is not the one the case was opened on, so a history written before an issue held a
+// second CVE reads as it always did.
+func (c *Case) exposureNote(cve, releaseID, componentKey string) string {
+	what := releaseID + " " + componentKey
+	if cve != "" && cve != c.Issue.Key {
+		what += " (" + cve + ")"
+	}
+	return what
+}
+
+func exposureIndex(list []Exposure, releaseID, componentKey, cve string) int {
 	for i := range list {
-		if list[i].ReleaseID == releaseID && list[i].ComponentKey == componentKey {
+		if list[i].ReleaseID == releaseID && list[i].ComponentKey == componentKey && list[i].CVE == cve {
 			return i
 		}
 	}

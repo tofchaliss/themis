@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/themis-project/themis/internal/governance/app"
 )
@@ -54,6 +55,51 @@ func (c *Client) PSIRTTies(ctx context.Context, cve string) ([]app.PSIRTTie, err
 			ComponentKey: t.ComponentKey, ComponentName: t.ComponentName, ComponentPURL: t.ComponentPURL,
 			Kind: t.Kind, VersionStatus: t.VersionStatus,
 		})
+	}
+	return out, nil
+}
+
+// --- PSIRT records naming one CVE (EDR-PSIRT-02 step I9) ------------------------------------
+
+var _ app.IssueRecords = (*Client)(nil)
+
+// PSIRTRecords fetches the source records in force that name one CVE from Knowledge, each in
+// its source's own words. A Security Issue reads them to PROPOSE joins: a record that names a
+// CVE is that source's statement, and a person approves every join (D12).
+func (c *Client) PSIRTRecords(ctx context.Context, cve string) ([]app.PSIRTRecord, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		c.baseURL+"/api/v1/psirt/records?cve="+url.QueryEscape(cve), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("knowledge: PSIRT records of %s: status %d", cve, resp.StatusCode)
+	}
+	var body struct {
+		Records []struct {
+			Source      string     `json:"source"`
+			SourceID    string     `json:"source_id"`
+			Own         bool       `json:"own"`
+			Score       float64    `json:"score"`
+			Severity    string     `json:"severity"`
+			PublishedAt *time.Time `json:"published_at"`
+		} `json:"records"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	out := make([]app.PSIRTRecord, 0, len(body.Records))
+	for _, r := range body.Records {
+		rec := app.PSIRTRecord{Source: r.Source, SourceID: r.SourceID, Own: r.Own, Score: r.Score, Severity: r.Severity}
+		if r.PublishedAt != nil {
+			rec.Published = r.PublishedAt.UTC()
+		}
+		out = append(out, rec)
 	}
 	return out, nil
 }

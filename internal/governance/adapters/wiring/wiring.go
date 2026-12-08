@@ -219,7 +219,15 @@ func Wire(
 	if reg != nil {
 		cases = cases.WithEstate(reg)
 	}
+	// Security Issues (step I9 part 1): a case is opened on an issue and reads every CVE it
+	// holds. The proposals of a join are read from Knowledge's records when that seam is wired.
+	cases = cases.WithIssues(st)
 	handler = handler.WithCases(cases)
+	issues := app.NewIssueService(st, sysClock{})
+	if kn != nil {
+		issues = issues.WithRecords(kn)
+	}
+	handler = handler.WithIssues(issues)
 	// The case rule and the case signals (step I5 part 2): the rule is a stored setting, off
 	// until a person switches it on. The worker settles what the event path recorded and keeps
 	// the open cases in line; the composition root runs it.

@@ -767,3 +767,54 @@ func TestCase_ProductsWithTheSameNameKeepAnOrder(t *testing.T) {
 		t.Fatalf("order = %s %s", c.Workstreams[0].ProductID, c.Workstreams[1].ProductID)
 	}
 }
+
+// EDR-PSIRT-02 step I9: an issue can hold several CVEs, and one component exposed to two of
+// them is two exposures, each with its own Finding. An exposure read with no CVE is the case's
+// own; the history names the CVE only when it is not the one the case was opened on, so a
+// history written before I9 reads as it always did.
+func TestCase_ObserveSeveralCVEs(t *testing.T) {
+	own := seenMatch("p1", "rel-a", "pkg:generic/lib@1.0", "f1")
+	other := seenMatch("p1", "rel-a", "pkg:generic/lib@1.0", "f2")
+	other.CVE = "CVE-2026-0002"
+	c, err := OpenCase("case-1", cveIssue(t), byPerson(caseT0), "", Observation{CandidatesRead: true, Seen: []SeenExposure{other, own}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := c.Workstreams[0].Exposures
+	if len(ex) != 2 || ex[0].CVE != "CVE-2026-0001" || ex[0].FindingID != "f1" || ex[1].CVE != "CVE-2026-0002" || ex[1].FindingID != "f2" {
+		t.Fatalf("exposures = %+v", ex)
+	}
+	var notes []string
+	for _, e := range c.History {
+		if e.Kind == CaseEventExposureAdded {
+			notes = append(notes, e.Note)
+		}
+	}
+	if strings.Join(notes, "|") != "rel-a pkg:generic/lib@1.0 (CVE-2026-0002)|rel-a pkg:generic/lib@1.0" {
+		t.Fatalf("notes = %v", notes)
+	}
+	if got := c.LinkedFindings(); len(got) != 2 {
+		t.Fatalf("linked = %v", got)
+	}
+
+	// The second CVE is split off the issue: its exposure ends, the other stands.
+	if _, err := c.Observe(Observation{CandidatesRead: true, Seen: []SeenExposure{own}}, "system", caseAt(5)); err != nil {
+		t.Fatal(err)
+	}
+	ex = c.Workstreams[0].Exposures
+	if ex[0].InForce() != true || ex[1].InForce() {
+		t.Fatalf("after the split: %+v", ex)
+	}
+	last := c.History[len(c.History)-1]
+	if last.Kind != CaseEventExposureEnded || last.Note != "rel-a pkg:generic/lib@1.0 (CVE-2026-0002)" {
+		t.Fatalf("last = %+v", last)
+	}
+
+	// A new engine match of the second CVE is new to a case that no longer holds it.
+	if m, isNew := c.NewMatch(Observation{Seen: []SeenExposure{own, other}}); !isNew || m.CVE != "CVE-2026-0002" {
+		t.Fatalf("new match = %+v %v", m, isNew)
+	}
+	if _, isNew := c.NewMatch(Observation{Seen: []SeenExposure{own}}); isNew {
+		t.Fatal("the case holds its own CVE's match")
+	}
+}

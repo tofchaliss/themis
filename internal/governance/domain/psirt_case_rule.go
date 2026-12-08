@@ -241,9 +241,13 @@ func (c Case) NewMatch(seen Observation) (SeenExposure, bool) {
 		if s.Evidence != EvidenceMatch || s.ProductID == "" || s.ReleaseID == "" || s.ComponentKey == "" {
 			continue
 		}
+		cve := s.CVE
+		if cve == "" {
+			cve = c.Issue.Key
+		}
 		held := false
 		if w := c.workstream(s.ProductID); w != nil {
-			if i := exposureIndex(w.Exposures, s.ReleaseID, s.ComponentKey); i >= 0 && w.Exposures[i].InForce() {
+			if i := exposureIndex(w.Exposures, s.ReleaseID, s.ComponentKey, cve); i >= 0 && w.Exposures[i].InForce() {
 				held = true
 			}
 		}

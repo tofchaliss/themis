@@ -64,6 +64,7 @@ type Handler struct {
 	severity *app.SeverityService
 	// cases serves the PSIRT cases and the triage state (EDR-PSIRT-02 step I5). Nil ⇒ 503.
 	cases    *app.CaseService
+	issues   *app.IssueService
 	caseRule *app.CaseRuleService
 	// now stamps generated_at; replaceable in tests.
 	now func() time.Time

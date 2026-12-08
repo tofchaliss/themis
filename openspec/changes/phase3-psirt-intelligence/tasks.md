@@ -497,7 +497,7 @@ it. 2.5, the VM check, passed 2026-12-03 (EDR-PSIRT-02 section 8.6).
 It is not one of the tasks below, which are all part 2, the Overview itself. O9 was answered
 2026-12-04: ship with the qualification shown, the limitation accepted with its owner and its
 review date; 6.4 is closed by that answer. **Part 2, built:** the Overview; EDR-PSIRT-02
-section 15. Only the look on the VM (6.6) is open.)*
+section 15. The look on the VM (6.6) passed 2026-12-08.)*
 
 - [x] 6.1 The view reads **stored rows only** and triggers no source call (D8), in the React GUI
   (`web/dashboard/`). *(Two reads: Knowledge `GET /psirt/alerts` and the new Governance
@@ -519,9 +519,9 @@ section 15. Only the look on the VM (6.6) is open.)*
   limitation accepted, and a review or expiry condition** — without the third, "explicit
   acceptance" becomes an indefinite disclaimer.
 - [x] 6.5 Component tests, `npm run check`, bundle rebuilt.
-- [ ] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
+- [x] 6.6 VM check by eye: the queue shows action, says what it could not check, and says what it
   cannot vouch for. Result recorded in the EDR as "Step I6 as built". *(The API half passed
-  2026-12-04, EDR 15.5. The look by eye is not done yet: EDR 14.5 for the case pages, 15.5 for
+  2026-12-04, EDR 15.5. The look by eye passed 2026-12-08: EDR 14.5 for the case pages, 15.5 for
   the Overview.)*
 
 ## Group 6a — the CVE.org range gap filler (`PSIRT-GATHER-RANGE-1`; owner choice 2026-12-04: CVE.org only, as a gap filler)
@@ -630,8 +630,11 @@ section 15. Only the look on the VM (6.6) is open.)*
 
 ## Group 9 — I9 issue identity, correlation and report intake (**owner approval required**; **F1, F2 and F3 settled at this step's domain-model approval**)
 
-- [ ] 9.1 Ask the owner for I9 with its why, alternatives, impact and files. This is a
+- [x] 9.1 Ask the owner for I9 with its why, alternatives, impact and files. This is a
   domain-model change in Knowledge **and** Governance.
+  **Approved 2026-12-08** ("go I9"), in three parts: issue identity, joins, merge and split;
+  report intake; dispositions, consolidation and the case events. D11's open point answered:
+  "Governance only, cards unchanged" (EDR section 20).
 - [ ] 9.2 **F1 settled at this approval** — the Case-lifecycle event contract: the payloads of
   `psirt_case_opened` · `reopened` · `required` · `closed`, their actors, `case_version`, the
   idempotency boundary, and schema registration, in the shape of 8.1.
@@ -649,6 +652,8 @@ section 15. Only the look on the VM (6.6) is open.)*
   An issue can exist with no CVE; one that arrives later is joined, nothing is re-keyed and no
   history is lost. D11's one open point is designed **here, before any table**: how the Faultline
   card, today made from a canonical CVE, carries an issue that has none.
+  **Part 1 built 2026-12-08** (EDR section 20): the issue and its identifiers in Governance,
+  cards unchanged. An issue with no CVE arrives with report intake (part 2).
 - [ ] 9.6 **Correlation is a person's act** (D12, owner P-7): every join of a source record into a
   Security Issue is approved by a person — **no automatic join, also not when an advisory names
   its CVE**. A source-stated link is **evidence**: recorded as that source's assertion, raising a
@@ -657,6 +662,9 @@ section 15. Only the look on the VM (6.6) is open.)*
   audited** — who, when, why, what was joined or separated — and a split restores the records as
   they were. A join changes what is shown together, never what a source said and never a Position.
   **The engine's alias handling for CVE cards is unchanged** and creates no Security Issue.
+  **Part 1 built 2026-12-08** (EDR section 20): joins, merges and their splits by a person,
+  audited; proposals read from Knowledge with their statement. Open: the queue view
+  (`PSIRT-ISSUE-GUI-1`).
 - [ ] 9.7 **Report intake** (D15): possible duplicates are shown **before anything is created** and
   a person decides, under D12 — nothing merges by itself. A **new issue** is created with the report
   as its first source record and **its case is opened in the same step**, because there are no

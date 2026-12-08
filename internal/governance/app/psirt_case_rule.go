@@ -150,7 +150,11 @@ func (s *CaseService) OpenByRule(ctx context.Context, cve string, rule domain.Ca
 	if err != nil {
 		return domain.Case{}, err
 	}
-	seen, _, err := s.read(ctx, issue.Key)
+	issueID, _, err := s.issueOf(ctx, issue.Key)
+	if err != nil {
+		return domain.Case{}, err
+	}
+	seen, _, err := s.readCase(ctx, issue.Key, issueID)
 	if err != nil {
 		return domain.Case{}, err
 	}
@@ -160,6 +164,10 @@ func (s *CaseService) OpenByRule(ctx context.Context, cve string, rule domain.Ca
 	}
 	c, err := domain.OpenCase(domain.CaseID(s.ids.NewID()), issue, opening, "", seen)
 	if err != nil {
+		return domain.Case{}, err
+	}
+	c.IssueID = issueID
+	if err := s.found(ctx, &c); err != nil {
 		return domain.Case{}, err
 	}
 	return s.store.SaveCase(ctx, c)
@@ -184,7 +192,7 @@ func (s *CaseService) Sync(ctx context.Context, id domain.CaseID, show *domain.C
 		}
 		changed = true
 	}
-	seen, _, err := s.read(ctx, c.Issue.Key)
+	seen, _, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
 	if err != nil {
 		return false, err
 	}
@@ -209,7 +217,7 @@ func (s *CaseService) ReopenOnExposure(ctx context.Context, id domain.CaseID) (b
 	if c.State != domain.CaseClosed {
 		return false, domain.ErrCaseOpen
 	}
-	seen, _, err := s.read(ctx, c.Issue.Key)
+	seen, _, err := s.readCase(ctx, c.Issue.Key, c.IssueID)
 	if err != nil {
 		return false, err
 	}

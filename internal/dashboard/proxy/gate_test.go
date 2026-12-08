@@ -121,6 +121,13 @@ func TestGate_ScopeMatrix(t *testing.T) {
 		{"product op CANNOT set the PSIRT case rule", productOp, http.MethodPut, "/api/governance/psirt/case-rule", http.StatusForbidden},
 		{"product op reads the PSIRT case rule", productOp, http.MethodGet, "/api/governance/psirt/case-rule", http.StatusOK},
 		{"admin sets the PSIRT case rule", adminOp, http.MethodPut, "/api/governance/psirt/case-rule", http.StatusOK},
+		// EDR-PSIRT-02 I9: joins, splits and merges of a Security Issue are admin only; reading stays open.
+		{"product op CANNOT join an identifier", productOp, http.MethodPost, "/api/governance/psirt/issues/i-1/identifiers", http.StatusForbidden},
+		{"product op CANNOT merge issues", productOp, http.MethodPost, "/api/governance/psirt/issues/i-1/merges", http.StatusForbidden},
+		{"product op CANNOT split a merge", productOp, http.MethodPost, "/api/governance/psirt/issue-merges/m-1/split", http.StatusForbidden},
+		{"product op reads an issue", productOp, http.MethodGet, "/api/governance/psirt/issues?cve=CVE-2026-0001", http.StatusOK},
+		{"admin joins an identifier", adminOp, http.MethodPost, "/api/governance/psirt/issues/i-1/identifiers", http.StatusOK},
+		{"admin splits a merge", adminOp, http.MethodPost, "/api/governance/psirt/issue-merges/m-1/split", http.StatusOK},
 		{"admin edits a bulletin", adminOp, http.MethodPut, "/api/knowledge/psirt/bulletins/b-1", http.StatusOK},
 		// EDR-SCORING-01 OS4: setting or removing an owner-set severity is admin only, enforced
 		// here for the same reason. Reading it and the preview (records nothing) stay reads.

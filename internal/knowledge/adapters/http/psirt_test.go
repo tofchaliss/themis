@@ -802,3 +802,75 @@ func TestGetPSIRTAlerts_WindowsAndWhatIsKnown(t *testing.T) {
 		t.Errorf("an unknown window: status %d", s)
 	}
 }
+
+// EDR-PSIRT-02 step I9: the records that name one CVE, each in its source's own words, the
+// CVE's own record marked own. Optional fields are absent when the source stated nothing.
+func TestGetPSIRTRecords(t *testing.T) {
+	now := feedClock{}.Now()
+	advisory, err := domain.NewSourceStatement(domain.SourceStatement{
+		Source: "vendor-a", SourceID: "ADV-1", CVEs: []string{"CVE-2026-1", "CVE-2026-2"}, Severity: "important",
+		Published: domain.CanonicalTime(now.Add(-2 * time.Hour).Format(time.RFC3339)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(src *fakePublishedSrc) *httptest.Server {
+		index := fakeWorldIndex{src: src, advisories: []app.WorldRecord{{
+			CVE: "CVE-2026-1", Statement: advisory, FirstSeenAt: now, LastSeenAt: now, FirstNamedBy: "nvd", FirstNamedAt: now,
+		}}}
+		h := knhttp.NewHandler(app.NewReadService(fakeRepo{}, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{})).
+			WithPSIRT(psirtFromIndex(index, true))
+		srv := httptest.NewServer(h.Router())
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	srv := serve(&fakePublishedSrc{rows: []app.PublishedCVE{{CVE: "CVE-2026-1", Published: now.Add(-time.Hour), Severity: "critical", Score: 9.8}}})
+	status, body := get(t, srv.URL+"/psirt/records?cve=cve-2026-1")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	var out struct {
+		Cve     string `json:"cve"`
+		Records []struct {
+			Source      string     `json:"source"`
+			SourceID    string     `json:"source_id"`
+			Own         bool       `json:"own"`
+			Status      string     `json:"status"`
+			Score       *float64   `json:"score"`
+			Severity    *string    `json:"severity"`
+			PublishedAt *time.Time `json:"published_at"`
+			ModifiedAt  *time.Time `json:"modified_at"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Cve != "CVE-2026-1" || len(out.Records) != 2 {
+		t.Fatalf("out = %s", body)
+	}
+	own, adv := out.Records[0], out.Records[1]
+	if own.Source != "nvd" || own.SourceID != "CVE-2026-1" || !own.Own || own.Score == nil || *own.Score != 9.8 ||
+		own.Severity == nil || own.PublishedAt == nil || own.ModifiedAt != nil {
+		t.Errorf("own record = %+v", own)
+	}
+	if adv.Source != "vendor-a" || adv.SourceID != "ADV-1" || adv.Own || adv.Score != nil || adv.Severity == nil ||
+		*adv.Severity != "important" || adv.Status == "" {
+		t.Errorf("advisory = %+v", adv)
+	}
+
+	if s, b := get(t, srv.URL+"/psirt/records?cve=CVE-2026-5"); s != http.StatusOK || !strings.Contains(string(b), `"records":[]`) {
+		t.Errorf("a CVE the index does not hold: %d %s", s, b)
+	}
+	if s, _ := get(t, srv.URL+"/psirt/records?cve=libfoo"); s != http.StatusBadRequest {
+		t.Errorf("not a CVE id = %d, want 400", s)
+	}
+	if s, _ := get(t, serve(&fakePublishedSrc{err: errors.New("db down")}).URL+"/psirt/records?cve=CVE-2026-1"); s != http.StatusBadGateway {
+		t.Errorf("unreadable = %d, want 502", s)
+	}
+	bare := knhttp.NewHandler(app.NewReadService(fakeRepo{}, fakeProjection{}), app.NewFeedHealthService(fakeFeedStore{}, feedClock{}))
+	none := httptest.NewServer(bare.Router())
+	t.Cleanup(none.Close)
+	if s, _ := get(t, none.URL+"/psirt/records?cve=CVE-2026-1"); s != http.StatusServiceUnavailable {
+		t.Errorf("no PSIRT wired = %d, want 503", s)
+	}
+}

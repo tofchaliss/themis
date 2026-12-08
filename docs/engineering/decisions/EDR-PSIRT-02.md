@@ -80,8 +80,8 @@ triage state, the case and the Findings with their Position for the CVEs a page 
 the case counters. The PSIRT card shows the counters, the filters, the triage state and the
 case of a row, the engine's verdict and the Position as two separate filters, and the
 completeness note of O9. No new table. What was built and every reading made while building
-it are in **section 15**. **The API half of its VM check passed 2026-12-04** (section 15.5);
-the look by eye is open.
+it are in **section 15**. **Its VM check passed: the API half 2026-12-04, the look by eye
+2026-12-08** (sections 14.5 and 15.5).
 
 **The CVE.org range gap filler is built (2026-12-04), on the owner's choice of the same day**
 (`PSIRT-GATHER-RANGE-1`). When a fetched card states no version range, the same fetch reads
@@ -2072,6 +2072,8 @@ which is the same off-by-default posture every outward route in this repository 
   must take a report or a non-CVE issue without a redesign.
 - **Not settled here:** how the Faultline card, which today is made from a canonical CVE,
   carries an issue that has none. That is designed and asked at step I9, before any table.
+  **Answered 2026-12-08 (owner): "Governance only, cards unchanged"** — the issue lives in
+  Governance and the card stays one per canonical CVE (section 20).
 
 ### D12 — Joining source records into an issue is a person's act (owner P-7)
 
@@ -4267,11 +4269,17 @@ that is not the guard's; a reopen. The routes and breadcrumbs are in `small.test
 The pages were also opened in a browser against the built bundle with made-up data (list,
 one case with 62 exposures in its history, a refused close): no console error.
 
-### 14.5 Look on the VM (task 6.6, the part-1 half) — not done yet
+### 14.5 Look on the VM (task 6.6, the part-1 half) — passed 2026-12-08
 
-To be recorded here: the list shows the two cases of the I5 check, the open case shows its
-product, its exposures and a grouped history, and a close is refused on the page with its
-lists.
+Looked at by eye by the owner on the test VM, in the React GUI, after the second look of I5
+(section 13.6). Every step below was reported as working.
+
+| Step | Expected |
+| --- | --- |
+| The list with the state filter on "all" | the two cases a person opened (section 12.6) and the three the rule opened (section 13.6) |
+| A case the rule opened | the top says it was opened by the rule, with the trigger "known exploited" and where it was read from |
+| The same case | its product, the table of exposures, and a history where the exposure lines are counted, not listed one by one (section 14.2, reading 4) |
+| Close, with nothing filled in | refused on the page with Governance's lists of what is missing; nothing is closed |
 
 ## 15. Step I6 (part 2) as built (2026-12-04)
 
@@ -4416,9 +4424,16 @@ None of the 150 rows carries a case while the counters state one open case. That
 expected reading when the CVE of that case is not among the 150 asked (the block asked the
 High-and-above CVEs of the last 30 days); it is looked at by eye with the case's own CVE.
 
-**Still to be recorded here:** the look by eye: the counters, each filter, the triage state
-set from a row, the case link of the open case, and the note of what the list cannot vouch
-for.
+**The look by eye, passed 2026-12-08.** Run by the owner in the React GUI on the same day as
+the case pages (section 14.5). Every step below was reported as working.
+
+| Step | Expected |
+| --- | --- |
+| The counters | open cases, issues with an open case, and in remediation coordination, at the top of the card |
+| Each window (published, updated, associated) and each severity choice | the list changes, and the note says what the list cannot vouch for |
+| The product, the engine's verdict and the Position as filters | the list narrows on each |
+| The row of a case's own CVE | shows the link to its case, and the link opens it. This closes the open point of the API half: the 150 CVEs asked there did not include that CVE |
+| A triage state set from a row by an admin | the row shows it after a reload |
 
 ## 16. The CVE.org range gap filler as built (2026-12-04)
 
@@ -5147,6 +5162,80 @@ restart Communication, tell one more tie again, and look again one window later.
 **Reading.** The delivery path works end to end. **The owner found the card unhelpful**: it
 said only "1 told again: CVE-..." and did not say what the tie was. Fixed the same day
 (reading 8 of 19.2): the card names each tie, and "told again" reads "sent again by an admin".
+
+## 20. Step I9 (part 1) as built (2026-12-08)
+
+The owner said "go I9" on 2026-12-08 and split it into three parts, one PR and one VM check
+each: **part 1** issue identity, joins, merge and split (D11, D12); **part 2** report intake
+(D15, F3); **part 3** the F2 disposition codes, consolidation (D14), and the case events (F1)
+with O10. This section is part 1.
+
+**D11's open point, answered by the owner (decision card, 2026-12-08): "Governance only, cards
+unchanged".** The Security Issue lives in Governance. The Faultline card in Knowledge stays a
+card per canonical CVE and knows nothing of issues; an issue with no CVE (part 2) therefore
+needs no card at all, because the card is the engine's place for facts about one CVE and the
+issue is the person's place for "these records are one flaw". Knowledge only gains a read.
+
+### 20.1 What exists
+
+| Part | Where |
+| --- | --- |
+| The issue, its identifiers (CVE or advisory, each with the source that stated it, who joined it and why), merges of two issues, and the split of either; nothing deleted, a split ends a row | `internal/governance/domain/psirt_issue.go`; migration `000035_psirt_issues` (`psirt_issues`, `psirt_issue_identifiers`, `psirt_issue_merges`) |
+| Every case points at an issue. A case opened before this step got one at migration time, **with the case's id as the issue's id** and the case's CVE as its founding identifier (source `case`); a new case founds its issue the same way | migration 35 backfill; `app/psirt_case.go` (`found`) |
+| An exposure names its CVE, so one component exposed to two CVEs of one issue is two rows, each with its Finding | `psirt_exposures.cve` (part of the key); `domain/psirt_case.go` |
+| A case reads every CVE of its issue, and of issues merged into it that have no case of their own | `IssueCVEs`; `app/psirt_case.go` (`readCase`) |
+| The case of a CVE is the nearest case up the merges from the issue that holds it | `caseOfCVEs` in `adapters/store/psirt_issue.go`, used by the case lookup, the case list filter and the Overview |
+| Proposed joins, read when asked: Knowledge's records that name the issue's CVEs and are not the CVE's own record (vendor advisories), each with what the source said, and the issue that already holds it if any | Knowledge `GET /psirt/records?cve=`; `app.IssueService.Get` |
+| The API: `GET /psirt/issues?cve=`, `GET /psirt/issues/{id}`, `POST /psirt/issues/{id}/identifiers` (join), `POST .../identifiers/{seq}/split`, `POST /psirt/issues/{id}/merges`, `POST /psirt/issue-merges/{id}/split`; the writes are admin only, also behind the GUI | `api/governance.openapi.yaml`, `adapters/http/psirt_issue.go`, `internal/dashboard/proxy/gate.go` |
+| The Overview counter "issues with an open case" counts an issue once with the issues merged into it | `OverviewCounters` |
+
+### 20.2 Readings made while building
+
+1. **The issue id of an old case is the case id.** It needed no new id scheme, it is stable
+   across a down and up of the migration, and a person who knows the case knows its issue.
+2. **A merge moves nothing.** The absorbed issue keeps its identifiers and its case, and every
+   read follows the merge; so a split is one row ended, and both issues are back exactly as they
+   were. A merge that would make a loop is refused; every walk is bounded at 64 steps whatever
+   the rows say.
+3. **Two cases, one issue, after a merge.** D13's "one issue, one open case" is held for new
+   cases (a case is never opened for an issue that has one, merges followed). Two issues that
+   each had a case and are then merged keep both cases, and the counter counts one issue:
+   joining those cases is consolidation (D14), which is part 3. Until then each case keeps
+   reading its own CVEs: an absorbed issue with a case of its own is not read by the survivor's
+   case.
+4. **Proposals are not stored.** A proposed join is computed when the issue is read, from what
+   Knowledge holds now, and shows the statement it rests on (D12). There is no "reject this
+   proposal" yet, so a proposal a person does not want simply stays shown. If Knowledge cannot
+   be read, the issue is still shown and the reply says the proposals could not be read.
+5. **The founding identifier cannot be split.** It is what the issue was created with, not a
+   join; to separate two flaws a person splits the joined identifier or the merge.
+6. **An identifier is in force on one issue at a time**, enforced by the database. A join of an
+   identifier another issue holds is refused and names that issue; the person merges the two
+   issues instead, which keeps who decided what.
+
+### 20.3 Not done, on purpose
+
+1. **No GUI.** The issue is read and changed through the API (`PSIRT-ISSUE-GUI-1`).
+2. **No issue without a CVE yet**: that arrives with reports (part 2). The model takes it; no
+   table changes.
+3. **The identifier and merge rows have no retention rule**; they go with `PSIRT-RETAIN-1`.
+4. **No event** for a join, merge or split; the case events are part 3 (F1, O10).
+
+### 20.4 What the tests prove
+
+| Test | What it proves |
+| --- | --- |
+| `TestIssue_*`, `TestMerge_*` (domain) | Identifier rules: normalized keys, a held identifier refused, the founding one cannot be split, a split needs who, when and why, a merge cannot name one issue twice |
+| `TestCase_ObserveSeveralCVEs` | One component under two CVEs is two exposures, each with its Finding; the history names the CVE when it is not the case's own |
+| `app/psirt_issue_test.go` | Get, ByCVE, Join, split, Merge, split of a merge; a loop refused; an absorbed issue takes no join or merge; proposals with their holder; a Knowledge failure shows the issue anyway; a race on founding finds the holder |
+| `TestSecurityIssue_API`, `TestSecurityIssue_Gates`, the dashboard gate test | The routes, their errors (404, 409 with the holder or the survivor, 400), and admin only for the writes |
+| `TestPSIRTRecords`, `TestGetPSIRTRecords`, `TestPSIRT_RecordsNamingOneCVE` | Knowledge's read of the records naming a CVE, and Governance's client of it |
+| `TestSecurityIssue_Store` | Over Postgres: a held identifier refused by the database; a joined CVE and an absorbed issue's CVE read by the case; the nearest case wins; counters count one issue per merged pair; list and Overview follow joins; split identifier and split merge kept and undone once only |
+| `TestSecurityIssue_ExposurePerCVE`, `TestMigration_PSIRTIssues` | Two exposures of one component by CVE; migration 35 down and up, and the backfill of a case written before issues |
+
+### 20.5 VM check (part 1)
+
+Waiting for the owner's run after the merge.
 
 ## Appendix A — Review record
 

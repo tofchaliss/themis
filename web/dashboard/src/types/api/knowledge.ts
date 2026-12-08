@@ -121,6 +121,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The source records in force that name ONE CVE (EDR-PSIRT-02 step I9): the CVE's own records (CVE.org, NVD) and every vendor advisory that names it, each with that source's own words. Read by Governance to PROPOSE joins into a Security Issue (D12): a record that names a CVE is that source's statement, never a join. Stored rows only, no source asked. A CVE that is not in the world index answers an empty list. 400 when `cve` is missing or not a CVE id; 503 when the alert is not wired; 502 when the records cannot be read. */
+        get: operations["getPSIRTRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/associations/{id}/announce": {
         parameters: {
             query?: never;
@@ -718,6 +735,31 @@ export interface components {
             bulletin_id: string;
             title: string;
             bulletin_url: string;
+        };
+        PSIRTRecords: {
+            cve: string;
+            records: components["schemas"]["PSIRTRecord"][];
+        };
+        /** @description One source record in force that names the CVE, in that source's own words. */
+        PSIRTRecord: {
+            /** @description The source key, e.g. cveorg, nvd, redhat. */
+            source: string;
+            /** @description The source's own id for the record. For the CVE's own record, the CVE id; for an advisory, its id. */
+            source_id: string;
+            /** @description True when the record is the CVE's own record (its id is the CVE), false for a record that names the CVE among others, such as a vendor advisory. */
+            own: boolean;
+            status: string;
+            /**
+             * Format: double
+             * @description That source's own score; absent when it states none.
+             */
+            score?: number;
+            /** @description That source's own severity word; absent when it states none. */
+            severity?: string;
+            /** Format: date-time */
+            published_at?: string;
+            /** Format: date-time */
+            modified_at?: string;
         };
         PSIRTAssociations: {
             cve: string;
@@ -1319,6 +1361,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PSIRTAssociations"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getPSIRTRecords: {
+        parameters: {
+            query: {
+                cve: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PSIRTRecords"];
                 };
             };
             400: components["responses"]["Problem"];

@@ -276,6 +276,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/psirt/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Security Issue that holds a CVE in force (EDR-PSIRT-02 D11, step I9), read as GET /psirt/issues/{issueId} reads it. 404 when no issue holds the CVE: an issue is made when a case is opened, so a CVE nobody opened a case on has none. */
+        get: operations["getSecurityIssueByCVE"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issues/{issueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One Security Issue (EDR-PSIRT-02 D11, D12): every identifier it ever held with who stated it, who joined it and why, the issue it was merged into (`root`), every issue of that family, the merges, the cases, and the joins the sources PROPOSE. A proposal is a source's statement (an advisory names a CVE of the issue) and joins nothing: a person approves it with POST /psirt/issues/{issueId}/identifiers. `proposals_read` is false when Knowledge could not be asked; an unread proposal is never "none". */
+        get: operations["getSecurityIssue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issues/{issueId}/identifiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join one identifier (a CVE or a vendor advisory) into the issue: a person's act, admin scope (D12). Nothing joins by itself, also not when an advisory names its CVE: that statement is shown as a proposal, and this is its approval. The reason is required, and the source that stated the identifier is kept beside it. 409 when the issue was merged into another (act on that one), when the issue holds the identifier already, or when another issue holds it: joining it from there is a merge of the two issues. A case of the issue reads a joined CVE from its next refresh. */
+        post: operations["joinSecurityIssueIdentifier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issues/{issueId}/identifiers/{identifierId}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo one join: the identifier is no longer the issue's (admin scope, D12). The row stays, with who joined it, who split it, when and why. The identifier the issue was founded on (the CVE its case was opened on) was never joined and is never split: 409. */
+        post: operations["splitSecurityIssueIdentifier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issues/{issueId}/merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that another issue (`absorb`) is the same issue as this one: a person's act, admin scope (D12). Nothing is moved: the absorbed issue keeps its identifiers and its case, and every read follows the merge. When both issues have an open case, both stay open and both are counted until a person consolidates them (D14, step I9 part 3). 409 when either issue is already merged into another, or when the two are already one. */
+        post: operations["mergeSecurityIssues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/psirt/issue-merges/{mergeId}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo a merge: both issues are as they were before it (admin scope, D12). The merge row stays with who split it, when and why. Answers the issue that had been the survivor. */
+        post: operations["splitSecurityIssueMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/psirt/triage": {
         parameters: {
             query?: never;
@@ -2040,6 +2142,110 @@ export interface components {
         RaiseProposalResponse: {
             proposal_id?: string;
         };
+        /** @description One identifier an issue holds or held, with who stated it and who joined it. */
+        SecurityIssueIdentifier: {
+            /**
+             * Format: int64
+             * @description What POST .../identifiers/{identifierId}/split names.
+             */
+            id: number;
+            /** @enum {string} */
+            kind: "cve" | "advisory";
+            key: string;
+            /** @description Who stated the identifier. `case` for the CVE a case was opened on, `person` when the person states it, else the source key (e.g. redhat). */
+            source: string;
+            /** @description What the source said, e.g. "redhat RHSA-2026:0001 names CVE-2026-0001". */
+            statement?: string;
+            /** @description The identifier the issue was founded on. Not a join; never split. */
+            founding: boolean;
+            joined_by: string;
+            /** Format: date-time */
+            joined_at: string;
+            reason?: string;
+            in_force: boolean;
+            ended_by?: string;
+            /** Format: date-time */
+            ended_at?: string;
+            ended_reason?: string;
+        };
+        SecurityIssue: {
+            id: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            identifiers: components["schemas"]["SecurityIssueIdentifier"][];
+        };
+        SecurityIssueMerge: {
+            /**
+             * Format: int64
+             * @description What POST /psirt/issue-merges/{mergeId}/split names.
+             */
+            id: number;
+            survivor: string;
+            absorbed: string;
+            by: string;
+            /** Format: date-time */
+            at: string;
+            reason: string;
+            in_force: boolean;
+            split_by?: string;
+            /** Format: date-time */
+            split_at?: string;
+            split_reason?: string;
+        };
+        /** @description A join a source states and no person has approved: a record that names a CVE of the issue. `held_by` names the issue that holds the identifier already; joining it is then a merge of the two issues. */
+        SecurityIssueProposal: {
+            /** @enum {string} */
+            kind: "advisory";
+            key: string;
+            source: string;
+            statement: string;
+            names_cve: string;
+            severity?: string;
+            /** Format: date-time */
+            published_at?: string;
+            held_by?: string;
+        };
+        SecurityIssueView: {
+            issue: components["schemas"]["SecurityIssue"];
+            /** @description The issue this one was merged into, followed to the end; its own id when it was merged into none. */
+            root: string;
+            /** @description The root and every issue merged into it, the root first. */
+            family: components["schemas"]["SecurityIssue"][];
+            /** @description Every merge, in force or split, that names an issue of the family. */
+            merges: components["schemas"]["SecurityIssueMerge"][];
+            cases: components["schemas"]["PSIRTCaseSummary"][];
+            /** @description The CVEs in force across the family. */
+            cves: string[];
+            /** @description The open cases of the family. More than one is a pair a merge left, for a person to consolidate. */
+            open_cases: number;
+            proposals: components["schemas"]["SecurityIssueProposal"][];
+            proposals_read: boolean;
+            proposals_error?: string;
+        };
+        SecurityIssueJoin: {
+            /** @enum {string} */
+            kind: "cve" | "advisory";
+            key: string;
+            /** @description Who stated the identifier; `person` when the person states it. */
+            source: string;
+            statement?: string;
+            reason: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        SecurityIssueSplit: {
+            reason: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
+        SecurityIssueMergeInput: {
+            /** @description The issue that is the same as this one. */
+            absorb: string;
+            reason: string;
+            /** @description DEVELOPMENT identity; ignored when authenticated. */
+            actor_id?: string;
+        };
         /** @description The issue a case is about. Until step I9 the only kind is `cve` and the key is the CVE id. */
         PSIRTIssue: {
             /** @enum {string} */
@@ -2048,6 +2254,8 @@ export interface components {
         };
         PSIRTCaseSummary: {
             id: string;
+            /** @description The Security Issue the case is about (step I9). `issue` stays the CVE the case was opened on. */
+            issue_id?: string;
             issue: components["schemas"]["PSIRTIssue"];
             /** @enum {string} */
             state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
@@ -2102,6 +2310,8 @@ export interface components {
         };
         /** @description One component of one release in a case. A candidate has no Finding, and that is not a missing row: an exposure without a Finding is not an affected release. Only a Position says a release is affected. */
         PSIRTExposure: {
+            /** @description The CVE of the case's issue the exposure came from (step I9); an issue can hold several. */
+            cve?: string;
             release_id: string;
             /** @description The component's purl, or `name:<name>` when the SBOM gives none. */
             component_key: string;
@@ -2172,6 +2382,8 @@ export interface components {
         };
         PSIRTCase: {
             id: string;
+            /** @description The Security Issue the case is about (step I9). `issue` stays the CVE the case was opened on. */
+            issue_id?: string;
             issue: components["schemas"]["PSIRTIssue"];
             /** @enum {string} */
             state: "intake" | "investigation" | "assessment" | "remediation_coordination" | "closed";
@@ -2491,6 +2703,7 @@ export interface components {
         };
     };
     parameters: {
+        SecurityIssueId: string;
         PSIRTCaseId: string;
         PSIRTProductId: string;
         WatchId: string;
@@ -3043,6 +3256,186 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PSIRTCase"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getSecurityIssueByCVE: {
+        parameters: {
+            query: {
+                cve: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getSecurityIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: components["parameters"]["SecurityIssueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    joinSecurityIssueIdentifier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: components["parameters"]["SecurityIssueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIssueJoin"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    splitSecurityIssueIdentifier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: components["parameters"]["SecurityIssueId"];
+                identifierId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIssueSplit"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    mergeSecurityIssues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: components["parameters"]["SecurityIssueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIssueMergeInput"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    splitSecurityIssueMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mergeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityIssueSplit"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityIssueView"];
                 };
             };
             400: components["responses"]["Problem"];
