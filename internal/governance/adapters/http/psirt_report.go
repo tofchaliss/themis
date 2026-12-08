@@ -181,4 +181,3 @@ func outcomePtr(o domain.ReportOutcome) *gen.PSIRTExposureOutcome {
 	v := gen.PSIRTExposureOutcome(o)
 	return &v
 }
-

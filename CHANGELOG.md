@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Governance: workstream account codes and case consolidation** (EDR-PSIRT-02 step I9 part
+  3a, section 22). Migration 37. Every account of a workstream at a case close now carries a
+  code from the closed set the owner agreed (F2): `work_in_tickets`, `out_of_support`,
+  `exposure_not_confirmed`, `superseded_by_release`, `covered_by_position`,
+  `no_action_required`; old accounts keep their words and no code. A person consolidates two
+  open cases of one issue with admin-only `POST /psirt/cases/{id}/consolidate` (D14): the case
+  that stays links the other's workstreams and exposures, the other closes as a duplicate, and
+  a split of the merge undoes it. `GET /psirt/cases/{id}` names the other open cases of the
+  issue (`open_duplicates`). The GUI close form asks for the code.
 - **Governance: customer report intake** (EDR-PSIRT-02 step I9 part 2, section 21). Migration
   36 adds `psirt_reports` and `psirt_issue_case_required`, the `report` identifier kind, and
   report exposures (ref, outcome, `replaces` / `replaced_by`, identity source). A person files a

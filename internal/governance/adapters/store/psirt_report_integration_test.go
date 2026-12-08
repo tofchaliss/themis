@@ -292,13 +292,11 @@ func TestMigration_PSIRTReports(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM psirt_issue_identifiers`); n != 1 {
 		t.Fatalf("identifiers = %d, want the founding CVE", n)
 	}
-	if err := m.Migrate(36); err != nil {
-		t.Fatalf("up to 36: %v", err)
+	// Up to the latest: the case is read by the code of the latest version.
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatalf("up: %v", err)
 	}
 	if c := mustGetCase(t, st, "case-1"); len(c.Workstreams[0].Exposures) != 1 || c.Workstreams[0].Exposures[0].IsReport() {
 		t.Fatalf("after the round trip = %+v", c.Workstreams)
-	}
-	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		t.Fatalf("up: %v", err)
 	}
 }

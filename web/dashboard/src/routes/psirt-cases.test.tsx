@@ -310,7 +310,7 @@ describe("PSIRT case", () => {
           closure: { reason: "duplicate", evidence: "Same issue.", duplicate_of: "c0", by: "lee", at },
           workstreams: [{ product_id: "p1", product_name: "first", owner: "", state: "open", ticket: "", added_at: at, exposures: [exposure("rel-a", "k", "alias", { in_force: false, ended_at: at })] }],
           dispositions: [
-            { product_id: "p1", version: 2, state_at_close: "open", reason: "moved to the other case", evidence_refs: ["T-1", "T-2"], recorded_by: "lee", recorded_at: at, current: true },
+            { product_id: "p1", version: 2, code: "work_in_tickets", state_at_close: "open", reason: "moved to the other case", evidence_refs: ["T-1", "T-2"], recorded_by: "lee", recorded_at: at, current: true },
             { product_id: "px", version: 1, state_at_close: "assessed", reason: "first try", evidence_refs: [], recorded_by: "lee", recorded_at: at, superseded_at: at, current: false },
           ],
         }),
@@ -323,10 +323,18 @@ describe("PSIRT case", () => {
     expect(screen.getByText(/Closed .* by lee: duplicate\. Same issue\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "The case that stays" })).toHaveAttribute("href", "#/psirt/cases/c0");
     expect(screen.getByText("Every tie of this product has ended.")).toBeInTheDocument();
-    expect(screen.getByText(/moved to the other case/)).toHaveTextContent("first, version 2 (open at the close)");
+    expect(screen.getByText(/moved to the other case/)).toHaveTextContent("first, version 2 (open at the close), work in tickets: moved");
     expect(screen.getByText(/moved to the other case/)).toHaveTextContent("Rests on: T-1, T-2.");
     expect(screen.getByText(/first try/)).toHaveTextContent("px, version 1 (assessed at the close): first try lee");
     expect(screen.getByText(/first try/)).toHaveTextContent("(superseded)");
+  });
+
+  it("says when another open case is about the same issue", async () => {
+    mockFetch({ ...reader, "GET /api/governance/psirt/cases/c1": [200, openCase({ open_duplicates: [{ id: "c2", issue_id: "i2", state: "intake" }] })] });
+    renderWithQuery(<PSIRTCaseView id="c1" />);
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("Another open case is about the same issue: c2. An admin consolidates the two");
+    expect(within(note).getByRole("link", { name: "c2" })).toHaveAttribute("href", "#/psirt/cases/c2");
   });
 
   it("says when a case opened on nothing has no product, when there is no such case, and when the node is down", async () => {
@@ -415,6 +423,7 @@ describe("PSIRT case", () => {
     refuse = false;
     fireEvent.change(within(form).getByLabelText("Reason"), { target: { value: "duplicate" } });
     fireEvent.change(within(form).getByLabelText(/The case that stays/), { target: { value: " c0 " } });
+    fireEvent.change(within(form).getByLabelText("Code for first"), { target: { value: "work_in_tickets" } });
     fireEvent.change(within(form).getByLabelText("Account for first"), { target: { value: " handled there " } });
     fireEvent.change(within(form).getByLabelText("What the account for first rests on"), { target: { value: "T-1, T-2" } });
     fireEvent.click(within(form).getByRole("button", { name: "Close the case" }));
@@ -423,7 +432,7 @@ describe("PSIRT case", () => {
       reason: "duplicate",
       evidence: "all ruled out",
       duplicate_of: "c0",
-      dispositions: [{ product_id: "p1", reason: "handled there", evidence_refs: ["T-1", "T-2"] }],
+      dispositions: [{ product_id: "p1", code: "work_in_tickets", reason: "handled there", evidence_refs: ["T-1", "T-2"] }],
     });
   });
 

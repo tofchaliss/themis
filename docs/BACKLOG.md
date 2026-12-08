@@ -1015,6 +1015,13 @@ three angles, and two of them proposed fixes that would not have worked.
   on the PSIRT case page (identifiers, proposals with a Join button, merge and split) would do.
   EDR-PSIRT-02 20.3.
 
+- [ ] **No button to consolidate two PSIRT cases** (id `PSIRT-CONSOLIDATE-GUI-1`, 2026-12-08,
+  left out of I9 part 3a on purpose, S3: the route exists). The case page says when another
+  open case is about the same issue; the consolidation itself is
+  `POST /api/v1/psirt/cases/{survivor}/consolidate` with `duplicate_case` and `reason`, called
+  with `curl`. A "Consolidate into this case" button beside the notice would do. EDR-PSIRT-02
+  22.3.
+
 - [ ] **No page for customer report intake** (id `PSIRT-REPORT-GUI-1`, 2026-12-08, left out of
   I9 part 2 on purpose, S3: the routes exist). Filing a report (`POST /psirt/reports`, after
   `GET /psirt/reports/duplicates` shows the possible duplicates), the queue of issues waiting

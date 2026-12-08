@@ -140,6 +140,20 @@ type IssueService struct {
 	store   IssueStore
 	records IssueRecords // nil: no Knowledge seam, no proposals
 	clock   Clock
+	// undo undoes the case consolidations a split of a merge separates; nil: none to undo.
+	undo ConsolidationUndoer
+}
+
+// ConsolidationUndoer undoes the consolidations a split separates (D14): those with one case
+// about an issue of the absorbed family and the other not.
+type ConsolidationUndoer interface {
+	UndoConsolidations(ctx context.Context, absorbedFamily []domain.IssueID, reason, actor string) error
+}
+
+// WithConsolidationUndo attaches what undoes consolidations when a merge is split.
+func (s *IssueService) WithConsolidationUndo(u ConsolidationUndoer) *IssueService {
+	s.undo = u
+	return s
 }
 
 // NewIssueService wires the service over its store.
@@ -358,6 +372,17 @@ func (s *IssueService) SplitMerge(ctx context.Context, mergeID int64, reason, ac
 	}
 	if err := m.Split(strings.TrimSpace(reason), actor, s.clock.Now()); err != nil {
 		return IssueView{}, err
+	}
+	if s.undo != nil {
+		// The consolidations the split separates are undone first: if that fails, the merge
+		// stays in force and nothing is half done.
+		family, err := s.store.IssueFamily(ctx, m.Absorbed)
+		if err != nil {
+			return IssueView{}, err
+		}
+		if err := s.undo.UndoConsolidations(ctx, family, m.SplitReason, m.SplitBy); err != nil {
+			return IssueView{}, err
+		}
 	}
 	if err := s.store.SplitMerge(ctx, m); err != nil {
 		return IssueView{}, err

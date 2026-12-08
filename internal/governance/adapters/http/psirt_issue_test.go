@@ -113,7 +113,7 @@ func (m *memIssueStore) IssueFamily(_ context.Context, root domain.IssueID) ([]d
 			out = append(out, mg.Absorbed)
 		}
 	}
-	return out, nil
+	return out, m.err
 }
 
 func (m *memIssueStore) IssueMerges(context.Context, []domain.IssueID) ([]domain.IssueMerge, error) {

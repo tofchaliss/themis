@@ -95,7 +95,7 @@ func newPool(t *testing.T) *pgxpool.Pool {
 func truncate(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
-		`TRUNCATE psirt_issue_case_required, psirt_reports, psirt_issue_merges, psirt_issue_identifiers, psirt_issues, psirt_case_signals, psirt_case_rules, psirt_triage_states, psirt_workstream_dispositions, psirt_exposures, psirt_workstreams, psirt_case_events, psirt_cases, rebuild_triggers, rebuild_decisions, release_evaluated_events, fix_notices, rebuild_policies, rebuild_policy_history, finding_owner_severities, component_score_revisions, finding_score_revisions, review_warnings, sla_breaches, sla_policies, processed_events, governance_outbox, release_evaluations_pending, finding_positions, finding_proposals, finding_components, findings RESTART IDENTITY CASCADE`); err != nil {
+		`TRUNCATE psirt_case_consolidations, psirt_issue_case_required, psirt_reports, psirt_issue_merges, psirt_issue_identifiers, psirt_issues, psirt_case_signals, psirt_case_rules, psirt_triage_states, psirt_workstream_dispositions, psirt_exposures, psirt_workstreams, psirt_case_events, psirt_cases, rebuild_triggers, rebuild_decisions, release_evaluated_events, fix_notices, rebuild_policies, rebuild_policy_history, finding_owner_severities, component_score_revisions, finding_score_revisions, review_warnings, sla_breaches, sla_policies, processed_events, governance_outbox, release_evaluations_pending, finding_positions, finding_proposals, finding_components, findings RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 }

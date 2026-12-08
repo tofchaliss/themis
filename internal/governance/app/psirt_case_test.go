@@ -567,7 +567,7 @@ func (w *caseWorld) decide(t *testing.T, stance domain.Stance) {
 func accounts(products ...string) []domain.DispositionInput {
 	out := make([]domain.DispositionInput, 0, len(products))
 	for _, p := range products {
-		out = append(out, domain.DispositionInput{ProductID: p, Reason: "handled elsewhere"})
+		out = append(out, domain.DispositionInput{ProductID: p, Code: domain.DispositionNoActionRequired, Reason: "handled elsewhere"})
 	}
 	return out
 }
@@ -628,7 +628,7 @@ func TestCase_CloseUnderTheGuard(t *testing.T) {
 	}
 
 	// A correction on the closed case, then a reopening that also reads the sources again.
-	c2, err := w.svc.CorrectDisposition(ctx, c.ID, domain.DispositionInput{ProductID: "p2", Reason: "out of support"}, "key:k1")
+	c2, err := w.svc.CorrectDisposition(ctx, c.ID, domain.DispositionInput{ProductID: "p2", Code: domain.DispositionNoActionRequired, Reason: "out of support"}, "key:k1")
 	if err != nil || len(c2.Dispositions) != 3 {
 		t.Fatalf("CorrectDisposition: %d dispositions, %v", len(c2.Dispositions), err)
 	}
