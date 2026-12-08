@@ -995,6 +995,19 @@ three angles, and two of them proposed fixes that would not have worked.
   2 ties and with them the automatic card fetch and the engine's version verdict. EDR-PSIRT-02
   section 17.3, reading 11.
 
+- [ ] **The PSIRT Overview no longer says what it cannot vouch for** (id `PSIRT-COMPLETENESS-1`,
+  owner 2026-12-08, S3). The owner removed the on-page note (EDR-GUI-02 D18, EDR-PSIRT-02 O9
+  note). The limitation itself is unchanged: while `KN-CLAIM-1` (a component that carries a
+  flaw may be classed as scope only and leave the queue) and `GOV-MIRROR-1` (Governance's copy
+  of the engine's verdict may lag) are open, an empty PSIRT list is not proof that nothing is
+  exposed. Close this when both are closed; review at the latest on 2027-03-01 (the O9
+  acceptance).
+
+- [ ] **Two PSIRT counters wait for step I9** (id `PSIRT-COUNTERS-I9-1`, 2026-12-08, S4).
+  "Consolidations outstanding" and "Issues awaiting a case" (D8) are no longer shown as "not
+  counted yet" (EDR-GUI-02 D18). When I9 counts them, add them as numbers beside the triage pie
+  (they overlap the pie's whole, so not as slices).
+
 - [ ] **No page for Security Issues** (id `PSIRT-ISSUE-GUI-1`, 2026-12-08, left out of I9 part
   1 on purpose, S3: the routes exist). `GET /psirt/issues?cve=` and `GET /psirt/issues/{id}`
   on Governance show an issue with its identifiers, merges, cases and proposed joins; the
@@ -1128,6 +1141,16 @@ three angles, and two of them proposed fixes that would not have worked.
   the model loaded (`OLLAMA_KEEP_ALIVE=-1` on the model server), or have the Intelligence
   node warm the model at start; and the message could tell "the model did not answer in
   time" apart from "the node is unreachable".
+
+- [ ] **Edit configuration from the GUI** (id `GUI-CONFIG-EDIT-1`, owner 2026-12-08, feature,
+  to be discussed). The owner wants an admin page that edits whatever configuration can be
+  edited. Open point: each node keeps its own configuration (`/etc/themis/<node>.env`) and the
+  nodes will run on different hosts, so the page cannot simply write one file. Not designed;
+  talk with the owner first (EDR-GUI-02 D18 point 5).
+
+- [ ] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08). The top bar's
+  User guide link opens `#/guide`, which says the guide is being written. When the new guide
+  is published, point the page (or the link) at it (EDR-GUI-02 D18 point 6).
 
 - [ ] **Assessment-type detail per release** (id `GUI-ASSESS-TYPE-1`, owner 2026-11-23, later
   feature). The owner's reference table shows per-release assessment-type markers (five status

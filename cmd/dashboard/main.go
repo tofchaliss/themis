@@ -262,6 +262,7 @@ func mountAuthenticated(router chi.Router, sh session.Handler, p http.Handler, a
 			"user":      principal.Name,
 			"scopes":    principal.Scopes,
 			"can_write": principal.AuthorizeWrite(),
+			"build":     thisBuild,
 		})
 	})
 	router.Handle("/*", sh.RequireSession(assets))
@@ -278,7 +279,7 @@ func mountOpen(router chi.Router, p http.Handler, assets http.Handler, userName 
 	router.Handle("/api/*", p)
 	router.Get("/whoami", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"user": userName, "can_write": true})
+		_ = json.NewEncoder(w).Encode(map[string]any{"user": userName, "can_write": true, "build": thisBuild})
 	})
 	router.Handle("/*", assets)
 }

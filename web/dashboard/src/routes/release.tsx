@@ -5,7 +5,7 @@
 // (the source's CVSS) and Expert severity (Themis's after the assessment), the exploitability
 // band rides beside the CVE, and the summary is one small card with two donuts.
 import { Fragment, useMemo, useState, type KeyboardEvent } from "react";
-import { ArrowUpRight, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Count } from "@/components/count";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +32,7 @@ import { RebuildRecommendationCard } from "@/components/rebuild-recommendation";
 import { CustomerVexCard, DocSheet, PublicationsCard, RemediationPlanCard, type Doc } from "@/components/release-extras";
 import { Empty, ErrorPanel } from "@/components/states";
 import { useCveReleases, useEvidence, useWhoAmI, usePosture, useProject, useRelease, useScanReport, useUploadOutcome, type PostureEntry, type UploadOutcome } from "@/lib/queries";
-import { classicHref, releaseHash, scanHash } from "@/lib/router";
+import { releaseHash, scanHash } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 /** The release in one small card: the counts in a row, then two small donuts — the
@@ -261,8 +261,6 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
     if (e.key === "Enter") setDrawer(p);
   };
 
-  const oldPage = classicHref(releaseHash(id, version));
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -270,10 +268,6 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
           {project.data?.name ? `${project.data.name} ` : ""}
           {version ? `v${version}` : "Release"}
         </h1>
-        <a className="inline-flex items-center gap-1 text-xs text-ink-2 hover:text-ink" href={oldPage}>
-          This release in the old GUI
-          <ArrowUpRight className="size-3.5" aria-hidden />
-        </a>
       </div>
 
       {posture.isError ? (

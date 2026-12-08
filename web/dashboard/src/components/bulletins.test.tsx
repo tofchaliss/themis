@@ -4,7 +4,7 @@ import { canEditBulletins } from "./bulletins";
 import { PSIRTCard } from "./psirt-card";
 import { mockFetch, renderWithQuery, type Routes } from "@/test/helpers";
 
-const ALERTS = "GET /api/knowledge/psirt/alerts?days=7&min_severity=high";
+const ALERTS = "GET /api/knowledge/psirt/alerts?days=30&min_severity=critical";
 const LIST = "GET /api/knowledge/psirt/bulletins";
 
 const vuln = {
@@ -62,7 +62,8 @@ describe("canEditBulletins", () => {
 describe("the bulletin register", () => {
   it("lists bulletins newest first with links, the derived type and the live CVE facts", async () => {
     open({ [ALERTS]: [200, page([withBulletin])], [LIST]: [200, [vuln, risk]], "GET /whoami": [200, reader] });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins (2)" }));
+    await screen.findByRole("option", { name: "Bulletins (2)" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     const row = screen.getByText("BUL-0001").closest("tr") as HTMLElement;
     expect(within(row).getByRole("link", { name: "Bulletin" })).toHaveAttribute("href", "https://example.com/b/1");
     expect(within(row).getByRole("link", { name: "TSN / Alert" })).toHaveAttribute("href", "https://example.com/a/1");
@@ -115,7 +116,8 @@ describe("the bulletin register", () => {
       "PUT /api/knowledge/psirt/bulletins/b1": [409, { title: "bulletin conflict", detail: "another bulletin already has this bulletin ID or CVE" }],
       "DELETE /api/knowledge/psirt/bulletins/b1": [204],
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins (1)" }));
+    await screen.findByRole("option", { name: "Bulletins (1)" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     fireEvent.click(screen.getByRole("button", { name: "Edit bulletin BUL-0001" }));
     expect(screen.getByLabelText("Title")).toHaveValue("Heap overflow in the parser");
     fireEvent.change(screen.getByLabelText(/^Report date/), { target: { value: "2026-11-22" } });
@@ -137,29 +139,33 @@ describe("the bulletin register", () => {
 
   it("says so when the register is empty", async () => {
     open({ [ALERTS]: [200, page([])], [LIST]: [200, []], "GET /whoami": [200, admin] });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins (0)" }));
+    await screen.findByRole("option", { name: "Bulletins (0)" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     expect(screen.getByText("No bulletin yet")).toBeInTheDocument();
     expect(screen.getByText("Add the first one with Add a bulletin.")).toBeInTheDocument();
   });
 
   it("names a node without the register and offers no Add there", async () => {
     open({ [ALERTS]: [200, page([without])], "GET /whoami": [200, admin] });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins" }));
+    await screen.findByRole("option", { name: "Bulletins" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     expect(await screen.findByText("The bulletin register is not available")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a bulletin" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^All world/ }));
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "world" } });
     expect(screen.queryByRole("button", { name: /^Add a bulletin for/ })).not.toBeInTheDocument();
   });
 
   it("names a failing register", async () => {
     open({ [ALERTS]: [200, page([])], [LIST]: [500, { detail: "db down" }], "GET /whoami": [200, reader] });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins" }));
+    await screen.findByRole("option", { name: "Bulletins" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     expect(await screen.findByText(/db down/)).toBeInTheDocument();
   });
 
   it("tells a reader who adds bulletins", async () => {
     open({ [ALERTS]: [200, page([])], [LIST]: [200, []], "GET /whoami": [200, reader] });
-    fireEvent.click(await screen.findByRole("button", { name: "Bulletins (0)" }));
+    await screen.findByRole("option", { name: "Bulletins (0)" });
+    fireEvent.change(screen.getByLabelText("Show"), { target: { value: "bulletins" } });
     expect(screen.getByText("An admin adds bulletins here.")).toBeInTheDocument();
   });
 });
