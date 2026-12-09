@@ -80,6 +80,14 @@ describe("App shell", () => {
     });
   });
 
+  it("keeps absolutely placed elements inside the scrolling main, so the document never scrolls", () => {
+    mockFetch({ ...base, "GET /whoami": [200, { user: "ops", scopes: ["admin"], can_write: true }] });
+    renderWithQuery(<App />);
+    // An sr-only label far down a long page must be placed in main's box, not the document's
+    // (2026-12-09: the shell slid up over a grey band).
+    expect(screen.getByRole("main")).toHaveClass("relative", "overflow-auto");
+  });
+
   it("switches and remembers the shade", async () => {
     mockFetch({ ...base, "GET /whoami": [200, { user: "operator", can_write: true }], "GET /api/dashboard/admin/status": [200, { auth_enabled: false }] });
     renderWithQuery(<App />);

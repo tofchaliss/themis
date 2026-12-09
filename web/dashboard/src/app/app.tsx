@@ -108,7 +108,10 @@ export function App() {
 
   return (
     // The page scrolls inside <main>; the rail and the top bar stay on screen, so the Settings
-    // gear at the bottom of the rail is always visible (fc, 2026-12-08).
+    // gear at the bottom of the rail is always visible (fc, 2026-12-08). <main> is `relative` so
+    // an absolutely placed element inside it (every `sr-only` label) is placed in main's scroll
+    // box: without it such a label far down a long page made the whole document taller, the
+    // browser scrolled the document to it, and the shell slid up over a grey band (2026-12-09).
     <div className="grid h-dvh grid-cols-[72px_1fr] grid-rows-[minmax(0,1fr)] overflow-hidden">
       <Rail active={railFor(route)} />
       <div className="flex min-h-0 min-w-0 flex-col">
@@ -119,7 +122,7 @@ export function App() {
           onTheme={setTheme}
           defaultPassword={isAdmin && !!status?.auth_enabled && !!status?.is_default_password}
         />
-        <main className="min-h-0 flex-1 overflow-auto px-[22px] py-5" tabIndex={-1}>
+        <main className="relative min-h-0 flex-1 overflow-auto px-[22px] py-5" tabIndex={-1}>
           {(SETTINGS_VIEWS as readonly string[]).includes(route.view) && <SettingsNav active={route.view} showAdmin={isAdmin || authOff} />}
           <Suspense fallback={<Loading what="screen" />}>
             {route.view === "settings" && <Settings />}
