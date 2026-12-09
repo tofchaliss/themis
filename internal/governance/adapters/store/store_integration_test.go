@@ -1715,3 +1715,78 @@ func TestRebuildFacts(t *testing.T) {
 		t.Errorf("b = %+v", b)
 	}
 }
+
+// EDR-EVIDENCE-01 D10 on the Governance side. A Finding whose every component was retired
+// because its only document was withdrawn leaves the release's list, counts and clocks, and is
+// kept with its history. A restore brings it back. A Finding retired only as a duplicate, or
+// with no component rows at all, is untouched.
+func TestWithdrawnFinding_LeavesTheListAndComesBack(t *testing.T) {
+	pool := newPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	const brotli = "pkg:rpm/redhat/brotli@1.0.6-4.el8_10"
+	const httpd = "pkg:rpm/redhat/httpd@2.4.37"
+
+	gone := newFinding(t, "fnd-w", "rel-w", "fl-w", "CVE-2026-111497")
+	if _, err := gone.AbsorbComponent(domain.MatchedComponent{PURL: brotli, Name: "brotli", Ecosystem: "rpm", ClaimClass: "carrier"}); err != nil {
+		t.Fatal(err)
+	}
+	dup := newFinding(t, "fnd-d", "rel-w", "fl-d", "CVE-2023-31122")
+	if _, err := dup.AbsorbComponent(domain.MatchedComponent{PURL: httpd, Name: "httpd", Ecosystem: "rpm", ClaimClass: "carrier"}); err != nil {
+		t.Fatal(err)
+	}
+	bare := newFinding(t, "fnd-b", "rel-w", "fl-b", "CVE-2020-0001")
+	for _, f := range []domain.Finding{gone, dup, bare} {
+		if err := st.Save(ctx, f, true, 0, nil); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+	}
+	now := time.Now().UTC()
+	if err := st.RetireComponent(ctx, "rel-w", "fl-w", brotli, "evidence_withdrawn", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RetireComponent(ctx, "rel-w", "fl-d", httpd, "duplicate_identity", now); err != nil {
+		t.Fatal(err)
+	}
+
+	ids := func() map[string]bool {
+		t.Helper()
+		entries, err := st.ReleasePosture(ctx, "rel-w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, e := range entries {
+			out[string(e.FindingID)] = true
+		}
+		return out
+	}
+	if got := ids(); got["fnd-w"] || !got["fnd-d"] || !got["fnd-b"] {
+		t.Errorf("posture = %v, want the withdrawn Finding gone and the other two kept", got)
+	}
+	if rels, err := st.FaultlineBlastRadius(ctx, "fl-w"); err != nil || len(rels) != 0 {
+		t.Errorf("blast radius = %v err=%v, want the withdrawn release gone", rels, err)
+	}
+	facts, err := st.SLAFactsForRelease(ctx, "rel-w")
+	if err != nil || len(facts) != 2 {
+		t.Errorf("SLA facts = %d err=%v, want 2 (the withdrawn Finding keeps no clock)", len(facts), err)
+	}
+	if _, err := st.GetByID(ctx, "fnd-w"); err != nil {
+		t.Errorf("the withdrawn Finding must be kept: %v", err)
+	}
+
+	// The duplicate is never restored; the withdrawal is.
+	if err := st.RestoreComponent(ctx, "rel-w", "fl-d", httpd); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RestoreComponent(ctx, "rel-w", "fl-w", brotli); err != nil {
+		t.Fatal(err)
+	}
+	var dupReason string
+	if err := pool.QueryRow(ctx, "SELECT retired_reason FROM finding_components WHERE purl=$1", httpd).Scan(&dupReason); err != nil || dupReason != "duplicate_identity" {
+		t.Errorf("duplicate reason = %q err=%v, want it kept", dupReason, err)
+	}
+	if got := ids(); !got["fnd-w"] {
+		t.Errorf("posture = %v, want the restored Finding back", got)
+	}
+}

@@ -74,9 +74,9 @@ func (s *Store) RetireMatch(ctx context.Context, r app.DuplicateIdentityRow, at 
 		defer func() { _ = tx.Rollback(ctx) }()
 	}
 	ct, err := tx.Exec(ctx, `
-		UPDATE faultline_matches SET retired_at = $4
+		UPDATE faultline_matches SET retired_at = $4, retired_reason = $5
 		WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3 AND retired_at IS NULL`,
-		r.ReleaseID, string(r.FaultlineID), r.PURL, at.UTC())
+		r.ReleaseID, string(r.FaultlineID), r.PURL, at.UTC(), domain.RetiredDuplicateIdentity)
 	if err != nil {
 		return false, err
 	}

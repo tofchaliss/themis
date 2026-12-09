@@ -19,13 +19,17 @@ import (
 // this is the wire contract, not a shared package.
 const eventEvidenceRegistered = "EvidenceRegistered"
 
+// eventEvidenceWithdrawn is Evidence's withdrawal fact (evidence.withdrawn.v1,
+// EDR-EVIDENCE-01 D10).
+const eventEvidenceWithdrawn = "EvidenceWithdrawn"
+
 // Subscription declares Knowledge's bus binding (EB-07 / D7): it consumes the Evidence stream
 // and dispatches on the single EvidenceRegistered fact. Composition binds this to a platform
 // Reader over the inbox-wrapped Consumer.
 var Subscription = eventbus.Subscription{
 	Consumer: "knowledge",
 	Stream:   "evidence",
-	Interest: []string{eventEvidenceRegistered},
+	Interest: []string{eventEvidenceRegistered, eventEvidenceWithdrawn},
 }
 
 // Consumer translates raw Evidence events into coordinator calls.
@@ -48,6 +52,16 @@ func (c *Consumer) Handle(ctx context.Context, env event.Envelope) error {
 			return err
 		}
 		return c.coord.OnEvidenceRegistered(ctx, app.EvidenceRegistered{
+			EvidenceID: dto.EvidenceID,
+			ReleaseID:  dto.SubjectReleaseID,
+			Kind:       dto.Kind,
+		})
+	case eventEvidenceWithdrawn:
+		var dto evidenceRegisteredDTO
+		if err := json.Unmarshal(env.Payload, &dto); err != nil {
+			return err
+		}
+		return c.coord.OnEvidenceWithdrawn(ctx, app.EvidenceWithdrawn{
 			EvidenceID: dto.EvidenceID,
 			ReleaseID:  dto.SubjectReleaseID,
 			Kind:       dto.Kind,
@@ -75,13 +89,24 @@ func (c *Consumer) Prepare(ctx context.Context, env event.Envelope) (func(contex
 			ReleaseID:  dto.SubjectReleaseID,
 			Kind:       dto.Kind,
 		})
+	case eventEvidenceWithdrawn:
+		var dto evidenceRegisteredDTO
+		if err := json.Unmarshal(env.Payload, &dto); err != nil {
+			return nil, err
+		}
+		return c.coord.PrepareEvidenceWithdrawn(ctx, app.EvidenceWithdrawn{
+			EvidenceID: dto.EvidenceID,
+			ReleaseID:  dto.SubjectReleaseID,
+			Kind:       dto.Kind,
+		})
 	default:
 		return nil, nil // not a Knowledge-consumed event — no-op
 	}
 }
 
 // evidenceRegisteredDTO mirrors Evidence's evidence.registered.v1 payload (snake_case — it
-// marshals a dedicated integration DTO). Only the fields correlation needs are decoded.
+// marshals a dedicated integration DTO). Only the fields correlation needs are decoded. The
+// withdrawal payload (evidence.withdrawn.v1) carries the same three keys, so it decodes here too.
 type evidenceRegisteredDTO struct {
 	EvidenceID       string `json:"evidence_id"`
 	Kind             string `json:"kind"`

@@ -212,6 +212,20 @@ func (c *Coordinator) OnComponentRetired(ctx context.Context, m InboundComponent
 	return c.svc.RetireComponent(ctx, m.ReleaseID, m.FaultlineID, m.PURL, m.Reason)
 }
 
+// InboundComponentRestored carries a withdrawal retirement undone (EDR-EVIDENCE-01 D10).
+type InboundComponentRestored struct {
+	FaultlineID string
+	ReleaseID   string
+	PURL        string
+}
+
+// OnComponentRestored returns a component to the ACTIVE projection: a document in force named
+// it again after the document that first named it was withdrawn. Decides nothing; a miss is a
+// no-op.
+func (c *Coordinator) OnComponentRestored(ctx context.Context, m InboundComponentRestored) error {
+	return c.svc.RestoreComponent(ctx, m.ReleaseID, m.FaultlineID, m.PURL)
+}
+
 // OnFaultlineEnriched re-evaluates the affected Findings — raising a system proposal +
 // flagging for review, never auto-deciding (D6).
 func (c *Coordinator) OnFaultlineEnriched(ctx context.Context, e InboundFaultlineEnriched) error {

@@ -423,7 +423,7 @@ func (s *Store) OverviewCases(ctx context.Context, cves []string) ([]app.Overvie
 func (s *Store) OverviewFindings(ctx context.Context, cves []string) ([]app.OverviewFinding, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT cve, id, release_id, stage, COALESCE(current_stance, '') FROM findings
-		 WHERE cve = ANY($1) ORDER BY cve, release_id, id`, cves)
+		 WHERE cve = ANY($1) AND `+notWithdrawn("findings")+` ORDER BY cve, release_id, id`, cves)
 	if err != nil {
 		return nil, err
 	}

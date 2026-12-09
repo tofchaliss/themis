@@ -59,6 +59,9 @@ type EvidenceSummary struct {
 	Fingerprint      string
 	ProvenanceSource string
 	FiledAt          time.Time
+	// WithdrawnAt is when the document was withdrawn (EDR-EVIDENCE-01 D10); nil while it is
+	// in force.
+	WithdrawnAt *time.Time
 }
 
 // IDGenerator assigns new opaque Evidence identities (implemented by an adapter

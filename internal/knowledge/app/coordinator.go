@@ -18,6 +18,7 @@ type Coordinator struct {
 	correlate *CorrelationService
 	vex       *VEXApplicabilityService
 	scanner   *ScannerReportService // optional: nil = scanner ingestion unwired (tests)
+	withdraw  *WithdrawalService    // optional: nil = withdrawals ignored (EDR-EVIDENCE-01 D10)
 }
 
 // NewCoordinator wires the coordinator over the correlation and VEX-applicability services.
@@ -30,6 +31,39 @@ func NewCoordinator(c *CorrelationService, vex *VEXApplicabilityService) *Coordi
 func (c *Coordinator) WithScanner(s *ScannerReportService) *Coordinator {
 	c.scanner = s
 	return c
+}
+
+// WithWithdrawals adds the withdrawal service (EDR-EVIDENCE-01 D10). Production wiring always
+// sets it.
+func (c *Coordinator) WithWithdrawals(w *WithdrawalService) *Coordinator {
+	c.withdraw = w
+	return c
+}
+
+// PrepareEvidenceWithdrawn runs a withdrawal's READ phase outside any transaction and returns
+// the write-only apply func for the inbox transaction, like PrepareEvidenceRegistered. Unwired,
+// it is a no-op.
+func (c *Coordinator) PrepareEvidenceWithdrawn(ctx context.Context, e EvidenceWithdrawn) (func(context.Context) error, error) {
+	if c.withdraw == nil {
+		return nil, nil
+	}
+	plan, err := c.withdraw.PlanWithdrawal(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+	return func(txCtx context.Context) error {
+		_, err := c.withdraw.ApplyWithdrawal(txCtx, plan)
+		return err
+	}, nil
+}
+
+// OnEvidenceWithdrawn runs both phases back-to-back (the direct, non-inbox entry point).
+func (c *Coordinator) OnEvidenceWithdrawn(ctx context.Context, e EvidenceWithdrawn) error {
+	apply, err := c.PrepareEvidenceWithdrawn(ctx, e)
+	if err != nil || apply == nil {
+		return err
+	}
+	return apply(ctx)
 }
 
 // PrepareEvidenceRegistered runs the inbound event's READ phase (inventory/document reads +

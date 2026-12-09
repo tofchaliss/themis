@@ -45,6 +45,7 @@ var schemaRefByEventType = map[string]string{
 	app.EventComponentMatched:        "knowledge.component_matched.v1",
 	app.EventComponentVerdictChanged: "knowledge.component_verdict_changed.v1",
 	app.EventComponentRetired:        "knowledge.component_retired.v1",
+	app.EventComponentRestored:       "knowledge.component_restored.v1",
 	app.EventFixPublished:            "knowledge.fix_published.v1",
 
 	app.EventReleaseCorrelationCompleted: "knowledge.release_correlation_completed.v1",
@@ -384,6 +385,8 @@ type recordedOccurrence struct {
 	assessment                  int64
 	digest                      string
 	inventoryVersion            int64
+	// retiredReason is why the row was retired, '' while active (EDR-EVIDENCE-01 D10).
+	retiredReason string
 }
 
 // assess is steps 3 to 7 inside the transaction.
@@ -395,14 +398,14 @@ func (s *Store) assess(ctx context.Context, tx pgx.Tx, m app.Match) (bool, error
 		SELECT verdict_state, verdict_reason, verdict_card_version, verdict_generation,
 		       component_name, component_version, component_ecosystem, component_source,
 		       verdict_behind, assessment_generation, assessment_input_digest,
-		       verdict_inventory_version, verdict_reason_code, detection_origin
+		       verdict_inventory_version, verdict_reason_code, detection_origin, retired_reason
 		FROM faultline_matches
 		WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3 FOR UPDATE`,
 		m.ReleaseID, string(m.FaultlineID), m.Component.PURL).
 		Scan(&old.state, &old.reason, &old.cardStamp, &old.generation,
 			&old.name, &old.version, &old.eco, &old.source,
 			&old.behind, &old.assessment, &old.digest,
-			&old.inventoryVersion, &old.code, &old.origin)
+			&old.inventoryVersion, &old.code, &old.origin, &old.retiredReason)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		exists = false // a new occurrence: there is no row to take, and the card is taken exclusively instead
@@ -426,7 +429,37 @@ func (s *Store) assess(ctx context.Context, tx pgx.Tx, m app.Match) (bool, error
 	if !exists {
 		return s.insertOccurrence(ctx, tx, m, held)
 	}
-	return false, s.updateOccurrence(ctx, tx, m, old, held)
+	if err := s.updateOccurrence(ctx, tx, m, old, held); err != nil {
+		return false, err
+	}
+	return false, s.restoreWithdrawn(ctx, tx, m, old)
+}
+
+// restoreWithdrawn brings back an occurrence a document's withdrawal retired, now that an
+// assessment from a document in force has named it again (EDR-EVIDENCE-01 D10), and queues the
+// ComponentRestored note in the same transaction. Only the withdrawal reason is restorable: a
+// duplicate-identity retirement is final. Nothing judges from a withdrawn SBOM any more (its
+// stamp and ledger row were moved off it), so an assessment reaching here is a live one.
+func (s *Store) restoreWithdrawn(ctx context.Context, tx pgx.Tx, m app.Match, old recordedOccurrence) error {
+	if old.retiredReason != domain.RetiredEvidenceWithdrawn {
+		return nil
+	}
+	var cve string
+	err := tx.QueryRow(ctx, `
+		UPDATE faultline_matches SET retired_at = NULL, retired_reason = ''
+		WHERE release_id=$1 AND faultline_id=$2 AND component_purl=$3 AND retired_reason = $4
+		RETURNING (SELECT f.cve FROM faultlines f WHERE f.id = faultline_matches.faultline_id)`,
+		m.ReleaseID, string(m.FaultlineID), m.Component.PURL, domain.RetiredEvidenceWithdrawn).Scan(&cve)
+	if err != nil {
+		return err
+	}
+	at := m.OccurredAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return s.queueOutbox(ctx, tx, app.EventComponentRestored, string(m.FaultlineID), domain.ComponentRestored{
+		FaultlineID: m.FaultlineID, CVE: cve, ReleaseID: m.ReleaseID, PURL: m.Component.PURL, OccurredAt: at.UTC(),
+	}, at)
 }
 
 // judgedState is the state a Match records: an unjudged caller records a live match.

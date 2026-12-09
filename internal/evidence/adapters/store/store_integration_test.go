@@ -1383,3 +1383,75 @@ func sampleReport(t *testing.T, id, releaseID string, raw []byte) (domain.Eviden
 	}
 	return e, domain.NewEvidenceRegistered(e, time.Unix(1_700_000_001, 0))
 }
+
+// TestWithdraw_RecordsOnceListsAndHidesTheInventory — EDR-EVIDENCE-01 D10: one withdrawal per
+// document with its outbox note in the same transaction, the list keeps the document with its
+// withdrawal time, and a withdrawn SBOM no longer satisfies the intake's inventory precondition.
+func TestWithdraw_RecordsOnceListsAndHidesTheInventory(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	s := store.New(pool)
+	e, ev := sampleEvidence(t, "ev-w", "rel-w", []byte("sbom-W"))
+	if _, err := s.Save(ctx, e, []byte("sbom-W"), ev); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Unix(1_700_000_100, 0).UTC()
+	wd, err := domain.NewEvidenceWithdrawn(e, "alice", "older scan", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := s.Withdraw(ctx, wd)
+	if err != nil || !created {
+		t.Fatalf("first withdrawal: created=%v err=%v", created, err)
+	}
+	if created, err := s.Withdraw(ctx, wd); err != nil || created {
+		t.Fatalf("second withdrawal: created=%v err=%v, want a no-op", created, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM evidence_outbox WHERE event_type = 'EvidenceWithdrawn' AND schema_ref = 'evidence.withdrawn.v1'`); n != 1 {
+		t.Errorf("withdrawal notes = %d, want 1", n)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM evidence WHERE id = 'ev-w'`); n != 1 {
+		t.Errorf("the withdrawn document must be kept; rows = %d", n)
+	}
+	list, err := s.ListByRelease(ctx, "rel-w")
+	if err != nil || len(list) != 1 || list[0].WithdrawnAt == nil || !list[0].WithdrawnAt.Equal(at) {
+		t.Fatalf("list = %+v err=%v, want the document with its withdrawal time", list, err)
+	}
+	if has, err := s.HasInventory(ctx, "rel-w"); err != nil || has {
+		t.Errorf("has=%v err=%v; a withdrawn SBOM does not describe the release", has, err)
+	}
+}
+
+// TestWithdrawalsMigrationReversible — 000007 up → down → up: the table goes and comes back,
+// the documents stay.
+func TestWithdrawalsMigrationReversible(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	e, ev := sampleEvidence(t, "ev-m7", "rel-m7", []byte("sbom-M7"))
+	if _, err := store.New(pool).Save(ctx, e, []byte("sbom-M7"), ev); err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.New(migrationsDir(), testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		upErr := m.Up()
+		m.Close()
+		if upErr != nil && !errors.Is(upErr, migrate.ErrNoChange) {
+			t.Fatalf("restore: %v", upErr)
+		}
+	})
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("down to 000006: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM information_schema.tables WHERE table_name = 'evidence_withdrawals'`); n != 0 {
+		t.Error("evidence_withdrawals survived the down migration")
+	}
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatalf("up again: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM evidence WHERE id = 'ev-m7'`); n != 1 {
+		t.Errorf("documents after up/down/up = %d, want 1", n)
+	}
+}

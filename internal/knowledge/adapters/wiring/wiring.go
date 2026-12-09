@@ -478,10 +478,13 @@ func Wire(pool *pgxpool.Pool, evidenceBaseURL, osvBaseURL, readAPIKey string, pu
 
 		PSIRTGatherLimit: judge.GatherLimit(),
 		Store:            st,
-		Consumer:         inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc)),
-		Correlation:      corr,
-		Relay:            store.NewRelay(pool, pub, 100),
-		Health:           health,
+		Consumer: inbound.NewConsumer(app.NewCoordinator(corr, vexSvc).WithScanner(scanSvc).
+			// A document's withdrawal (EDR-EVIDENCE-01 D10): the same Evidence client reads the
+			// withdrawn inventory and the documents still in force; the store retires and repoints.
+			WithWithdrawals(app.NewWithdrawalService(evClient, evClient, st, st, sysClock{}))),
+		Correlation: corr,
+		Relay:       store.NewRelay(pool, pub, 100),
+		Health:      health,
 		// Same discovery fan-out correlation uses — one path to the feeds, not two.
 		Reattribute: app.NewReattributeService(st, disc, fold, 0),
 		RangeRepair: app.NewRangeRepair(st, st, fold, sysClock{}),

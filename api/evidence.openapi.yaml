@@ -101,6 +101,42 @@ paths:
                 $ref: '#/components/schemas/Inventory'
         '404':
           $ref: '#/components/responses/Problem'
+  /evidence/{id}/withdraw:
+    post:
+      operationId: withdrawEvidence
+      summary: >-
+        Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D10). Admin only. The document is
+        kept forever; Themis stops judging the release from it, and the occurrences only this
+        document named are closed. A withdrawal is final: upload the right document as a new one.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawEvidenceRequest'
+      responses:
+        '200':
+          description: Withdrawn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Withdrawal'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
   /evidence/{id}/document:
     get:
       operationId: getEvidenceDocument
@@ -419,6 +455,37 @@ components:
             Who produced the document (e.g. the scanner tool name) — labeling only, never
             authority (EDR-GUI-01 D14). Empty when the uploader did not say.
         filed_at:
+          type: string
+          format: date-time
+        withdrawn_at:
+          type: string
+          format: date-time
+          description: >-
+            When the document was withdrawn (EDR-EVIDENCE-01 D10); absent while it is in force.
+            A withdrawn document is kept and listed, and no longer describes the release.
+    WithdrawEvidenceRequest:
+      type: object
+      required: [actor_id, reason]
+      properties:
+        actor_id:
+          type: string
+          description: The person withdrawing the document.
+        reason:
+          type: string
+          description: Why the document does not describe the release.
+    Withdrawal:
+      type: object
+      required: [evidence_id, subject_release_id, actor_id, reason, withdrawn_at]
+      properties:
+        evidence_id:
+          type: string
+        subject_release_id:
+          type: string
+        actor_id:
+          type: string
+        reason:
+          type: string
+        withdrawn_at:
           type: string
           format: date-time
     Document:

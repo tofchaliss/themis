@@ -118,3 +118,50 @@ func TestConsumer_Prepare_MalformedPayload(t *testing.T) {
 		t.Error("malformed payload for a recognized type should error (so it retries)")
 	}
 }
+
+// docsNone lists no live document; the withdrawal still reads the withdrawn inventory first.
+type docsNone struct{}
+
+func (docsNone) LiveDocuments(context.Context, string) ([]app.LiveDocument, error) { return nil, nil }
+
+type noOccurrences struct{}
+
+func (noOccurrences) ActiveOccurrences(context.Context, string) ([]app.ActiveOccurrence, error) {
+	return nil, nil
+}
+func (noOccurrences) RepointRelease(context.Context, string, string, string, time.Time) error {
+	return nil
+}
+func (noOccurrences) RetireWithdrawn(context.Context, string, app.ActiveOccurrence, time.Time, any) (bool, error) {
+	return false, nil
+}
+
+// EDR-EVIDENCE-01 D10: the withdrawal decodes the same three keys and reaches the withdrawal
+// service on both entry points; a malformed payload is retried.
+func TestConsumer_EvidenceWithdrawn(t *testing.T) {
+	inv := &fakeInv{}
+	corr := app.NewCorrelationService(inv, nil, nil, nil, fakeClock{})
+	c := inbound.NewConsumer(app.NewCoordinator(corr, nil).
+		WithWithdrawals(app.NewWithdrawalService(inv, docsNone{}, noOccurrences{}, nil, fakeClock{})))
+	env := mkEnv("EvidenceWithdrawn", `{"evidence_id":"ev-7","kind":"sbom","subject_release_id":"rel-7","actor_id":"alice","reason":"x"}`)
+	if err := c.Handle(context.Background(), env); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if inv.gotEvidenceID != "ev-7" {
+		t.Errorf("withdrawal read evidence %q, want ev-7", inv.gotEvidenceID)
+	}
+	inv.gotEvidenceID = ""
+	apply, err := c.Prepare(context.Background(), env)
+	if err != nil || apply == nil {
+		t.Fatalf("prepare: apply=%v err=%v", apply != nil, err)
+	}
+	if err := apply(context.Background()); err != nil || inv.gotEvidenceID != "ev-7" {
+		t.Errorf("apply err=%v read=%q", err, inv.gotEvidenceID)
+	}
+	if err := c.Handle(context.Background(), mkEnv("EvidenceWithdrawn", `not json`)); err == nil {
+		t.Error("malformed withdrawal should error on Handle")
+	}
+	if _, err := c.Prepare(context.Background(), mkEnv("EvidenceWithdrawn", `not json`)); err == nil {
+		t.Error("malformed withdrawal should error on Prepare")
+	}
+}

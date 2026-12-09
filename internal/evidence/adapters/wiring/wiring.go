@@ -72,7 +72,7 @@ func EvidenceAPI(cfg Config) (http.Handler, *store.Store, *evhttp.Intake) {
 		repoBridge{store: st},
 		idGen{},
 		sysClock{},
-	)
+	).WithWithdrawer(st)
 	if cfg.Report != nil {
 		svc = svc.WithParseReporter(cfg.Report)
 	}
@@ -138,7 +138,7 @@ func (b repoBridge) ListByRelease(ctx context.Context, releaseID string) ([]app.
 	}
 	out := make([]app.EvidenceSummary, len(rows))
 	for i, r := range rows {
-		out[i] = app.EvidenceSummary{ID: r.ID, Kind: r.Kind, Fingerprint: r.Fingerprint, ProvenanceSource: r.ProvenanceSource, FiledAt: r.FiledAt}
+		out[i] = app.EvidenceSummary{ID: r.ID, Kind: r.Kind, Fingerprint: r.Fingerprint, ProvenanceSource: r.ProvenanceSource, FiledAt: r.FiledAt, WithdrawnAt: r.WithdrawnAt}
 	}
 	return out, nil
 }

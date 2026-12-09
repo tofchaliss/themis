@@ -1737,6 +1737,11 @@ baseline is "the immediately-previous SBOM of the SAME Release, by upload order"
 accumulates its SBOMs is the precondition for the rebuild loop meaning anything. Keeping history is
 right; what is missing is what the newest history *means* for the Findings the older history opened.
 
+- [ ] **Withdraw a wrong SBOM upload: follow-ups** (id `EV-WITHDRAW-1`). The withdraw action
+  landed 2026-12-09 (EDR-EVIDENCE-01 D11). Open: (1) withdraw a VEX or scanner report too;
+  (2) Governance metrics and the upload-findings read do not hide withdrawn Findings yet;
+  (3) an undo endpoint; (4) a note on Jira tickets already raised for withdrawn rows.
+  VM check: `phase3-pending-tests` section 3b.
 - [ ] **Current SBOM and finding cleanup** (id `EV-CURRENT-SBOM-1`). **DESIGN-GATED** (see the gate
   below). **Cluster: none of R1–R7 fits** — it is a design-blocked correctness item, not a defect
   with a known fix, so it is filed as its own entry per the filing rule at the top of Part 1.

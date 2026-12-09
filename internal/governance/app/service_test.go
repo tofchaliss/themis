@@ -21,6 +21,7 @@ type fakeRepo struct {
 	lastSignals domain.ExploitSignals
 	lastVerdict domain.MatchedComponent
 	retired     map[string]string
+	restored    map[string]bool
 	byID        map[domain.FindingID]domain.Finding
 	order       []domain.FindingID
 	saveCalls   int
@@ -102,6 +103,15 @@ func (r *fakeRepo) RetireComponent(_ context.Context, releaseID, faultlineID, pu
 		r.retired = map[string]string{}
 	}
 	r.retired[releaseID+"|"+faultlineID+"|"+purl] = reason
+	return nil
+}
+
+// restored records the components returned to the active projection (EDR-EVIDENCE-01 D10).
+func (r *fakeRepo) RestoreComponent(_ context.Context, releaseID, faultlineID, purl string) error {
+	if r.restored == nil {
+		r.restored = map[string]bool{}
+	}
+	r.restored[releaseID+"|"+faultlineID+"|"+purl] = true
 	return nil
 }
 

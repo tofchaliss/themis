@@ -43,6 +43,12 @@ func fakeEvidence(t *testing.T) *httptest.Server {
 					{"id":"ev-new","kind":"sbom","filed_at":"2026-10-27T00:00:00Z"},
 					{"id":"ev-report","kind":"scanner-report","filed_at":"2026-10-28T00:00:00Z"}
 				]`))
+			case "rel-withdrawn":
+				// The newest SBOM was withdrawn (EDR-EVIDENCE-01 D10): it is never picked.
+				_, _ = w.Write([]byte(`[
+					{"id":"ev-old","kind":"sbom","filed_at":"2026-10-01T00:00:00Z"},
+					{"id":"ev-wrong","kind":"sbom","filed_at":"2026-12-09T00:00:00Z","withdrawn_at":"2026-12-09T01:00:00Z"}
+				]`))
 			case "rel-scan-only":
 				_, _ = w.Write([]byte(`[{"id":"ev-report","kind":"scanner-report","filed_at":"2026-10-28T00:00:00Z"}]`))
 			case "malformed":
@@ -284,5 +290,24 @@ func TestClient_SBOMForRelease(t *testing.T) {
 	}
 	if _, _, err := evidence.NewClient("http://127.0.0.1:1", nil).SBOMForRelease(context.Background(), "rel-1"); err == nil {
 		t.Error("unreachable evidence: expected error")
+	}
+}
+
+// EDR-EVIDENCE-01 D10: a withdrawn document is never the release's SBOM and is never listed as
+// in force; read failures surface.
+func TestClient_LiveDocumentsSkipsWithdrawn(t *testing.T) {
+	srv := fakeEvidence(t)
+	defer srv.Close()
+	c := evidence.NewClient(srv.URL, srv.Client())
+	id, found, err := c.SBOMForRelease(context.Background(), "rel-withdrawn")
+	if err != nil || !found || id != "ev-old" {
+		t.Fatalf("SBOMForRelease = %q/%v/%v, want ev-old (the withdrawn newer SBOM skipped)", id, found, err)
+	}
+	docs, err := c.LiveDocuments(context.Background(), "rel-withdrawn")
+	if err != nil || len(docs) != 1 || docs[0].ID != "ev-old" || docs[0].Kind != "sbom" || docs[0].FiledAt.IsZero() {
+		t.Fatalf("LiveDocuments = %+v, %v", docs, err)
+	}
+	if _, err := c.LiveDocuments(context.Background(), "broken"); err == nil {
+		t.Error("a 500 from Evidence must surface")
 	}
 }

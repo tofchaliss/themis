@@ -553,6 +553,7 @@ func (s *Store) SuppressedWithExpiredReview(ctx context.Context, now time.Time, 
 		WHERE f.current_stance IN ('not_affected', 'accepted_risk', 'deferred')
 		  AND f.stale_since IS NULL
 		  AND po.review_by IS NOT NULL AND po.review_by < $1
+		  AND `+notWithdrawn("f")+`
 		ORDER BY po.review_by, f.id
 		LIMIT $2`, now, limit)
 	if err != nil {
@@ -676,7 +677,7 @@ func (s *Store) ReleasePosture(ctx context.Context, releaseID string) ([]app.Pos
 		       ON po.finding_id = f.id AND po.version = f.current_position_version
 		LEFT JOIN finding_proposals pr
 		       ON pr.finding_id = f.id AND pr.proposal_id = po.accepted_proposal_id
-		WHERE f.release_id = $1 ORDER BY f.id`, releaseID)
+		WHERE f.release_id = $1 AND `+notWithdrawn("f")+` ORDER BY f.id`, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -994,7 +995,7 @@ func (s *Store) SetSignals(ctx context.Context, faultlineID string, sig domain.E
 // FaultlineBlastRadius returns the Releases affected by a Faultline (D10).
 func (s *Store) FaultlineBlastRadius(ctx context.Context, faultlineID string) ([]string, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT DISTINCT release_id FROM findings WHERE faultline_id = $1 ORDER BY release_id`, faultlineID)
+		`SELECT DISTINCT release_id FROM findings WHERE faultline_id = $1 AND `+notWithdrawn("findings")+` ORDER BY release_id`, faultlineID)
 	if err != nil {
 		return nil, err
 	}

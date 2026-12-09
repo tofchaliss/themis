@@ -67,7 +67,7 @@ const slaFactsSelect = `
 
 // SLAFactsForRelease returns the clock facts for every Finding of one Release.
 func (s *Store) SLAFactsForRelease(ctx context.Context, releaseID string) ([]app.SLAFacts, error) {
-	facts, err := s.scanSLAFacts(ctx, slaFactsSelect+` WHERE f.release_id = $1 ORDER BY f.id`, releaseID)
+	facts, err := s.scanSLAFacts(ctx, slaFactsSelect+` WHERE f.release_id = $1 AND `+notWithdrawn("f")+` ORDER BY f.id`, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +82,7 @@ func (s *Store) RunningSLAFacts(ctx context.Context, afterID string, limit int) 
 		  AND (f.current_stance IS NULL OR f.current_stance NOT IN ('not_affected', 'mitigated'))
 		  AND (f.sla_bucket <> '' OR f.base_score > 0 OR f.signal_kev_due IS NOT NULL)
 		  AND f.id > $1
+		  AND `+notWithdrawn("f")+`
 		ORDER BY f.id LIMIT $2`, afterID, limit)
 	if err != nil {
 		return nil, err

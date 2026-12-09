@@ -26,6 +26,9 @@ const (
 	// JSON schema); correlation_id is the workflow root — the Evidence id, propagated downstream.
 	sourceContext               = "evidence"
 	schemaRefEvidenceRegistered = "evidence.registered.v1"
+	// The withdrawal fact (EDR-EVIDENCE-01 D10).
+	eventTypeEvidenceWithdrawn = "EvidenceWithdrawn"
+	schemaRefEvidenceWithdrawn = "evidence.withdrawn.v1"
 )
 
 // ErrNotFound indicates no Evidence exists for the requested id.
@@ -212,13 +215,17 @@ type Summary struct {
 	Fingerprint      string
 	ProvenanceSource string
 	FiledAt          time.Time
+	// WithdrawnAt is when the document was withdrawn (D10); nil while it is in force.
+	WithdrawnAt *time.Time
 }
 
-// ListByRelease returns evidence summaries for a release, newest first.
+// ListByRelease returns evidence summaries for a release, newest first. A withdrawn document
+// is listed too, with its withdrawal time: the list is the release's audit trail.
 func (s *Store) ListByRelease(ctx context.Context, releaseID string) ([]Summary, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, kind, fingerprint, provenance_source, filed_at FROM evidence
-		WHERE subject_release_id = $1 ORDER BY filed_at DESC, id
+		SELECT e.id, e.kind, e.fingerprint, e.provenance_source, e.filed_at, w.withdrawn_at
+		FROM evidence e LEFT JOIN evidence_withdrawals w ON w.evidence_id = e.id
+		WHERE e.subject_release_id = $1 ORDER BY e.filed_at DESC, e.id
 	`, releaseID)
 	if err != nil {
 		return nil, err
@@ -229,7 +236,7 @@ func (s *Store) ListByRelease(ctx context.Context, releaseID string) ([]Summary,
 	for rows.Next() {
 		var id, kind string
 		var sum Summary
-		if err := rows.Scan(&id, &kind, &sum.Fingerprint, &sum.ProvenanceSource, &sum.FiledAt); err != nil {
+		if err := rows.Scan(&id, &kind, &sum.Fingerprint, &sum.ProvenanceSource, &sum.FiledAt, &sum.WithdrawnAt); err != nil {
 			return nil, err
 		}
 		sum.ID = domain.EvidenceID(id)
@@ -237,6 +244,38 @@ func (s *Store) ListByRelease(ctx context.Context, releaseID string) ([]Summary,
 		out = append(out, sum)
 	}
 	return out, rows.Err()
+}
+
+// Withdraw records a withdrawal and, in the same transaction, its EvidenceWithdrawn outbox note
+// (EDR-EVIDENCE-01 D10). created=false when the document was already withdrawn: no row, no note.
+func (s *Store) Withdraw(ctx context.Context, ev domain.EvidenceWithdrawn) (bool, error) {
+	payload, err := json.Marshal(newWithdrawnPayload(ev))
+	if err != nil {
+		return false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ct, err := tx.Exec(ctx, `
+		INSERT INTO evidence_withdrawals (evidence_id, actor_id, reason, withdrawn_at)
+		VALUES ($1,$2,$3,$4) ON CONFLICT (evidence_id) DO NOTHING`,
+		string(ev.EvidenceID), ev.ActorID, ev.Reason, ev.OccurredAt.UTC())
+	if err != nil {
+		return false, fmt.Errorf("evidence: withdrawal insert: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO evidence_outbox (id, source_context, subject, event_type, schema_ref, correlation_id, payload, occurred_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+	`, uuid.NewString(), sourceContext, string(ev.EvidenceID), eventTypeEvidenceWithdrawn, schemaRefEvidenceWithdrawn,
+		string(ev.EvidenceID), string(payload), ev.OccurredAt); err != nil {
+		return false, fmt.Errorf("evidence: outbox insert: %w", err)
+	}
+	return true, tx.Commit(ctx)
 }
 
 // --- row codecs ------------------------------------------------------------
@@ -266,6 +305,27 @@ type eventPayload struct {
 	SubjectReleaseID string    `json:"subject_release_id"`
 	Fingerprint      string    `json:"fingerprint"`
 	OccurredAt       time.Time `json:"occurred_at"`
+}
+
+// withdrawnPayload is the evidence.withdrawn.v1 wire shape (D10).
+type withdrawnPayload struct {
+	EvidenceID       string    `json:"evidence_id"`
+	Kind             string    `json:"kind"`
+	SubjectReleaseID string    `json:"subject_release_id"`
+	ActorID          string    `json:"actor_id"`
+	Reason           string    `json:"reason"`
+	OccurredAt       time.Time `json:"occurred_at"`
+}
+
+func newWithdrawnPayload(e domain.EvidenceWithdrawn) withdrawnPayload {
+	return withdrawnPayload{
+		EvidenceID:       string(e.EvidenceID),
+		Kind:             string(e.Kind),
+		SubjectReleaseID: e.SubjectReleaseID,
+		ActorID:          e.ActorID,
+		Reason:           e.Reason,
+		OccurredAt:       e.OccurredAt,
+	}
 }
 
 func newEventPayload(e domain.EvidenceRegistered) eventPayload {

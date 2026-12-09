@@ -27,6 +27,7 @@ func (s *Store) ReviewsDueSoon(ctx context.Context, now, until time.Time, limit 
 		  AND f.stale_since IS NULL
 		  AND po.review_by > $1 AND po.review_by <= $2
 		  AND w.finding_id IS NULL
+		  AND `+notWithdrawn("f")+`
 		ORDER BY po.review_by, f.id
 		LIMIT $3`, now, until, limit)
 	if err != nil {

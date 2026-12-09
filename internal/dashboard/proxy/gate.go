@@ -81,8 +81,14 @@ var adminWrites = []string{
 
 // isAdminWrite also covers a project rename (EDR-KERNEL-01 D5): PATCH on a Registry project,
 // and a project merge (D6): POST /api/registry/projects/{id}/merge. Both are matched by METHOD
-// as well as path, because a product-scoped operator may still PUT that project's tags.
+// as well as path, because a product-scoped operator may still PUT that project's tags. And it
+// covers withdrawing an uploaded document (EDR-EVIDENCE-01 D10):
+// POST /api/evidence/evidence/{id}/withdraw, which changes what a release is judged from.
 func isAdminWrite(r *http.Request) bool {
+	const evidence = "/api/evidence/evidence/"
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, evidence) && strings.HasSuffix(r.URL.Path, "/withdraw") {
+		return true
+	}
 	const projects = "/api/registry/projects/"
 	if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, projects) {
 		return true

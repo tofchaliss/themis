@@ -187,6 +187,13 @@ func (s *FindingService) RetireComponent(ctx context.Context, releaseID, faultli
 	return s.repo.RetireComponent(ctx, releaseID, faultlineID, purl, reason, s.clock.Now())
 }
 
+// RestoreComponent returns a component retired by a withdrawal to the active projection
+// (EDR-EVIDENCE-01 D10). Like RetireComponent it is mirrored read-data: no aggregate load, no
+// Finding mutation, no Position touched.
+func (s *FindingService) RestoreComponent(ctx context.Context, releaseID, faultlineID, purl string) error {
+	return s.repo.RestoreComponent(ctx, releaseID, faultlineID, purl)
+}
+
 func (s *FindingService) OpenOrUpdateFinding(ctx context.Context, in OpenFindingInput) (domain.FindingID, error) {
 	releaseID, faultlineID, cve, comps := in.ReleaseID, in.FaultlineID, in.CVE, in.Components
 	baseScore := in.BaseScore

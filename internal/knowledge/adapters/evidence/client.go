@@ -199,6 +199,9 @@ type evidenceSummary struct {
 	ID      string    `json:"id"`
 	Kind    string    `json:"kind"`
 	FiledAt time.Time `json:"filed_at"`
+	// WithdrawnAt is set on a document withdrawn after upload (EDR-EVIDENCE-01 D10). Such a
+	// document no longer describes its release, so no read here ever picks it.
+	WithdrawnAt *time.Time `json:"withdrawn_at,omitempty"`
 }
 
 // SBOMForRelease resolves a release to its most recently filed SBOM via Evidence's list read
@@ -208,22 +211,8 @@ type evidenceSummary struct {
 // It picks the newest by `filed_at` itself rather than trusting the list's order, so the
 // answer does not depend on how Evidence happens to sort.
 func (c *Client) SBOMForRelease(ctx context.Context, releaseID string) (string, bool, error) {
-	u := c.baseURL + "/api/v1/evidence?release=" + url.QueryEscape(releaseID)
-	req, err := c.newRequest(ctx, u)
+	list, err := c.listLive(ctx, releaseID)
 	if err != nil {
-		return "", false, err
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", false, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", false, fmt.Errorf("evidence: list for release %s: status %d%s",
-			releaseID, resp.StatusCode, c.credentialHint(resp.StatusCode))
-	}
-	var list []evidenceSummary
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return "", false, err
 	}
 	var best evidenceSummary
@@ -237,4 +226,47 @@ func (c *Client) SBOMForRelease(ctx context.Context, releaseID string) (string, 
 		}
 	}
 	return best.ID, found, nil
+}
+
+// LiveDocuments lists the documents of a release still in force — filed and not withdrawn
+// (EDR-EVIDENCE-01 D10). Implements app.ReleaseDocuments.
+func (c *Client) LiveDocuments(ctx context.Context, releaseID string) ([]app.LiveDocument, error) {
+	list, err := c.listLive(ctx, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.LiveDocument, 0, len(list))
+	for _, e := range list {
+		out = append(out, app.LiveDocument{ID: e.ID, Kind: e.Kind, FiledAt: e.FiledAt})
+	}
+	return out, nil
+}
+
+// listLive reads Evidence's list for a release and drops every withdrawn document.
+func (c *Client) listLive(ctx context.Context, releaseID string) ([]evidenceSummary, error) {
+	u := c.baseURL + "/api/v1/evidence?release=" + url.QueryEscape(releaseID)
+	req, err := c.newRequest(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("evidence: list for release %s: status %d%s",
+			releaseID, resp.StatusCode, c.credentialHint(resp.StatusCode))
+	}
+	var list []evidenceSummary
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return nil, err
+	}
+	live := list[:0]
+	for _, e := range list {
+		if e.WithdrawnAt == nil {
+			live = append(live, e)
+		}
+	}
+	return live, nil
 }

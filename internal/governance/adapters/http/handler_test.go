@@ -86,6 +86,8 @@ func (r *fakeRepo) RetireComponent(context.Context, string, string, string, stri
 	return nil
 }
 
+func (r *fakeRepo) RestoreComponent(context.Context, string, string, string) error { return nil }
+
 func (r *fakeRepo) SetSignals(_ context.Context, faultlineID string, sig domain.ExploitSignals) error {
 	r.lastSignals = sig
 	return nil

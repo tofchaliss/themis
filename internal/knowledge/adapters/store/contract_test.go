@@ -123,6 +123,11 @@ func TestIntegrationContractV1_KnowledgeEvents(t *testing.T) {
 			Reason:     domain.RetiredDuplicateIdentity,
 			OccurredAt: now,
 		}},
+		// EDR-EVIDENCE-01 D10: a withdrawal retirement, and its restore.
+		{app.EventComponentRestored, domain.ComponentRestored{
+			FaultlineID: "fl-1", CVE: "CVE-2026-1", ReleaseID: "rel-1",
+			PURL: "pkg:rpm/redhat/brotli@1.0.6-4.el8_10", OccurredAt: now,
+		}},
 		// EDR-DELIVERY-01 M2-1 / N-M2a. The only Knowledge event whose body is snake_case and
 		// whose subject is a RELEASE; the schema forbids additional properties and closes the
 		// cause vocabulary, so widening either fails here rather than at a consumer.

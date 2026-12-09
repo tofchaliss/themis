@@ -53,6 +53,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/evidence/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D10). Admin only. The document is kept forever; Themis stops judging the release from it, and the occurrences only this document named are closed. A withdrawal is final: upload the right document as a new one. */
+        post: operations["withdrawEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evidence/{id}/document": {
         parameters: {
             query?: never;
@@ -149,6 +166,25 @@ export interface components {
             provenance_source?: string;
             /** Format: date-time */
             filed_at?: string;
+            /**
+             * Format: date-time
+             * @description When the document was withdrawn (EDR-EVIDENCE-01 D10); absent while it is in force. A withdrawn document is kept and listed, and no longer describes the release.
+             */
+            withdrawn_at?: string;
+        };
+        WithdrawEvidenceRequest: {
+            /** @description The person withdrawing the document. */
+            actor_id: string;
+            /** @description Why the document does not describe the release. */
+            reason: string;
+        };
+        Withdrawal: {
+            evidence_id: string;
+            subject_release_id: string;
+            actor_id: string;
+            reason: string;
+            /** Format: date-time */
+            withdrawn_at: string;
         };
         Document: {
             /** @description The evidence kind (sbom | vex | scanner-report). */
@@ -387,6 +423,37 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+        };
+    };
+    withdrawEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawEvidenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Withdrawn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Withdrawal"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     getEvidenceDocument: {

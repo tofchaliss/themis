@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://themis-project.dev/schemas/knowledge/knowledge.component_restored.v1.schema.json",
+  "title": "knowledge.component_restored.v1",
+  "description": "Integration-contract v1 for the ComponentRestored event payload (EDR-EVIDENCE-01 D10): an occurrence that a document's withdrawal retired (reason `evidence_withdrawn`) is named again by a document in force and re-enters the ACTIVE projection. Only a withdrawal retirement is ever restored; a `duplicate_identity` retirement never is. The event asserts a STATE, so re-delivery changes nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["FaultlineID", "CVE", "ReleaseID", "PURL", "OccurredAt"],
+  "properties": {
+    "FaultlineID": { "type": "string" },
+    "CVE": { "type": "string" },
+    "ReleaseID": { "type": "string" },
+    "PURL": { "type": "string", "description": "The exact row being restored." },
+    "OccurredAt": { "type": "string", "format": "date-time" }
+  }
+}

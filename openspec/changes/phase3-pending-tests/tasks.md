@@ -235,6 +235,17 @@ the same write the API makes, without the audit row.
 - [ ] M.4 VM: `registry_project_merges` has one row for M.2 with the source's id and name, the
   moved versions and the person.
 
+## Section 3b — withdraw a wrong SBOM upload (EDR-EVIDENCE-01 D11)
+
+- [ ] W.1 VM: pull, build, restart `themis@evidence` (migration 7), `themis@knowledge`
+  (migration 21), `themis@governance` and `themis@dashboard`.
+- [ ] W.2 VM: withdraw the wrong SBOM of a release (API or SBOM page); a second withdraw is
+  `409`; the SBOM list shows it withdrawn.
+- [ ] W.3 VM: its match rows are retired with reason `evidence_withdrawn`; the release's open
+  count drops; no row from a scanner report or another live SBOM is retired.
+- [ ] W.4 VM: upload the correct SBOM; components it lists again are restored; posture matches
+  the new inventory.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

@@ -202,11 +202,13 @@ func (s *Store) FailStaleNonTerminalReceipts(ctx context.Context, olderThan time
 // ONE transaction, and the domain refuses an SBOM that parsed to zero components. So
 // "uploaded but not parsed" and "parsed but empty" do not exist here, and there is no
 // window for an `inventory_not_ready` state to describe. The check is release-scoped
-// by construction, so another release's inventory can never satisfy it.
+// by construction, so another release's inventory can never satisfy it. A WITHDRAWN SBOM
+// (EDR-EVIDENCE-01 D10) is not an inventory: it does not describe the release.
 func (s *Store) HasInventory(ctx context.Context, releaseID string) (bool, error) {
 	var ok bool
 	if err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS(SELECT 1 FROM evidence WHERE subject_release_id = $1 AND kind = $2)
+		SELECT EXISTS(SELECT 1 FROM evidence e WHERE e.subject_release_id = $1 AND e.kind = $2
+		              AND NOT EXISTS (SELECT 1 FROM evidence_withdrawals w WHERE w.evidence_id = e.id))
 	`, releaseID, string(domain.KindSBOM)).Scan(&ok); err != nil {
 		return false, fmt.Errorf("evidence: inventory presence: %w", err)
 	}

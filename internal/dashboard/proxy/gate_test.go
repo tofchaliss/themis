@@ -431,6 +431,23 @@ func TestGate_ProjectMergeIsAdminOnly(t *testing.T) {
 	}
 }
 
+// Withdrawing an uploaded document (EDR-EVIDENCE-01 D10) is admin only, and the body's actor
+// must be the signed-in operator; uploading stays open to a write-capable product operator.
+func TestGate_EvidenceWithdrawIsAdminOnly(t *testing.T) {
+	productOp := auth.Principal{KeyID: "k-3", Name: "carol", Scopes: []string{auth.ProductScopePrefix + "p1"}}
+	h, fwd := gateFor(productOp, true, true)
+	if rec := do(h, http.MethodPost, "/api/evidence/evidence/ev-1/withdraw", `{"actor_id":"carol","reason":"x"}`); rec.Code != http.StatusForbidden || *fwd != "" {
+		t.Fatalf("product operator withdraw = %d forwarded=%q, want 403 and nothing forwarded", rec.Code, *fwd)
+	}
+	h, fwd = gateFor(adminOp, true, true)
+	if rec := do(h, http.MethodPost, "/api/evidence/evidence/ev-1/withdraw", `{"actor_id":"someone-else","reason":"x"}`); rec.Code != http.StatusForbidden || *fwd != "" {
+		t.Fatalf("admin withdraw in another's name = %d forwarded=%q, want 403", rec.Code, *fwd)
+	}
+	if rec := do(h, http.MethodPost, "/api/evidence/evidence/ev-1/withdraw", `{"actor_id":"`+adminOp.Name+`","reason":"x"}`); rec.Code != http.StatusOK || *fwd == "" {
+		t.Fatalf("admin withdraw = %d forwarded=%q, want forwarded", rec.Code, *fwd)
+	}
+}
+
 // PSIRT-BULLETIN-ACTOR-1: the gate puts the session operator on the forwarded request.
 func TestGate_PutsTheOperatorOnTheRequest(t *testing.T) {
 	var got string
