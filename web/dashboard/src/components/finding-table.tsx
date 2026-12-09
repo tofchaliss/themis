@@ -1,7 +1,7 @@
 // A plain list of posture rows (one per CVE) for screens other than the release page, such as a
 // comparison bucket. The same columns as the release list, without its releases dropdown; a row
 // click or Enter opens the read-only drawer.
-import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, packageSummary, priorityTitle } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, allCarriersCleared, packageSummary, priorityTitle } from "@/components/finding-bits";
 import type { PostureEntry } from "@/lib/queries";
 
 export function FindingTable({ rows, onOpen }: { rows: PostureEntry[]; onOpen: (p: PostureEntry) => void }) {
@@ -45,7 +45,7 @@ export function FindingTable({ rows, onOpen }: { rows: PostureEntry[]; onOpen: (
               <PackageCell components={p.components} />
             </td>
             <td className="py-2 pr-3">
-              <StanceBadge stance={p.stance} decided={p.has_position} />
+              <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
             </td>
             <td className="py-2 pr-3">
               <FixCell entry={p} />

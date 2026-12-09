@@ -3,7 +3,15 @@
 import { Badge } from "@/components/ui/badge";
 import type { Component, PostureEntry, SLA } from "@/lib/queries";
 
-type Tone = "crit" | "serious" | "warn" | "elevated" | "info" | "good" | "neutral" | "accent";
+type Tone =
+  | "crit"
+  | "serious"
+  | "warn"
+  | "elevated"
+  | "info"
+  | "good"
+  | "neutral"
+  | "accent";
 
 const BAND_TONE: Record<string, Tone> = {
   critical: "crit",
@@ -55,9 +63,15 @@ export function SeverityCell({
   provisional?: boolean;
   missing?: string;
 }) {
-  if (typeof score !== "number" || !severity) return <span className="text-xs text-muted">{missing}</span>;
+  if (typeof score !== "number" || !severity)
+    return <span className="text-xs text-muted">{missing}</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={provisional ? "provisional: may change as sources arrive" : undefined}>
+    <span
+      className="inline-flex items-center gap-1.5 whitespace-nowrap"
+      title={
+        provisional ? "provisional: may change as sources arrive" : undefined
+      }
+    >
       <Badge tone={SEVERITY_TONE[severity] ?? "neutral"}>{severity}</Badge>
       <span className="tabular-nums">{score.toFixed(1)}</span>
       {provisional && <span className="text-xs text-muted">prov.</span>}
@@ -66,7 +80,12 @@ export function SeverityCell({
 }
 
 export function OriginalSeverity({ entry }: { entry: PostureEntry }) {
-  return <SeverityCell severity={entry.original_severity} score={entry.original_score} />;
+  return (
+    <SeverityCell
+      severity={entry.original_severity}
+      score={entry.original_score}
+    />
+  );
 }
 
 /** The severity that counts for a Finding: the owner-set one while it stands (EDR-SCORING-01
@@ -79,7 +98,10 @@ export function ExpertSeverity({ entry }: { entry: PostureEntry }) {
   const o = entry.owner_severity;
   if (o)
     return (
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={`Set by ${o.set_by}: ${o.reason}`}>
+      <span
+        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        title={`Set by ${o.set_by}: ${o.reason}`}
+      >
         <SeverityCell severity={o.level} score={o.score} />
         <span className="text-xs text-ink-2">owner-set</span>
         {o.review_reason && (
@@ -106,9 +128,33 @@ const STANCE_TONE: Record<string, Tone> = {
   mitigated: "elevated",
 };
 
-export function StanceBadge({ stance, decided }: { stance?: string; decided?: boolean }) {
+/** A Finding's decision. Undecided but cleared by a vendor fix on every carrier copy
+ * (EDR-VERDICT-01 D7: out of the queue) reads "cleared, vendor fix", not "open": the machine's
+ * handled is shown, and it is never a person's decision. */
+export function StanceBadge({
+  stance,
+  decided,
+  cleared,
+}: {
+  stance?: string;
+  decided?: boolean;
+  cleared?: boolean;
+}) {
+  if (!decided && cleared)
+    return (
+      <Badge
+        tone="accent"
+        title="Every installed copy carries the vendor fix. No one has decided it; it left the queue."
+      >
+        cleared, vendor fix
+      </Badge>
+    );
   if (!decided) return <Badge tone="neutral">open</Badge>;
-  return <Badge tone={STANCE_TONE[stance ?? ""] ?? "neutral"}>{(stance || "decided").replace("_", " ")}</Badge>;
+  return (
+    <Badge tone={STANCE_TONE[stance ?? ""] ?? "neutral"}>
+      {(stance || "decided").replace("_", " ")}
+    </Badge>
+  );
 }
 
 const fmtDay = (iso?: string) => (iso ? iso.slice(0, 10) : "");
@@ -116,7 +162,8 @@ const fmtDay = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 /** EDR-REMEDIATION-01 D1: the deadline is derived on every read; a breach changes nothing,
  * this only shows it. */
 export function SlaCell({ sla }: { sla?: SLA }) {
-  if (!sla || sla.state === "not_applicable") return <span className="text-muted">—</span>;
+  if (!sla || sla.state === "not_applicable")
+    return <span className="text-muted">—</span>;
   const age = `${sla.age_days} day${sla.age_days === 1 ? "" : "s"} old${sla.days_under_acceptance ? `, ${sla.days_under_acceptance} under acceptance` : ""}`;
   const left = sla.days_left ?? 0;
   const chip: Record<string, [Tone, string]> = {
@@ -132,17 +179,25 @@ export function SlaCell({ sla }: { sla?: SLA }) {
     <span className="inline-flex flex-wrap items-center gap-1" title={age}>
       <Badge tone={tone}>{text}</Badge>
       {sla.kev_due_applied && (
-        <Badge tone="crit" title="CISA's KEV due date is earlier than the policy's and is the deadline">
+        <Badge
+          tone="crit"
+          title="CISA's KEV due date is earlier than the policy's and is the deadline"
+        >
           KEV date
         </Badge>
       )}
-      {sla.due && sla.state !== "paused" && <span className="font-mono text-xs text-muted">{fmtDay(sla.due)}</span>}
+      {sla.due && sla.state !== "paused" && (
+        <span className="font-mono text-xs text-muted">{fmtDay(sla.due)}</span>
+      )}
     </span>
   );
 }
 
 /** Carriers first (unknown counts as carrier: a gap in attribution must never hide a flaw). */
-export function packageSummary(components?: Component[]): { name: string; more: number } {
+export function packageSummary(components?: Component[]): {
+  name: string;
+  more: number;
+} {
   const cs = components ?? [];
   const carriers = cs.filter((c) => c.claim_class !== "scope");
   const first = (carriers[0] ?? cs[0])?.name ?? "";
@@ -178,10 +233,15 @@ export function priorityTitle(e: PostureEntry): string {
   return `priority ${r.toFixed(1)} after decisions (${eff.toFixed(1)} before), base ${e.base_score ?? "—"}`;
 }
 
-export const isSuppressed = (e: PostureEntry) => !!e.has_position && ["not_affected", "accepted_risk"].includes(e.stance ?? "");
-export const isCleared = (c: Component) => c.verdict_state === "cleared_vendor_fix";
+export const isSuppressed = (e: PostureEntry) =>
+  !!e.has_position &&
+  ["not_affected", "accepted_risk"].includes(e.stance ?? "");
+export const isCleared = (c: Component) =>
+  c.verdict_state === "cleared_vendor_fix";
 /** The machine's "handled": every carrier copy provably carries its vendor fix. */
 export const allCarriersCleared = (e: PostureEntry) => {
-  const carriers = (e.components ?? []).filter((c) => c.claim_class !== "scope");
+  const carriers = (e.components ?? []).filter(
+    (c) => c.claim_class !== "scope",
+  );
   return carriers.length > 0 && carriers.every(isCleared);
 };

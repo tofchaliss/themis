@@ -111,7 +111,7 @@ function ReleasesDropdown({ entry, releaseId }: { entry: PostureEntry; releaseId
               )}
             </td>
             <td className="py-1.5 pr-3">
-              <StanceBadge stance={r.entry.stance} decided={r.entry.has_position} />
+              <StanceBadge stance={r.entry.stance} decided={r.entry.has_position} cleared={allCarriersCleared(r.entry)} />
             </td>
             <td className="py-1.5 pr-3">{decidedBy(r.entry.decided_by_kind)}</td>
             <td className="py-1.5 pr-3 font-mono text-xs">{r.entry.decided_at ? r.entry.decided_at.slice(0, 10) : "—"}</td>
@@ -383,7 +383,7 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                               <PackageCell components={p.components} />
                             </td>
                             <td className="py-2 pr-3">
-                              <StanceBadge stance={p.stance} decided={p.has_position} />
+                              <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
                             </td>
                             <td className="py-2 pr-3">
                               <FixCell entry={p} />

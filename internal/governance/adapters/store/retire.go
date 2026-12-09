@@ -44,6 +44,19 @@ func notWithdrawn(alias string) string {
 	      OR NOT EXISTS (SELECT 1 FROM finding_components wc WHERE wc.finding_id = ` + alias + `.id AND wc.retired_reason = '` + restorableReason + `'))`
 }
 
+// notMachineCleared is the SQL test that a Finding is still in the queue as far as the
+// machine knows (EDR-VERDICT-01 D1/D7): it has no active carrier component, or at least one
+// active carrier component whose verdict is not `cleared_vendor_fix`. A Finding whose every
+// active carrier provably carries its vendor fix has left the queue, so its SLA clock does not
+// run and it raises no breach (EDR-REMEDIATION-01 D1 read with EDR-VERDICT-01 D7). No carrier
+// at all (scope-only or no rows) stays in: a gap in attribution never clears anything, the
+// same fail-safe direction as the GUI's cleared tile.
+// alias is the findings table's alias in the query.
+func notMachineCleared(alias string) string {
+	return `(NOT EXISTS (SELECT 1 FROM finding_components mc WHERE mc.finding_id = ` + alias + `.id AND mc.retired_at IS NULL AND mc.claim_class <> 'scope')
+	      OR EXISTS (SELECT 1 FROM finding_components mc WHERE mc.finding_id = ` + alias + `.id AND mc.retired_at IS NULL AND mc.claim_class <> 'scope' AND mc.verdict_state <> 'cleared_vendor_fix'))`
+}
+
 // restorableReason is the one retirement reason a restore undoes (EDR-EVIDENCE-01 D11): the
 // component's only document was withdrawn, and a document in force now names it again. It is
 // Knowledge's closed code, spelled here because Governance never imports Knowledge.

@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Count } from "@/components/count";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BandBadge, ExpertSeverity, StanceBadge } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, StanceBadge, allCarriersCleared } from "@/components/finding-bits";
 import { FindingDrawer } from "@/components/finding-drawer";
 import { Empty, ErrorPanel } from "@/components/states";
 import { useEvidenceFacts, usePosture, useScanReport, type PostureEntry, type ScanClaim } from "@/lib/queries";
@@ -100,7 +100,7 @@ export function Scan({ evidenceId, releaseId, version }: { evidenceId: string; r
                           <ExpertSeverity entry={entry} />
                         </td>
                         <td className="py-2 pr-3">
-                          <StanceBadge stance={entry.stance} decided={entry.has_position} />
+                          <StanceBadge stance={entry.stance} decided={entry.has_position} cleared={allCarriersCleared(entry)} />
                         </td>
                       </>
                     ) : (

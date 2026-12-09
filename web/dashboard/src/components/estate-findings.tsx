@@ -1,6 +1,6 @@
 // One row per CVE and release across many releases: the Estate risk list (EDR-GUI-02 D16) and a
 // project group's severity list (D17) show the same table. A row opens the read-only drawer.
-import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, packageSummary, priorityTitle } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, allCarriersCleared, packageSummary, priorityTitle } from "@/components/finding-bits";
 import type { PostureEntry } from "@/lib/queries";
 import { releaseHash } from "@/lib/router";
 
@@ -71,7 +71,7 @@ export function EstateFindingTable({ rows, where, onOpen }: { rows: PostureEntry
               <PackageCell components={f.components} />
             </td>
             <td className="py-2 pr-3">
-              <StanceBadge stance={f.stance} decided={f.has_position} />
+              <StanceBadge stance={f.stance} decided={f.has_position} cleared={allCarriersCleared(f)} />
             </td>
             <td className="py-2 pr-3">
               <FixCell entry={f} />
