@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
-- **Communication: `THEMIS_COMMUNICATION_PSIRT_AUDIENCE`** (EDR-PSIRT-02 section 26). The PSIRT
-  summary mail can go to its own list; empty = the evaluation audience, as before.
+- **Communication: PSIRT mail to its own list, once a day** (EDR-PSIRT-02 section 26; Communication
+  migration 14). `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` (empty = the evaluation audience);
+  `THEMIS_COMMUNICATION_PSIRT_MAIL_AT=HH:MM` + `_PSIRT_MAIL_TZ` send one mail a day with every
+  release, the Teams card keeps the hourly summary (empty = a mail per summary, as before).
 - **PSIRT small items** (EDR-PSIRT-02 section 25; no migration).
   - Knowledge: one NVD pacer per base URL and key for every NVD client in the process
     (`KN-NVD-PACE-1`).

@@ -173,6 +173,13 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 	// The PSIRT summary (EDR-PSIRT-02 D9, step I8 part 2): told ties are kept, and each release
 	// gets one summary at most every cfg.PSIRTDigestInterval, never to a route chosen blind.
 	psirt := app.NewPSIRTDigest(comm.Store, intents, comm.Identity, idGen{}, sysClock{}, cfg.PSIRTDigestInterval)
+	// One PSIRT mail a day (owner's choice 2026-12-09) when a time is set; a wrong setting is
+	// named at ERROR and the mail goes with every summary, so nobody misses a mail.
+	if h, m, loc, ok, err := cfg.PSIRTDailyMail(); err != nil {
+		logger.Error("PSIRT daily mail setting refused: a mail goes with every summary", observability.Err(err))
+	} else if ok {
+		psirt.WithDailyMail(h, m, loc)
+	}
 	comm.Consumer.WithPSIRTDigest(psirt)
 	if comm.API != nil {
 		comm.API.WithPSIRTNotices(psirt)

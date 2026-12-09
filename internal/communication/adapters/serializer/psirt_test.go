@@ -109,3 +109,29 @@ func TestRenderWebhook_PSIRTCase(t *testing.T) {
 		t.Fatalf("bare required = %q", doc.Summary)
 	}
 }
+
+// The one PSIRT mail of a day (owner's choice 2026-12-09): counts over every release, then a
+// block per release.
+func TestRenderPSIRTDailyEmail(t *testing.T) {
+	in := app.Intent{Type: app.IntentEmail, Snapshot: map[string]string{"notification": "psirt_daily",
+		app.SnapshotPSIRTDailyDay: "2026-12-10", app.SnapshotPSIRTDailyReleases: "2", app.SnapshotPSIRTCount: "3",
+		app.SnapshotPSIRTMatches: "2", app.SnapshotPSIRTDailyFrom: "2026-12-09T02:30:00Z", app.SnapshotPSIRTDailyTo: "2026-12-10T02:30:00Z",
+		app.SnapshotPSIRTDailySections: "P1 / alpha v1.0: 2 change(s)\n  CVE-1: matched\n\nP1 / beta v2.0: 1 change(s)\n  CVE-9: matched"}}
+	payload, err := serializer.NewOutwardRenderer(nil).RenderIntentPayload(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, body := app.SplitPayload(payload)
+	if subject != "Themis PSIRT daily: 3 change(s) on 2 release(s), 2026-12-10" {
+		t.Fatalf("subject = %q", subject)
+	}
+	for _, want := range []string{"Releases:", "New matches:", "From (UTC):", "By release\nP1 / alpha v1.0: 2 change(s)", "  CVE-9: matched", serializer.PSIRTLimit} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	subject, body = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{}})
+	if subject != "Themis PSIRT daily: 0 change(s) on 0 release(s), today" || strings.Contains(string(body), "By release") {
+		t.Errorf("bare = %q\n%s", subject, body)
+	}
+}

@@ -690,6 +690,17 @@ func (s *DeliveryIntentService) EnqueuePSIRTSummaryMail(ctx context.Context, lin
 	return s.create(ctx, in)
 }
 
+// EnqueuePSIRTDailyMail records the daily PSIRT mail (owner's choice 2026-12-09): every summary
+// of one day, all releases, to the PSIRT audience. Its subject is the day, keyed on originEventID.
+func (s *DeliveryIntentService) EnqueuePSIRTDailyMail(ctx context.Context, lineage IntentLineage, originEventID string, snapshot map[string]string) (Intent, error) {
+	if strings.TrimSpace(originEventID) == "" {
+		return Intent{}, ErrNoSubject
+	}
+	in := s.newIntent(IntentEmail, s.cfg.PSIRTAudience, lineage, originEventID, snapshot)
+	in.Snapshot[snapshotKeyNotification] = notificationPSIRTDaily
+	return s.create(ctx, in)
+}
+
 // webhookTagsReadable returns the error of reading the Release's tags when kind has a route by
 // tag, and nil otherwise. webhookRoute falls back to the plain route when the tags cannot be
 // read; a caller that must never pick a route blind asks this first.

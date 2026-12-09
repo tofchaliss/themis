@@ -66,11 +66,39 @@ func (s *Store) WaitingPSIRTNotices(ctx context.Context) ([]app.PSIRTNotice, err
 
 // MarkPSIRTNoticesSent stamps the notices of one summary. A notice already sent or closed keeps
 // what it has.
-func (s *Store) MarkPSIRTNoticesSent(ctx context.Context, eventIDs []string, digestID string, at time.Time) error {
+func (s *Store) MarkPSIRTNoticesSent(ctx context.Context, eventIDs []string, digestID, label string, at time.Time) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE psirt_notices SET digest_id = $2, sent_at = $3
-		 WHERE event_id = ANY($1) AND digest_id IS NULL AND undeliverable_at IS NULL`, eventIDs, digestID, at.UTC())
+		UPDATE psirt_notices SET digest_id = $2, sent_at = $3, release_label = $4
+		 WHERE event_id = ANY($1) AND digest_id IS NULL AND undeliverable_at IS NULL`, eventIDs, digestID, at.UTC(), label)
 	return err
+}
+
+// SentPSIRTNotices returns the notices sent in a summary in (from, to], by release name, then by
+// when they were sent (migration 000014).
+func (s *Store) SentPSIRTNotices(ctx context.Context, from, to time.Time) ([]app.PSIRTNotice, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT event_id, release_id, faultline_id, cve, association_id, association_state, rung, previous_rung,
+			state_key, evidence, version_status, previous_version_status, reannounced, reannounce_reason,
+			occurred_at, recorded_at, release_label, sent_at
+		  FROM psirt_notices
+		 WHERE sent_at > $1 AND sent_at <= $2
+		 ORDER BY release_label, release_id, sent_at, recorded_at, event_id`, from.UTC(), to.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []app.PSIRTNotice
+	for rows.Next() {
+		var n app.PSIRTNotice
+		if err := rows.Scan(&n.EventID, &n.ReleaseID, &n.FaultlineID, &n.CVE, &n.AssociationID, &n.AssociationState,
+			&n.Rung, &n.PreviousRung, &n.StateKey, &n.Evidence, &n.VersionStatus, &n.PreviousVersionStatus,
+			&n.Reannounced, &n.ReannounceReason, &n.OccurredAt, &n.RecordedAt, &n.ReleaseLabel, &n.SentAt); err != nil {
+			return nil, err
+		}
+		n.OccurredAt, n.RecordedAt, n.SentAt = n.OccurredAt.UTC(), n.RecordedAt.UTC(), n.SentAt.UTC()
+		out = append(out, n)
+	}
+	return out, rows.Err()
 }
 
 // RecordPSIRTResolveFailure writes one failed try to name a release on all its waiting notices.

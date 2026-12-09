@@ -55,8 +55,16 @@ func TestPSIRTNotices_OverPostgres(t *testing.T) {
 		w[2].ResolveAttempts != 0 {
 		t.Fatalf("failure = %+v", w)
 	}
-	if err := st.MarkPSIRTNoticesSent(ctx, []string{"e3"}, "psirt-digest:1", at); err != nil {
+	if err := st.MarkPSIRTNoticesSent(ctx, []string{"e3"}, "psirt-digest:1", "P1 / beta v2.0", at); err != nil {
 		t.Fatal(err)
+	}
+	// The daily mail reads what was sent in (from, to], with the name the summary said.
+	sent, err := st.SentPSIRTNotices(ctx, at.Add(-time.Hour), at)
+	if err != nil || len(sent) != 1 || sent[0].EventID != "e3" || sent[0].ReleaseLabel != "P1 / beta v2.0" || !sent[0].SentAt.Equal(at) {
+		t.Fatalf("sent = %+v %v", sent, err)
+	}
+	if none, err := st.SentPSIRTNotices(ctx, at, at.Add(time.Hour)); err != nil || len(none) != 0 {
+		t.Fatalf("sent after = %+v %v", none, err)
 	}
 	closed, err := st.ClosePSIRTNoticesUndeliverable(ctx, "rel-1", "key:k-1", "release deleted", at)
 	if err != nil || closed != 2 {
@@ -66,7 +74,7 @@ func TestPSIRTNotices_OverPostgres(t *testing.T) {
 		t.Fatalf("still waiting = %+v", w)
 	}
 	// A closed notice is not sent later; a sent one is not closed later.
-	if err := st.MarkPSIRTNoticesSent(ctx, []string{"e1"}, "psirt-digest:2", at); err != nil {
+	if err := st.MarkPSIRTNoticesSent(ctx, []string{"e1"}, "psirt-digest:2", "x", at); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := st.ClosePSIRTNoticesUndeliverable(ctx, "rel-2", "key:k-1", "x", at); again != 0 {
