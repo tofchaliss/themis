@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **GUI: clearer project rename** (EDR-KERNEL-01 D5). The Estate Rename card shows the current
+  name, an empty box for the new name, says why the button is off, and asks "<old> will be
+  renamed to <new>" before it renames.
 - **Communication: PSIRT mail to its own list, once a day** (EDR-PSIRT-02 section 26; Communication
   migration 14). `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` (empty = the evaluation audience);
   `THEMIS_COMMUNICATION_PSIRT_MAIL_AT=HH:MM` + `_PSIRT_MAIL_TZ` send one mail a day with every

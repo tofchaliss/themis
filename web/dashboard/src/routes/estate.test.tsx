@@ -142,6 +142,11 @@ describe("Estate", () => {
     expect(btn).toBeDisabled();
     fireEvent.change(input, { target: { value: " project-b " } });
     fireEvent.click(btn);
+    expect(
+      screen.getByRole("group", { name: "Confirm rename" }),
+    ).toHaveTextContent("project-a will be renamed to project-b.");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
     expect(await screen.findByText("renamed")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
       name: "project-b",
@@ -168,6 +173,7 @@ describe("Estate", () => {
       target: { value: "project-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
     expect(
       await screen.findByText(/not renamed: another project/),
     ).toBeInTheDocument();
@@ -221,6 +227,7 @@ describe("Estate", () => {
       target: { value: "project-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
     expect(
       await screen.findByText(/Releases that move: v1\.4\.0/),
     ).toBeInTheDocument();
@@ -264,6 +271,7 @@ describe("Estate", () => {
       target: { value: "project-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Cannot merge: both projects have v1.4.0",
     );
@@ -295,12 +303,46 @@ describe("Estate", () => {
       target: { value: "project-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Merge into Project-B" }),
     );
     expect(
       await screen.findByText(/not merged: both projects/),
     ).toBeInTheDocument();
+  });
+
+  it("shows the current name, asks before renaming, and can be cancelled", async () => {
+    const calls = mockFetch({
+      ...estate,
+      "GET /whoami": [
+        200,
+        { user: "operator", can_write: true, scopes: ["admin"] },
+      ],
+    });
+    renderWithQuery(<Estate />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /example-product/ }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const input = await screen.findByLabelText("New project name");
+    expect(screen.getByText(/Current name:/)).toHaveTextContent(
+      "Current name: project-a",
+    );
+    expect(input).toHaveValue("");
+    expect(await screen.findByText("Type the new name above.")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "project-a" } });
+    expect(screen.getByText("That is already its name.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "project-c" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Confirm rename" })).toBeNull();
+    // Typing again also drops a pending question.
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(input, { target: { value: "project-d" } });
+    expect(screen.queryByRole("group", { name: "Confirm rename" })).toBeNull();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
   it("disables renaming for a key that is not admin", async () => {
@@ -322,6 +364,7 @@ describe("Estate", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled(),
     );
+    expect(screen.getByText("Renaming needs an admin key.")).toBeInTheDocument();
   });
 
   it("filters by tag and explains an empty result", async () => {

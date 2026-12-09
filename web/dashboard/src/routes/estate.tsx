@@ -349,7 +349,9 @@ function RenameProject({
   onMerged: (target: Named) => void;
 }) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState(project.name);
+  const [draft, setDraft] = useState("");
+  // The name asked for, waiting for the person to confirm it; null = nothing asked yet.
+  const [asking, setAsking] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: (name: string) =>
       apiPatch<Project>(
@@ -360,12 +362,21 @@ function RenameProject({
     onSuccess: (p) => {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       onRenamed(p.name ?? draft.trim());
+      setDraft("");
     },
   });
   const name = draft.trim();
+  const same = name === project.name;
+  const why = !canRename
+    ? "Renaming needs an admin key."
+    : name === ""
+      ? "Type the new name above."
+      : same
+        ? "That is already its name."
+        : "";
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate(name);
+    if (why === "") setAsking(name);
   };
   return (
     <Card>
@@ -379,27 +390,27 @@ function RenameProject({
           to move this project's releases into it. Needs an admin key.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
+        <p>
+          Current name: <span className="font-medium">{project.name}</span>
+        </p>
         <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-          <label htmlFor="rename-project-input" className="sr-only">
-            New project name
-          </label>
+          <label htmlFor="rename-project-input">New project name</label>
           <Input
             id="rename-project-input"
             className="w-80"
+            placeholder="Type the new name"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setAsking(null);
+            }}
             autoComplete="off"
           />
           <Button
             type="submit"
-            disabled={
-              !canRename ||
-              save.isPending ||
-              name === "" ||
-              name === project.name
-            }
-            title={canRename ? undefined : "Renaming needs an admin key"}
+            disabled={why !== "" || save.isPending || asking !== null}
+            title={why || undefined}
           >
             Rename
           </Button>
@@ -410,9 +421,39 @@ function RenameProject({
                 ? `not renamed: ${save.error instanceof ApiError ? save.error.message : "request failed"}`
                 : save.isSuccess
                   ? "renamed"
-                  : ""}
+                  : asking === null
+                    ? why
+                    : ""}
           </span>
         </form>
+        {asking !== null && !save.isPending && !save.isError && (
+          <div
+            role="group"
+            aria-label="Confirm rename"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-3"
+          >
+            <span>
+              <span className="font-medium">{project.name}</span> will be
+              renamed to <span className="font-medium">{asking}</span>.
+            </span>
+            <Button
+              type="button"
+              onClick={() => {
+                save.mutate(asking);
+                setAsking(null);
+              }}
+            >
+              Yes, rename
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAsking(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
         {save.isError &&
           save.error instanceof ApiError &&
           save.error.status === 409 && (
