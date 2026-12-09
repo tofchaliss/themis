@@ -73,6 +73,24 @@ func (h *Handler) GetSecurityIssueByCVE(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, toIssueView(v))
 }
 
+// GetPSIRTReferences handles GET /psirt/references: what the issues and cases point at, read by
+// Knowledge's retention of the PSIRT index (PSIRT-RETAIN-1).
+func (h *Handler) GetPSIRTReferences(w http.ResponseWriter, r *http.Request) {
+	if !h.issuesReady(w) {
+		return
+	}
+	refs, err := h.issues.References(r.Context())
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "cannot read the PSIRT references", err.Error())
+		return
+	}
+	out := gen.PSIRTReferences{Cves: append([]string{}, refs.CVEs...), Advisories: []gen.PSIRTAdvisoryRef{}}
+	for _, a := range refs.Advisories {
+		out.Advisories = append(out.Advisories, gen.PSIRTAdvisoryRef{Source: a.Source, Key: a.Key})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // GetSecurityIssue handles GET /psirt/issues/{issueId}.
 func (h *Handler) GetSecurityIssue(w http.ResponseWriter, r *http.Request, issueID gen.SecurityIssueId) {
 	if !h.issuesReady(w) {

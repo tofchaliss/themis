@@ -509,7 +509,7 @@ export interface components {
             component_identity: string;
             /** @enum {string} */
             state: "proposed" | "confirmed" | "rejected";
-            /** @description Who said it, resolved by the server: "key:" and the key id, or "dev:unauthenticated" on a node with auth off. */
+            /** @description Who said it, resolved by the server: "key:" and the key id, or "dev:unauthenticated" on a node with auth off. A statement made through the dashboard adds the signed-in person as the key's statement: "key:<id> operator:<name>" (PSIRT-BULLETIN-ACTOR-1). */
             actor_id: string;
             /** Format: date-time */
             set_at: string;
@@ -724,6 +724,7 @@ export interface components {
         BulletinChange: {
             /** Format: date-time */
             at: string;
+            /** @description "key:" and the key id that made the change, or "unauthenticated" on a node with auth off. A change made through the dashboard adds the signed-in person as the key's statement: "key:<id> operator:<name>" (PSIRT-BULLETIN-ACTOR-1). */
             actor: string;
             /** @description created | updated | removed. */
             action: string;

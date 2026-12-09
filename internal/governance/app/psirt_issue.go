@@ -81,6 +81,25 @@ type IssueStore interface {
 	// issue absorbed into it that has no case of its own (an absorbed issue with a case keeps
 	// reading them on that case until a person consolidates the two).
 	IssueCVEs(ctx context.Context, id domain.IssueID) ([]string, error)
+	// References lists what the issues and their cases point at (PSIRTReferences).
+	References(ctx context.Context) (PSIRTReferences, error)
+}
+
+// PSIRTReferences is what the Security Issues and their cases point at, for Knowledge's
+// retention of its PSIRT index (EDR-PSIRT-02 O1, O5; PSIRT-RETAIN-1): a source record that
+// names one of these is never pruned. CVEs are every CVE an issue holds in force and every CVE
+// a case or one of its exposures was ever about; Advisories are every advisory an issue holds
+// in force. A split releases an identifier (O5: the protection follows the reference); a case
+// is never deleted, so its CVEs stay referenced. Both lists are sorted, each entry once.
+type PSIRTReferences struct {
+	CVEs       []string
+	Advisories []AdvisoryRef
+}
+
+// AdvisoryRef names one advisory by the source that published it and its id there.
+type AdvisoryRef struct {
+	Source string
+	Key    string
 }
 
 // PSIRTRecord is one source record that names a CVE, in that source's words, as Knowledge
@@ -165,6 +184,11 @@ func NewIssueService(store IssueStore, clock Clock) *IssueService {
 func (s *IssueService) WithRecords(r IssueRecords) *IssueService {
 	s.records = r
 	return s
+}
+
+// References lists what the issues and their cases point at.
+func (s *IssueService) References(ctx context.Context) (PSIRTReferences, error) {
+	return s.store.References(ctx)
 }
 
 // root follows the merges up from id to the issue nobody absorbed.

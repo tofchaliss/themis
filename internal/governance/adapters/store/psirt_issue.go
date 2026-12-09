@@ -288,6 +288,34 @@ func (s *Store) IssueCVEs(ctx context.Context, id domain.IssueID) ([]string, err
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+// References lists what the issues and their cases point at (app.PSIRTReferences): the CVEs
+// and advisories held in force, and every CVE a case or an exposure was ever about.
+func (s *Store) References(ctx context.Context) (app.PSIRTReferences, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT key FROM psirt_issue_identifiers WHERE kind = 'cve' AND ended_at IS NULL
+		UNION SELECT issue_key FROM psirt_cases WHERE issue_kind = 'cve'
+		UNION SELECT cve FROM psirt_exposures WHERE cve <> ''
+		ORDER BY 1`)
+	if err != nil {
+		return app.PSIRTReferences{}, err
+	}
+	cves, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return app.PSIRTReferences{}, err
+	}
+	rows, err = s.pool.Query(ctx, `
+		SELECT DISTINCT source, key FROM psirt_issue_identifiers WHERE kind = 'advisory' AND ended_at IS NULL
+		ORDER BY 1, 2`)
+	if err != nil {
+		return app.PSIRTReferences{}, err
+	}
+	advisories, err := pgx.CollectRows(rows, pgx.RowToStructByPos[app.AdvisoryRef])
+	if err != nil {
+		return app.PSIRTReferences{}, err
+	}
+	return app.PSIRTReferences{CVEs: cves, Advisories: advisories}, nil
+}
+
 // caseOfCVEs is the query that picks, for each CVE of the text array named by param, the case
 // that reads it: the nearest case up the merges from the issue that holds the CVE in force. A
 // case whose own CVE is the one asked is found with no identifier at all, so a case written

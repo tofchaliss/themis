@@ -35,6 +35,7 @@ type Metrics struct {
 	aiDeclines    *prometheus.CounterVec
 	httpRequests  *prometheus.CounterVec
 	httpDuration  *prometheus.HistogramVec
+	psirtQueue    *prometheus.GaugeVec
 }
 
 // NewMetrics builds a service-scoped registry with the standard collectors registered.
@@ -79,8 +80,14 @@ func NewMetrics(service string) *Metrics {
 			Help:    "HTTP request latency by method and route.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"method", "route"}),
+		// A gauge, not a counter: the question is "how long is the queue NOW", and an operator
+		// alerts on a queue that keeps growing or never drains (PSIRT-ENRICH-METRIC-1).
+		psirtQueue: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "themis_psirt_enrichment_queue",
+			Help: "PSIRT records waiting for enrichment after the last pass, by state (pending = no answer yet, recheck = answered and still lacking, failing = waiting and the last lookup failed).",
+		}, []string{"state"}),
 	}
-	factory.MustRegister(m.feedPolls, m.feedRecords, m.aiInvocations, m.aiDeclines, m.httpRequests, m.httpDuration)
+	factory.MustRegister(m.feedPolls, m.feedRecords, m.aiInvocations, m.aiDeclines, m.httpRequests, m.httpDuration, m.psirtQueue)
 	return m
 }
 
@@ -145,6 +152,24 @@ func (m *Metrics) RecordAIDecline(capability, class, tier string) {
 		tier = "none"
 	}
 	m.aiDeclines.WithLabelValues(capability, class, tier).Inc()
+}
+
+// PSIRT enrichment queue states, the labels of themis_psirt_enrichment_queue.
+const (
+	PSIRTQueuePending = "pending"
+	PSIRTQueueRecheck = "recheck"
+	PSIRTQueueFailing = "failing"
+)
+
+// SetPSIRTEnrichQueue sets the queue gauge after a pass. All three states are set every time,
+// zeroes included, so an empty queue reads 0 and not "no data". A negative is refused.
+func (m *Metrics) SetPSIRTEnrichQueue(pending, recheck, failing int) {
+	if m == nil || pending < 0 || recheck < 0 || failing < 0 {
+		return
+	}
+	m.psirtQueue.WithLabelValues(PSIRTQueuePending).Set(float64(pending))
+	m.psirtQueue.WithLabelValues(PSIRTQueueRecheck).Set(float64(recheck))
+	m.psirtQueue.WithLabelValues(PSIRTQueueFailing).Set(float64(failing))
 }
 
 // RecordHTTPRequest counts one request and observes its latency.

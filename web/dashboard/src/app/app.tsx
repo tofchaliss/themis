@@ -23,6 +23,7 @@ const Watches = lazy(() => import("@/routes/watches").then((m) => ({ default: m.
 const WatchView = lazy(() => import("@/routes/watches").then((m) => ({ default: m.WatchView })));
 const PSIRTCases = lazy(() => import("@/routes/psirt-cases").then((m) => ({ default: m.PSIRTCases })));
 const PSIRTCaseView = lazy(() => import("@/routes/psirt-case").then((m) => ({ default: m.PSIRTCaseView })));
+const PSIRTAliases = lazy(() => import("@/routes/psirt-aliases").then((m) => ({ default: m.PSIRTAliases })));
 const RebuildPolicies = lazy(() => import("@/routes/rebuild-policy").then((m) => ({ default: m.RebuildPolicies })));
 const Scan = lazy(() => import("@/routes/scan").then((m) => ({ default: m.Scan })));
 const GroupRisk = lazy(() => import("@/routes/group").then((m) => ({ default: m.GroupRisk })));
@@ -44,6 +45,7 @@ const CRUMBS: Record<string, Crumb[]> = {
   feeds: [{ label: "Settings", href: "#/settings" }, { label: "Feeds" }],
   admin: [{ label: "Settings", href: "#/settings" }, { label: "Admin" }],
   "rebuild-policy": [{ label: "Settings", href: "#/settings" }, { label: "Rebuild policy" }],
+  "psirt-aliases": [{ label: "Settings", href: "#/settings" }, { label: "PSIRT aliases" }],
   guide: [{ label: "Help" }, { label: "User guide" }],
   faq: [{ label: "Help" }, { label: "FAQ" }],
   watches: [{ label: "Overview", href: "#/" }, { label: "Watches" }],
@@ -137,6 +139,7 @@ export function App() {
             {route.view === "admin" && <Admin />}
             {route.view === "watches" && <Watches />}
             {route.view === "rebuild-policy" && <RebuildPolicies />}
+            {route.view === "psirt-aliases" && <PSIRTAliases />}
             {route.view === "watch" && <WatchView key={route.id} id={route.id} />}
             {route.view === "psirt-cases" && <PSIRTCases />}
             {route.view === "psirt-case" && <PSIRTCaseView key={route.id} id={route.id} />}

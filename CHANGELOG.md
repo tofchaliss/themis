@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **PSIRT small items** (EDR-PSIRT-02 section 25; no migration).
+  - Knowledge: one NVD pacer per base URL and key for every NVD client in the process
+    (`KN-NVD-PACE-1`).
+  - Knowledge: gauge `themis_psirt_enrichment_queue{state}` on `/metrics`
+    (`PSIRT-ENRICH-METRIC-1`).
+  - Knowledge: a daily retention pass of the PSIRT index (`THEMIS_PSIRT_RETAIN_MONTHS`,
+    default 13; `THEMIS_GOVERNANCE_URL`). A row a tie, a card, a card fetch, or a Security
+    Issue or case points at is never removed, and nothing is removed when Governance cannot be
+    asked. Governance: `GET /psirt/references` (`PSIRT-RETAIN-1`).
+  - Knowledge: the operator's history run `THEMIS_PSIRT_HISTORY_FROM=YYYY-MM-DD`: CVE.org
+    records asked again once for their package identity, then NVD read back to the day
+    (`PSIRT-BACKFILL-1`, `PSIRT-IDENTITY-BACKFILL-1`).
+  - Dashboard: the signed-in person is forwarded in `X-Themis-Operator`; Knowledge records
+    bulletin changes and alias statements as `key:<id> operator:<name>`; the bulletin edit form
+    shows the history (`PSIRT-BULLETIN-ACTOR-1`).
+  - GUI: Settings tab "PSIRT aliases" (admin only) with each pair's history and "State the
+    opposite" (`PSIRT-ALIAS-GUI-1`).
 - **Governance and Communication: PSIRT case events** (EDR-PSIRT-02 step I9 part 3b, section
   23; gate F1, O10). Governance publishes `governance.psirt_case_opened.v1`, `_reopened.v1`,
   `_closed.v1` (one per case history row, `case_version` = the row's number, written in the

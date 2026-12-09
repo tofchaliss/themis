@@ -729,3 +729,21 @@ section 15. The look on the VM (6.6) passed 2026-12-08.)*
   it left only when a person opened its case. Tasks 9.4 to 9.9 ticked with it: each was
   built and VM-checked in its part; the GUI for issues, reports and consolidation is in the
   backlog (`PSIRT-ISSUE-GUI-1`, `PSIRT-REPORT-GUI-1`, `PSIRT-CONSOLIDATE-GUI-1`).
+
+## Group 10 — the small PSIRT items after I9 (owner 2026-12-08: "all of it in single PR")
+
+- [x] 10.1 `KN-NVD-PACE-1`: one shared NVD pacer per base URL and key in a Knowledge process.
+- [x] 10.2 `PSIRT-ENRICH-METRIC-1`: the gauge `themis_psirt_enrichment_queue{state}`.
+- [x] 10.3 `PSIRT-RETAIN-1`: the daily retention pass (`THEMIS_PSIRT_RETAIN_MONTHS`, default
+  13) with Governance's `GET /psirt/references` read first; a referenced row survives at any
+  age (integration test `TestPSIRTRetain_PrunesOnlyWhatNothingPointsAt`).
+- [x] 10.4 `PSIRT-BACKFILL-1` + `PSIRT-IDENTITY-BACKFILL-1`: one history run
+  (`THEMIS_PSIRT_HISTORY_FROM`): CVE.org records requeued once, then NVD's publish walk back
+  to the day.
+- [x] 10.5 `PSIRT-BULLETIN-ACTOR-1`: the dashboard forwards the signed-in person; bulletin
+  changes and alias statements record `key:<id> operator:<name>`; the bulletin history in the
+  edit form.
+- [x] 10.6 `PSIRT-ALIAS-GUI-1`: the admin-only PSIRT aliases tab under Settings.
+- [x] 10.7 Gates: `go build`, `make vet-tags`, `make lint`, `make clean-arch`, `make arch-test`,
+  unit and integration tests, `npm run check`, `npm run build`.
+- [ ] 10.8 VM check (EDR 25.4), with the bulletin GUI check B3 (`GUI-PSIRT-1`).

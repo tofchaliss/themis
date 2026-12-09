@@ -233,3 +233,16 @@ export type BulletinInput = Knowledge["schemas"]["BulletinInput"];
  * node has no register (an older Knowledge). */
 export const useBulletins = () =>
   useQuery({ queryKey: ["psirt-bulletins"], queryFn: () => apiGet<Bulletin[]>("knowledge", "/psirt/bulletins") });
+
+export type BulletinChange = Knowledge["schemas"]["BulletinChange"];
+
+/** Every change of one bulletin, oldest first (PSIRT-BULLETIN-ACTOR-1: who made each one). */
+export const useBulletinHistory = (id: string | undefined) =>
+  useQuery({
+    queryKey: ["psirt-bulletin-history", id],
+    queryFn: () => apiGet<BulletinChange[]>("knowledge", `/psirt/bulletins/${encodeURIComponent(id ?? "")}/history`),
+    enabled: !!id,
+  });
+
+/** One statement of the PSIRT alias list (EDR-PSIRT-02 D6). */
+export type PSIRTAlias = Knowledge["schemas"]["PSIRTAlias"];

@@ -119,7 +119,7 @@ func TestPSIRTEnrich_PassAnswersTheQueue(t *testing.T) {
 	if len(waits) != 3 || waits[0] != 200*time.Millisecond {
 		t.Errorf("waits = %v", waits)
 	}
-	if rep.Picked != 4 || rep.Answered != 3 || rep.NotFound != 1 || rep.Failed != 0 || rep.Done != 2 || rep.Recheck != 2 || rep.Waiting != 7 {
+	if rep.Picked != 4 || rep.Answered != 3 || rep.NotFound != 1 || rep.Failed != 0 || rep.Done != 2 || rep.Recheck != 2 || rep.Waiting != 7 || rep.Queue.Pending != 7 {
 		t.Errorf("report = %+v", rep)
 	}
 	// Each answer is stored as the answering source's own record, never as a write to NVD's,
@@ -203,7 +203,7 @@ func TestPSIRTEnrich_PassStopsWhenTheSourceIsDown(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "5 lookups failed in a row") || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(src.asked) != 5 || rep.Picked != 5 || rep.Failed != 5 || len(st.results) != 5 || rep.Waiting != 8 {
+	if len(src.asked) != 5 || rep.Picked != 5 || rep.Failed != 5 || len(st.results) != 5 || rep.Waiting != 8 || rep.Queue.Pending != 8 {
 		t.Errorf("asked %d, report %+v, results %d", len(src.asked), rep, len(st.results))
 	}
 	if h := st.health; h.ConsecutiveFailures != 2 || !h.LastSuccessAt.Equal(day(9)) || !strings.Contains(h.LastError, "connection refused") || !h.LastAttemptAt.Equal(now) {

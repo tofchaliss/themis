@@ -133,3 +133,25 @@ func TestMetrics_ZeroCountStillCreatesTheSeries(t *testing.T) {
 		}
 	}
 }
+
+// PSIRT-ENRICH-METRIC-1: the queue gauge holds the LAST pass's length, all three states every
+// time, so a drained queue reads 0 and not "no data"; a negative is refused.
+func TestMetrics_PSIRTEnrichQueueIsAGauge(t *testing.T) {
+	m := observability.NewMetrics("knowledge")
+	m.SetPSIRTEnrichQueue(40, 3, 2)
+	m.SetPSIRTEnrichQueue(7, 0, 1)
+	m.SetPSIRTEnrichQueue(-1, 5, 5) // refused: keeps 7, 0, 1
+
+	body := scrape(t, m)
+	for _, want := range []string{
+		`themis_psirt_enrichment_queue{service="knowledge",state="pending"} 7`,
+		`themis_psirt_enrichment_queue{service="knowledge",state="recheck"} 0`,
+		`themis_psirt_enrichment_queue{service="knowledge",state="failing"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scrape missing %q", want)
+		}
+	}
+	var none *observability.Metrics
+	none.SetPSIRTEnrichQueue(1, 1, 1) // nil-safe
+}

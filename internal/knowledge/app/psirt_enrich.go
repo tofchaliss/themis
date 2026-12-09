@@ -96,6 +96,9 @@ type EnrichReport struct {
 	Recheck  int // records answered and still lacking: asked again later
 	// Waiting is how many records still wait for a first answer after the pass.
 	Waiting int
+	// Queue is the whole queue after the pass, for the queue gauge (PSIRT-ENRICH-METRIC-1).
+	// It stays zero when the pass could not count it.
+	Queue EnrichCounts
 }
 
 // PSIRTEnrichService runs the queue against one source.
@@ -182,7 +185,7 @@ func (s *PSIRTEnrichService) run(ctx context.Context, now time.Time) (EnrichRepo
 			}
 			// The log line of a stopped pass still says how long the queue is.
 			if counts, cerr := s.store.EnrichCounts(ctx); cerr == nil {
-				rep.Waiting = counts.Pending
+				rep.Waiting, rep.Queue = counts.Pending, counts
 			}
 			return rep, err
 		}
@@ -191,7 +194,7 @@ func (s *PSIRTEnrichService) run(ctx context.Context, now time.Time) (EnrichRepo
 		return rep, err
 	}
 	counts, err := s.store.EnrichCounts(ctx)
-	rep.Waiting = counts.Pending
+	rep.Waiting, rep.Queue = counts.Pending, counts
 	return rep, err
 }
 

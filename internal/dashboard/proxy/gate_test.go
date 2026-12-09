@@ -430,3 +430,19 @@ func TestGate_ProjectMergeIsAdminOnly(t *testing.T) {
 		t.Fatalf("admin merge = %d forwarded=%q, want forwarded", rec.Code, *fwd)
 	}
 }
+
+// PSIRT-BULLETIN-ACTOR-1: the gate puts the session operator on the forwarded request.
+func TestGate_PutsTheOperatorOnTheRequest(t *testing.T) {
+	var got string
+	backend := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = auth.OperatorFrom(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	g := proxy.Gate{
+		Principal: func(*http.Request) (auth.Principal, bool) { return adminOp, true },
+		Reverify:  func(*http.Request) (auth.Principal, bool) { return adminOp, true },
+	}
+	if rec := do(g.Wrap(backend), http.MethodPost, "/api/knowledge/psirt/bulletins", `{"title":"x"}`); rec.Code != http.StatusOK || got != "alice" {
+		t.Fatalf("status %d, operator %q", rec.Code, got)
+	}
+}
