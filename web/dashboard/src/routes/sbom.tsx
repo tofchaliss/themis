@@ -7,7 +7,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,13 +31,32 @@ import {
   sendVex,
   type Outcome,
 } from "@/lib/intake";
-import { useEvidence, useProducts, useProjects, useReleases } from "@/lib/queries";
+import { apiPost } from "@/lib/api";
+import { canEditBulletins as isAdmin } from "@/components/bulletins";
+import {
+  useEvidence,
+  useProducts,
+  useProjects,
+  useReleases,
+  useWhoAmI,
+  type EvidenceSummary,
+} from "@/lib/queries";
 import { releaseHash } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 const NEW = "__new__";
 
-function Field({ label, htmlFor, children, note }: { label: string; htmlFor: string; children: ReactNode; note?: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  children,
+  note,
+}: {
+  label: string;
+  htmlFor: string;
+  children: ReactNode;
+  note?: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label htmlFor={htmlFor} className="text-xs font-medium text-ink-2">
@@ -47,12 +72,16 @@ function OutcomePanel({ o }: { o: Outcome }) {
   return (
     <div
       role={o.tone === "err" ? "alert" : "status"}
-      className={cn("mt-3 rounded-lg border p-3", o.tone === "err" ? "border-crit/40 bg-crit/10" : "border-line bg-page")}
+      className={cn(
+        "mt-3 rounded-lg border p-3",
+        o.tone === "err" ? "border-crit/40 bg-crit/10" : "border-line bg-page",
+      )}
     >
       <b>{o.title}</b>
       {o.reason && (
         <div className="mt-1">
-          Reason <code className="font-mono text-xs">{o.reason}</code> <span className="text-ink-2">: {reasonMeaning(o.reason)}</span>
+          Reason <code className="font-mono text-xs">{o.reason}</code>{" "}
+          <span className="text-ink-2">: {reasonMeaning(o.reason)}</span>
         </div>
       )}
       <div className="mt-1 text-ink-2">{o.detail}</div>
@@ -68,13 +97,119 @@ const ago = (iso?: string) => {
   return `${Math.round(s / 86400)} d ago`;
 };
 
-function EvidenceList({ releaseId, where }: { releaseId: string; where: string }) {
+/** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D10). Admin only. The document is kept;
+ * Themis stops judging the release from it and closes what only it named. A withdrawal is final,
+ * so the button asks for a reason and a confirm before it sends. */
+function WithdrawCell({
+  e,
+  releaseId,
+  admin,
+  actor,
+}: {
+  e: EvidenceSummary;
+  releaseId: string;
+  admin: boolean;
+  actor: string;
+}) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (e.withdrawn_at) {
+    return (
+      <Badge
+        tone="warn"
+        title={`withdrawn ${e.withdrawn_at}: kept for the record, no longer describes the release`}
+      >
+        withdrawn {e.withdrawn_at.slice(0, 10)}
+      </Badge>
+    );
+  }
+  if (e.kind !== "sbom" || !admin) return <>—</>;
+  if (!open) {
+    return (
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        Withdraw
+      </Button>
+    );
+  }
+  async function send() {
+    setBusy(true);
+    setErr("");
+    try {
+      await apiPost(
+        "evidence",
+        `/evidence/${encodeURIComponent(e.id ?? "")}/withdraw`,
+        { actor_id: actor, reason: reason.trim() },
+      );
+      await qc.invalidateQueries({ queryKey: ["evidence", releaseId] });
+      await qc.invalidateQueries({ queryKey: ["posture", releaseId] });
+      setOpen(false);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex min-w-64 flex-col gap-1">
+      <span className="text-xs text-ink-2">
+        This SBOM will be withdrawn. It is kept for the record, and the
+        vulnerabilities only it named close. This cannot be undone: upload the
+        right SBOM afterwards.
+      </span>
+      <Input
+        aria-label="Reason"
+        placeholder="Why (required)"
+        value={reason}
+        onChange={(x) => setReason(x.target.value)}
+      />
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="danger"
+          disabled={busy || !reason.trim()}
+          onClick={send}
+        >
+          {busy ? <Loader2 className="size-3 animate-spin" /> : null} Yes,
+          withdraw
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => setOpen(false)}
+        >
+          Cancel
+        </Button>
+      </div>
+      {err ? (
+        <span className="text-xs text-crit" role="alert">
+          {err}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function EvidenceList({
+  releaseId,
+  where,
+}: {
+  releaseId: string;
+  where: string;
+}) {
   const ev = useEvidence(releaseId);
-  if (!releaseId) return <Empty title="Pick a release">Its documents are listed here.</Empty>;
+  const who = useWhoAmI();
+  const admin = isAdmin(who.data);
+  if (!releaseId)
+    return <Empty title="Pick a release">Its documents are listed here.</Empty>;
   return (
     <>
       <p className="mb-2 px-4 text-ink-2">
-        <b className="text-ink">{where}</b> <span className="font-mono text-xs text-muted">({releaseId})</span>
+        <b className="text-ink">{where}</b>{" "}
+        <span className="font-mono text-xs text-muted">({releaseId})</span>
       </p>
       {ev.isPending ? (
         <Skeleton className="mx-4 h-16" />
@@ -83,7 +218,9 @@ function EvidenceList({ releaseId, where }: { releaseId: string; where: string }
           <ErrorPanel error={ev.error} />
         </div>
       ) : !ev.data.length ? (
-        <Empty title="No evidence filed yet">Upload the first SBOM above.</Empty>
+        <Empty title="No evidence filed yet">
+          Upload the first SBOM above.
+        </Empty>
       ) : (
         <table className="w-full text-left">
           <thead className="border-y border-line text-xs text-ink-2">
@@ -93,6 +230,7 @@ function EvidenceList({ releaseId, where }: { releaseId: string; where: string }
               <th className="py-2 pr-3 font-medium">Evidence id</th>
               <th className="py-2 pr-3 font-medium">Fingerprint</th>
               <th className="py-2 pr-3 font-medium">Filed</th>
+              <th className="py-2 pr-3 font-medium">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -101,7 +239,10 @@ function EvidenceList({ releaseId, where }: { releaseId: string; where: string }
                 <td className="py-2 pr-3 pl-4">{e.kind}</td>
                 <td className="py-2 pr-3">
                   {e.provenance_source ? (
-                    <Badge tone="accent" title="who produced the document: a label, never authority">
+                    <Badge
+                      tone="accent"
+                      title="who produced the document: a label, never authority"
+                    >
                       {e.provenance_source}
                     </Badge>
                   ) : (
@@ -109,9 +250,19 @@ function EvidenceList({ releaseId, where }: { releaseId: string; where: string }
                   )}
                 </td>
                 <td className="py-2 pr-3 font-mono text-xs">{e.id}</td>
-                <td className="py-2 pr-3 font-mono text-xs">{(e.fingerprint ?? "").slice(0, 16)}…</td>
+                <td className="py-2 pr-3 font-mono text-xs">
+                  {(e.fingerprint ?? "").slice(0, 16)}…
+                </td>
                 <td className="py-2 pr-3" title={e.filed_at}>
                   {ago(e.filed_at)}
+                </td>
+                <td className="py-2 pr-3">
+                  <WithdrawCell
+                    e={e}
+                    releaseId={releaseId}
+                    admin={admin}
+                    actor={who.data?.user ?? ""}
+                  />
                 </td>
               </tr>
             ))}
@@ -158,7 +309,9 @@ export function Sbom() {
     !!file &&
     !!release &&
     (release !== NEW ||
-      (!!names.release.trim() && (project !== NEW || !!names.project.trim()) && (product !== NEW || !!names.product.trim())));
+      (!!names.release.trim() &&
+        (project !== NEW || !!names.project.trim()) &&
+        (product !== NEW || !!names.product.trim())));
 
   // Register the "New…" chain first, product → project → release. A name that already exists is
   // refused: reuse is a pick from the list, never a second registration.
@@ -167,8 +320,14 @@ export function Sbom() {
     let productId = product;
     if (productId === NEW) {
       const name = names.product.trim();
-      if ((products.data ?? []).some((p) => (p.name ?? "").toLowerCase() === name.toLowerCase()))
-        throw new Error(`A product named “${name}” already exists. Pick it from the list instead.`);
+      if (
+        (products.data ?? []).some(
+          (p) => (p.name ?? "").toLowerCase() === name.toLowerCase(),
+        )
+      )
+        throw new Error(
+          `A product named “${name}” already exists. Pick it from the list instead.`,
+        );
       productId = await register("/products", { name }, "product");
       await qc.invalidateQueries({ queryKey: ["products"] });
       setProduct(productId);
@@ -176,15 +335,32 @@ export function Sbom() {
     let projectId = project;
     if (projectId === NEW) {
       const name = names.project.trim();
-      if ((projects.data ?? []).some((j) => (j.name ?? "").toLowerCase() === name.toLowerCase()))
-        throw new Error(`A project named “${name}” already exists here. Pick it from the list instead.`);
-      projectId = await register("/projects", { product_id: productId, name }, "project");
+      if (
+        (projects.data ?? []).some(
+          (j) => (j.name ?? "").toLowerCase() === name.toLowerCase(),
+        )
+      )
+        throw new Error(
+          `A project named “${name}” already exists here. Pick it from the list instead.`,
+        );
+      projectId = await register(
+        "/projects",
+        { product_id: productId, name },
+        "project",
+      );
       await qc.invalidateQueries({ queryKey: ["projects", productId] });
       setProject(projectId);
     }
     const version = names.release.trim();
-    if ((releases.data ?? []).some((r) => r.version === version)) throw new Error(`Release v${version} already exists. Pick it from the list instead.`);
-    const releaseId = await register("/releases", { project_id: projectId, version }, "release");
+    if ((releases.data ?? []).some((r) => r.version === version))
+      throw new Error(
+        `Release v${version} already exists. Pick it from the list instead.`,
+      );
+    const releaseId = await register(
+      "/releases",
+      { project_id: projectId, version },
+      "release",
+    );
     await qc.invalidateQueries({ queryKey: ["releases", projectId] });
     setRelease(releaseId);
     setNames({ product: "", project: "", release: "" });
@@ -208,7 +384,11 @@ export function Sbom() {
             setOutcome(
               done
                 ? receiptOutcome(done)
-                : { tone: "note", title: "Still working", detail: `Read the receipt later at /api/v1/intake/${res.intake_id}.` },
+                : {
+                    tone: "note",
+                    title: "Still working",
+                    detail: `Read the receipt later at /api/v1/intake/${res.intake_id}.`,
+                  },
             );
           }
         }
@@ -222,7 +402,11 @@ export function Sbom() {
 
   if (products.isError) return <ErrorPanel error={products.error} />;
 
-  const nameOf = (list: { id?: string; name?: string; version?: string }[] | undefined, id: string, v = false) => {
+  const nameOf = (
+    list: { id?: string; name?: string; version?: string }[] | undefined,
+    id: string,
+    v = false,
+  ) => {
     const x = (list ?? []).find((i) => i.id === id);
     return x ? (v ? `v${x.version}` : (x.name ?? "")) : "";
   };
@@ -235,16 +419,25 @@ export function Sbom() {
         <CardHeader>
           <CardTitle>Upload evidence</CardTitle>
           <CardDescription>
-            An SBOM (CycloneDX or SPDX), a scanner report, or a VEX, filed against a release. SBOMs and reports go through the one intake door,
-            which identifies the format itself: Trivy, Grype and Cortex JSON, Cortex and Nessus CSV upload as the tool wrote them. A Nessus
-            .nessus export is filed as the release's SBOM; the Nessus CSV of the same scan is its report and needs the scan date. A report needs
-            the release's SBOM first. The same bytes again keep the same evidence id; the same bytes on another release are refused.
+            An SBOM (CycloneDX or SPDX), a scanner report, or a VEX, filed
+            against a release. SBOMs and reports go through the one intake door,
+            which identifies the format itself: Trivy, Grype and Cortex JSON,
+            Cortex and Nessus CSV upload as the tool wrote them. A Nessus
+            .nessus export is filed as the release's SBOM; the Nessus CSV of the
+            same scan is its report and needs the scan date. A report needs the
+            release's SBOM first. The same bytes again keep the same evidence
+            id; the same bytes on another release are refused.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-3 md:grid-cols-3">
             <Field label="Product" htmlFor="sb-product">
-              <Select id="sb-product" value={product} onChange={(e) => pickProduct(e.target.value)} disabled={products.isPending}>
+              <Select
+                id="sb-product"
+                value={product}
+                onChange={(e) => pickProduct(e.target.value)}
+                disabled={products.isPending}
+              >
                 <option value="">— pick a product —</option>
                 {(products.data ?? []).map((p) => (
                   <option key={p.id} value={p.id}>
@@ -254,11 +447,23 @@ export function Sbom() {
                 <option value={NEW}>+ New product…</option>
               </Select>
               {product === NEW && (
-                <Input aria-label="New product name" placeholder="new product name" value={names.product} onChange={(e) => setNames({ ...names, product: e.target.value })} />
+                <Input
+                  aria-label="New product name"
+                  placeholder="new product name"
+                  value={names.product}
+                  onChange={(e) =>
+                    setNames({ ...names, product: e.target.value })
+                  }
+                />
               )}
             </Field>
             <Field label="Project" htmlFor="sb-project">
-              <Select id="sb-project" value={project} onChange={(e) => pickProject(e.target.value)} disabled={!product || product === NEW}>
+              <Select
+                id="sb-project"
+                value={project}
+                onChange={(e) => pickProject(e.target.value)}
+                disabled={!product || product === NEW}
+              >
                 {product === NEW ? (
                   <option value={NEW}>+ New project…</option>
                 ) : (
@@ -274,11 +479,23 @@ export function Sbom() {
                 )}
               </Select>
               {project === NEW && (
-                <Input aria-label="New project name" placeholder="new project name" value={names.project} onChange={(e) => setNames({ ...names, project: e.target.value })} />
+                <Input
+                  aria-label="New project name"
+                  placeholder="new project name"
+                  value={names.project}
+                  onChange={(e) =>
+                    setNames({ ...names, project: e.target.value })
+                  }
+                />
               )}
             </Field>
             <Field label="Release" htmlFor="sb-release">
-              <Select id="sb-release" value={release} onChange={(e) => setRelease(e.target.value)} disabled={!project || project === NEW}>
+              <Select
+                id="sb-release"
+                value={release}
+                onChange={(e) => setRelease(e.target.value)}
+                disabled={!project || project === NEW}
+              >
                 {project === NEW ? (
                   <option value={NEW}>+ New release…</option>
                 ) : (
@@ -294,11 +511,22 @@ export function Sbom() {
                 )}
               </Select>
               {release === NEW && (
-                <Input aria-label="New release version" placeholder="version, e.g. 1.4.0" value={names.release} onChange={(e) => setNames({ ...names, release: e.target.value })} />
+                <Input
+                  aria-label="New release version"
+                  placeholder="version, e.g. 1.4.0"
+                  value={names.release}
+                  onChange={(e) =>
+                    setNames({ ...names, release: e.target.value })
+                  }
+                />
               )}
             </Field>
             <Field label="Kind" htmlFor="sb-kind">
-              <Select id="sb-kind" value={kind} onChange={(e) => setKind(e.target.value as "sbom" | "vex")}>
+              <Select
+                id="sb-kind"
+                value={kind}
+                onChange={(e) => setKind(e.target.value as "sbom" | "vex")}
+              >
                 <option value="sbom">SBOM or scanner report</option>
                 <option value="vex">VEX</option>
               </Select>
@@ -326,8 +554,17 @@ export function Sbom() {
               />
             </Field>
             {file && needsScanDate(file.name) && (
-              <Field label="Scan date" htmlFor="sb-observed" note="When the scan ran. A CSV does not say, and Themis never stamps “now”.">
-                <Input id="sb-observed" type="date" value={scanDate} onChange={(e) => setScanDate(e.target.value)} />
+              <Field
+                label="Scan date"
+                htmlFor="sb-observed"
+                note="When the scan ran. A CSV does not say, and Themis never stamps “now”."
+              >
+                <Input
+                  id="sb-observed"
+                  type="date"
+                  value={scanDate}
+                  onChange={(e) => setScanDate(e.target.value)}
+                />
               </Field>
             )}
           </div>
@@ -345,7 +582,9 @@ export function Sbom() {
         </CardHeader>
         <CardContent className="overflow-x-auto px-0">
           {release === NEW ? (
-            <Empty title="A new release starts empty">Upload its first document above; it is registered on upload.</Empty>
+            <Empty title="A new release starts empty">
+              Upload its first document above; it is registered on upload.
+            </Empty>
           ) : (
             <EvidenceList releaseId={shownRelease} where={where} />
           )}

@@ -70,3 +70,19 @@ func TestIntegrationContractV1_EvidenceRegistered(t *testing.T) {
 	}
 	assertValidContract(t, schemaRefEvidenceRegistered, raw)
 }
+
+func TestIntegrationContractV1_EvidenceWithdrawn(t *testing.T) {
+	ev := domain.EvidenceWithdrawn{
+		EvidenceID:       "ev-1",
+		Kind:             domain.KindSBOM,
+		SubjectReleaseID: "rel-1",
+		ActorID:          "alice",
+		Reason:           "older scan",
+		OccurredAt:       time.Unix(1_700_000_000, 0).UTC(),
+	}
+	raw, err := json.Marshal(newWithdrawnPayload(ev))
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	assertValidContract(t, schemaRefEvidenceWithdrawn, raw)
+}

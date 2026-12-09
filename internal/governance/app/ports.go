@@ -96,6 +96,10 @@ type Repository interface {
 	// the occurrence does not denote an additional component. Marked, never deleted -- the row
 	// stays for the audit trail. Idempotent; a miss is a no-op, not an error.
 	RetireComponent(ctx context.Context, releaseID, faultlineID, purl, reason string, at time.Time) error
+	// RestoreComponent returns a component retired by a document's withdrawal to the ACTIVE
+	// projection, once a document in force names it again (EDR-EVIDENCE-01 D10). Only the
+	// `evidence_withdrawn` retirement is restorable. Idempotent; a miss is a no-op.
+	RestoreComponent(ctx context.Context, releaseID, faultlineID, purl string) error
 	// SetBandAndFixes materializes the exploitability band and the SELECTED fix versions onto one
 	// Finding, so a release rollup carries both without a read per row (DASH-2 / PLAN-3).
 	SetBandAndFixes(ctx context.Context, findingID, band string, fixes []FixedVersion) error

@@ -1816,3 +1816,139 @@ func TestFaultlinesByAdvisory(t *testing.T) {
 		t.Errorf("unseen advisory = %d err %v", len(got), err)
 	}
 }
+
+// TestWithdrawal_RetireRepointRestore — EDR-EVIDENCE-01 D10 end to end at the store: the
+// release stops being judged from the withdrawn SBOM, the occurrences it alone named retire with
+// the restorable reason and one note each, and a document in force that names a component again
+// restores it with one ComponentRestored note. A duplicate retirement is never restored.
+func TestWithdrawal_RetireRepointRestore(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	st := store.New(pool)
+	svc := service(pool)
+	f, _, err := svc.FoldProposal(ctx, cveID(t, "CVE-2026-111497"), vulnFactsCarriers(t, "nvd", "brotli"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := st.AdvanceInventory(ctx, "rel-w", "ev-wrong", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO correlated_releases (release_id, evidence_id, last_discovered_at) VALUES ('rel-w','ev-wrong',$1)`, now); err != nil {
+		t.Fatal(err)
+	}
+	brotli := app.InventoryComponent{PURL: "pkg:rpm/redhat/brotli@1.0.6-4.el8_10", Name: "brotli", Version: "1.0.6-4.el8_10", Ecosystem: "rpm"}
+	nss := app.InventoryComponent{PURL: "pkg:rpm/redhat/nss@3.90.0-6.el8_9", Name: "nss", Version: "3.90.0-6.el8_9", Ecosystem: "rpm"}
+	dup := app.InventoryComponent{PURL: "app:brotli@1.0.6-4.el8_10", Name: "brotli", Version: "1.0.6-4.el8_10"}
+	for _, c := range []app.InventoryComponent{brotli, nss, dup} {
+		if _, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-w", FaultlineID: f.ID(), CVE: "CVE-2026-111497",
+			Component: c, Verdict: domain.OpenVerdict(), DetectionOrigin: app.OriginDiscovery, OccurredAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done, err := st.RetireMatch(ctx, app.DuplicateIdentityRow{ReleaseID: "rel-w", FaultlineID: f.ID(), PURL: dup.PURL}, now,
+		domain.NewComponentRetired(f, "rel-w", dup.PURL, domain.RetiredDuplicateIdentity, now)); err != nil || !done {
+		t.Fatalf("retire duplicate: %v/%v", done, err)
+	}
+
+	active, err := st.ActiveOccurrences(ctx, "rel-w")
+	if err != nil || len(active) != 2 || active[0].DetectionOrigin != app.OriginDiscovery {
+		t.Fatalf("active = %+v err=%v, want the two live rows", active, err)
+	}
+	if err := st.RepointRelease(ctx, "rel-w", "ev-wrong", "", now); err != nil {
+		t.Fatal(err)
+	}
+	stamp, err := st.InventoryOf(ctx, "rel-w")
+	if err != nil || stamp.Version != 2 || stamp.EvidenceID != "" {
+		t.Errorf("stamp = %+v err=%v, want version 2 judging from no SBOM", stamp, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM correlated_releases WHERE release_id='rel-w' AND evidence_id=''`); n != 1 {
+		t.Error("the re-discovery ledger still names the withdrawn SBOM")
+	}
+	// Repointing a release judged from ANOTHER SBOM changes nothing.
+	if err := st.RepointRelease(ctx, "rel-w", "ev-unrelated", "ev-x", now); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := st.InventoryOf(ctx, "rel-w"); again != stamp {
+		t.Errorf("stamp moved to %+v on an unrelated repoint", again)
+	}
+
+	retiredBefore := count(t, pool, "SELECT count(*) FROM knowledge_outbox WHERE event_type=$1", app.EventComponentRetired)
+	for _, o := range active {
+		ev := domain.NewComponentRetired(f, "rel-w", o.PURL, domain.RetiredEvidenceWithdrawn, now)
+		if done, err := st.RetireWithdrawn(ctx, "rel-w", o, now, ev); err != nil || !done {
+			t.Fatalf("retire %s: %v/%v", o.PURL, done, err)
+		}
+		if done, err := st.RetireWithdrawn(ctx, "rel-w", o, now, ev); err != nil || done {
+			t.Fatalf("second retire %s: %v/%v, want a no-op", o.PURL, done, err)
+		}
+	}
+	if got := count(t, pool, "SELECT count(*) FROM knowledge_outbox WHERE event_type=$1", app.EventComponentRetired); got != retiredBefore+2 {
+		t.Errorf("retirement notes = %d, want %d", got, retiredBefore+2)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE release_id='rel-w' AND retired_reason=$1`, domain.RetiredEvidenceWithdrawn); n != 2 {
+		t.Errorf("withdrawn rows = %d, want 2", n)
+	}
+
+	// The right SBOM arrives and still lists nss: its assessment restores the row. brotli moved
+	// to a new build, a new purl, so the old row stays retired.
+	if _, err := st.AdvanceInventory(ctx, "rel-w", "ev-right", now); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []app.InventoryComponent{nss, dup} {
+		if _, err := recordCurrent(ctx, st, app.Match{ReleaseID: "rel-w", FaultlineID: f.ID(), CVE: "CVE-2026-111497",
+			Component: c, Verdict: domain.OpenVerdict(), DetectionOrigin: app.OriginDiscovery, OccurredAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE component_purl=$1 AND retired_at IS NULL AND retired_reason=''`, nss.PURL); n != 1 {
+		t.Error("nss was not restored by an assessment from the SBOM in force")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE component_purl=$1 AND retired_at IS NOT NULL`, brotli.PURL); n != 1 {
+		t.Error("the old brotli row must stay retired: nothing in force names it")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE component_purl=$1 AND retired_reason=$2`, dup.PURL, domain.RetiredDuplicateIdentity); n != 1 {
+		t.Error("a duplicate retirement must never be restored")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM knowledge_outbox WHERE event_type=$1 AND payload->>'PURL'=$2 AND payload->>'CVE'='CVE-2026-111497'`, app.EventComponentRestored, nss.PURL); n != 1 {
+		t.Errorf("restore notes = %d, want 1", n)
+	}
+}
+
+// TestMatchRetiredReasonMigrationReversible — 000021 up → down → up: the reason column goes and
+// comes back, and the up backfills every retired row as a duplicate (the only reason that existed).
+func TestMatchRetiredReasonMigrationReversible(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO faultlines (id, cve, stage, version, view, created_at, updated_at)
+		VALUES ('fl-m21','CVE-2026-2121','created',1,'{}',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO faultline_matches (release_id, faultline_id, component_purl, matched_at, retired_at)
+		VALUES ('rel-m21','fl-m21','app:x@1',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.New(migrationsDir(), testDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		upErr := m.Up()
+		m.Close()
+		if upErr != nil && !errors.Is(upErr, migrate.ErrNoChange) {
+			t.Fatalf("restore: %v", upErr)
+		}
+	})
+	if err := m.Migrate(20); err != nil {
+		t.Fatalf("down to 000020: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM information_schema.columns WHERE table_name='faultline_matches' AND column_name='retired_reason'`); n != 0 {
+		t.Error("retired_reason survived the down migration")
+	}
+	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
+		t.Fatalf("up again: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM faultline_matches WHERE faultline_id='fl-m21' AND retired_reason='duplicate_identity'`); n != 1 {
+		t.Error("the up migration must backfill the existing retirement as a duplicate")
+	}
+}

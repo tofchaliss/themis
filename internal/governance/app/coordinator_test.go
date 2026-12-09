@@ -127,3 +127,21 @@ func TestOnComponentRetired(t *testing.T) {
 		t.Errorf("saveCalls = %d, want 0 — retirement must not touch the aggregate", repo.saveCalls)
 	}
 }
+
+// EDR-EVIDENCE-01 D10: a withdrawal retirement undone reaches the repository keyed on
+// (release, faultline, purl), and touches no aggregate.
+func TestOnComponentRestored(t *testing.T) {
+	repo := newRepo()
+	coord := app.NewCoordinator(writeSvc(repo))
+	if err := coord.OnComponentRestored(context.Background(), app.InboundComponentRestored{
+		FaultlineID: "fl-1", ReleaseID: "rel-1", PURL: "pkg:rpm/redhat/nss@3.90.0-6.el8_9",
+	}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if !repo.restored["rel-1|fl-1|pkg:rpm/redhat/nss@3.90.0-6.el8_9"] {
+		t.Errorf("restored = %v", repo.restored)
+	}
+	if repo.saveCalls != 0 {
+		t.Errorf("saveCalls = %d, want 0", repo.saveCalls)
+	}
+}

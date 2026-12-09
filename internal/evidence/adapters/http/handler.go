@@ -136,6 +136,30 @@ func (h *Handler) GetEvidenceDocument(w http.ResponseWriter, r *http.Request, id
 	writeJSON(w, http.StatusOK, gen.Document{Kind: kind, Document: string(doc)})
 }
 
+// WithdrawEvidence handles POST /evidence/{id}/withdraw (EDR-EVIDENCE-01 D10). Admin only: a
+// withdrawal changes what a release is judged from, so a product-scoped upload key may not
+// disown a document. With auth disabled (dev) there is no principal to ask.
+func (h *Handler) WithdrawEvidence(w http.ResponseWriter, r *http.Request, id string) {
+	if p, ok := auth.PrincipalFrom(r.Context()); ok && !p.IsAdmin() {
+		writeProblem(w, http.StatusForbidden, "admin only", "withdrawing a document requires the "+auth.ScopeAdmin+" scope", nil)
+		return
+	}
+	var req gen.WithdrawEvidenceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid request body", err.Error(), nil)
+		return
+	}
+	ev, err := h.svc.Withdraw(r.Context(), domain.EvidenceID(id), req.ActorId, req.Reason)
+	if err != nil {
+		writeWithdrawError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, gen.Withdrawal{
+		EvidenceId: string(ev.EvidenceID), SubjectReleaseId: ev.SubjectReleaseID,
+		ActorId: ev.ActorID, Reason: ev.Reason, WithdrawnAt: ev.OccurredAt,
+	})
+}
+
 // ListEvidence handles GET /evidence?release=.
 func (h *Handler) ListEvidence(w http.ResponseWriter, r *http.Request, params gen.ListEvidenceParams) {
 	list, err := h.svc.ListByRelease(r.Context(), params.Release)
@@ -210,6 +234,21 @@ func writeRegisterError(w http.ResponseWriter, err error) {
 	}
 }
 
+func writeWithdrawError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeProblem(w, http.StatusNotFound, "evidence not found", err.Error(), nil)
+	case errors.Is(err, domain.ErrWithdrawActor), errors.Is(err, domain.ErrWithdrawReason):
+		writeProblem(w, http.StatusBadRequest, "incomplete withdrawal", err.Error(), nil)
+	case errors.Is(err, domain.ErrWithdrawKind):
+		writeProblem(w, http.StatusUnprocessableEntity, "cannot withdraw this kind", err.Error(), nil)
+	case errors.Is(err, app.ErrAlreadyWithdrawn):
+		writeProblem(w, http.StatusConflict, "already withdrawn", err.Error(), nil)
+	default:
+		writeProblem(w, http.StatusInternalServerError, "cannot withdraw evidence", err.Error(), nil)
+	}
+}
+
 func writeReadError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrNotFound) {
 		writeProblem(w, http.StatusNotFound, "evidence not found", err.Error(), nil)
@@ -252,7 +291,7 @@ func toSummaries(list []app.EvidenceSummary) []gen.EvidenceSummary {
 	out := make([]gen.EvidenceSummary, 0, len(list))
 	for _, s := range list {
 		filed := s.FiledAt
-		out = append(out, gen.EvidenceSummary{Id: strptr(string(s.ID)), Kind: strptr(string(s.Kind)), Fingerprint: strptr(s.Fingerprint), ProvenanceSource: strptr(s.ProvenanceSource), FiledAt: &filed})
+		out = append(out, gen.EvidenceSummary{Id: strptr(string(s.ID)), Kind: strptr(string(s.Kind)), Fingerprint: strptr(s.Fingerprint), ProvenanceSource: strptr(s.ProvenanceSource), FiledAt: &filed, WithdrawnAt: s.WithdrawnAt})
 	}
 	return out
 }

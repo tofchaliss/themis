@@ -184,6 +184,41 @@ Impact if confirmed: Evidence store migration + Save/Register semantics + event 
 additive read fields; Knowledge/Governance unchanged (they consume events and read APIs whose shapes hold).
 Not scheduled: this decision was T2's deliverable; implementation enters the queue only when confirmed.
 
+### D11 — (ACCEPTED 2026-12-09, owner choice) Withdraw a wrong SBOM upload
+
+Context: an SBOM made from an old, unpatched scan was filed against a release whose host was
+already patched. Its rows stayed open, rightly by the compare, wrongly for the release. D8 allows
+no production delete, and the owner chose "withdraw" over a hand delete or a new release.
+
+Decision: **withdraw marks, it never deletes.**
+
+- `POST /evidence/{id}/withdraw {actor_id, reason}`, admin only (also in the dashboard proxy's
+  admin-write gate). Only an **SBOM** can be withdrawn; actor and reason are required. A second
+  withdraw is `409`. Evidence migration 7 adds `evidence_withdrawals` (one row per document: who,
+  why, when). The raw bytes and the inventory stay; list-by-release shows `withdrawn_at`.
+- The store writes the withdrawal row and an `evidence.withdrawn.v1` outbox note in one
+  transaction (D7). `HasInventory` no longer counts a withdrawn SBOM.
+- **Knowledge** consumes it: the withdrawn SBOM's components that no live SBOM of the release
+  lists, and whose match did not come from a scanner report, are retired with reason
+  `evidence_withdrawn` (Knowledge migration 21 adds `faultline_matches.retired_reason`; old
+  retirements are backfilled `duplicate_identity`). The inventory stamp and the re-discovery
+  ledger move to the newest live SBOM, only where they named the withdrawn one. Nothing is
+  deleted; each retirement emits `knowledge.component_retired`.
+- If a later live SBOM lists a component again, the match is **restored** (only a retirement with
+  reason `evidence_withdrawn`; a `duplicate_identity` retirement stays final) and
+  `knowledge.component_restored.v1` is emitted.
+- **Governance** hides a Finding whose components are all retired and at least one for
+  `evidence_withdrawn` from the posture, SLA, review, PSIRT overview, blast and evaluation counts;
+  `component_restored` brings it back. Positions are untouched (append-only).
+- GUI: the SBOM page shows a Status column and, for an admin, a Withdraw button with a required
+  reason and a confirm step.
+
+Limits (backlog `EV-WITHDRAW-1`): SBOMs only (a VEX or scanner report cannot be withdrawn);
+scanner-origin matches stay; metrics and the upload-findings read are not filtered; Jira tickets
+and mails already sent stay; there is no undo (a re-upload of a correct SBOM is the way back).
+Absence is still not `not_affected`: withdraw is an asserted act by a named admin, never an
+inference from a newer SBOM (that is `EV-CURRENT-SBOM-1`).
+
 ## Remaining dependency
 
 - **Resolved — Shared Kernel ownership** of Product/Release identity (from D5): owned by the Shared Kernel

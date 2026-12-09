@@ -29,6 +29,7 @@ type memRepo struct {
 	baseScores  map[string]int
 
 	retired              map[string]string
+	restored             map[string]bool
 	lastVerdictRelease   string
 	lastVerdictFaultline string
 	lastVerdict          domain.MatchedComponent
@@ -58,6 +59,15 @@ func (r *memRepo) RetireComponent(_ context.Context, releaseID, faultlineID, pur
 		r.retired = map[string]string{}
 	}
 	r.retired[releaseID+"|"+faultlineID+"|"+purl] = reason
+	return nil
+}
+
+// restored records restores so a test can assert the consumer dispatched one (D10).
+func (r *memRepo) RestoreComponent(_ context.Context, releaseID, faultlineID, purl string) error {
+	if r.restored == nil {
+		r.restored = map[string]bool{}
+	}
+	r.restored[releaseID+"|"+faultlineID+"|"+purl] = true
 	return nil
 }
 
@@ -503,5 +513,20 @@ func TestConsumer_RebuildCycleClosed(t *testing.T) {
 	s := inbound.CommunicationSubscription
 	if s.Consumer != "governance" || s.Stream != "communication" || len(s.Interest) != 1 || !s.InInterest("communication.rebuild_cycle_closed") {
 		t.Errorf("subscription = %+v", s)
+	}
+}
+
+// EDR-EVIDENCE-01 D10: the restore event reaches the repository; a malformed one is retried.
+func TestConsumer_ComponentRestored(t *testing.T) {
+	repo := newMemRepo()
+	payload := []byte(`{"FaultlineID":"fl-1","CVE":"CVE-2026-1","ReleaseID":"rel-1","PURL":"pkg:rpm/redhat/nss@3.90.0-6.el8_9","OccurredAt":"2026-12-09T00:00:00Z"}`)
+	if err := consumer(repo).Handle(context.Background(), mkEnv("knowledge.component_restored", payload)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if !repo.restored["rel-1|fl-1|pkg:rpm/redhat/nss@3.90.0-6.el8_9"] {
+		t.Errorf("restored = %v", repo.restored)
+	}
+	if err := consumer(repo).Handle(context.Background(), mkEnv("knowledge.component_restored", []byte("{not json"))); err == nil {
+		t.Error("malformed restore should error")
 	}
 }

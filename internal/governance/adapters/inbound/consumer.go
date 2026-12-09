@@ -26,6 +26,8 @@ const (
 	eventComponentMatched        = "knowledge.component_matched"
 	eventComponentVerdictChanged = "knowledge.component_verdict_changed"
 	eventComponentRetired        = "knowledge.component_retired"
+	// eventComponentRestored — a withdrawal retirement undone (EDR-EVIDENCE-01 D10).
+	eventComponentRestored = "knowledge.component_restored"
 	// eventFixPublished — a vendor fix is newly on record for a package an OPEN occurrence
 	// carries (EDR-INCIDENT-01 D1). Recorded as a notice; the fix-available sweep announces.
 	eventFixPublished        = "knowledge.fix_published"
@@ -45,7 +47,7 @@ const (
 var Subscription = eventbus.Subscription{
 	Consumer: "governance",
 	Stream:   "knowledge",
-	Interest: []string{eventComponentMatched, eventComponentVerdictChanged, eventComponentRetired,
+	Interest: []string{eventComponentMatched, eventComponentVerdictChanged, eventComponentRetired, eventComponentRestored,
 		eventFaultlineEnriched, eventFaultlineSuperseded, eventReleaseCorrelationCompleted, eventFixPublished},
 }
 
@@ -119,6 +121,14 @@ func (c *Consumer) Handle(ctx context.Context, env event.Envelope) error {
 		return c.coord.OnComponentRetired(ctx, app.InboundComponentRetired{
 			FaultlineID: dto.FaultlineID, ReleaseID: dto.ReleaseID,
 			PURL: dto.PURL, Reason: dto.Reason,
+		})
+	case eventComponentRestored:
+		var dto componentRetiredDTO
+		if err := json.Unmarshal(env.Payload, &dto); err != nil {
+			return err
+		}
+		return c.coord.OnComponentRestored(ctx, app.InboundComponentRestored{
+			FaultlineID: dto.FaultlineID, ReleaseID: dto.ReleaseID, PURL: dto.PURL,
 		})
 	case eventRebuildCycleClosed:
 		var dto rebuildCycleClosedDTO
