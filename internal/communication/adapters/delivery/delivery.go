@@ -292,6 +292,9 @@ type Config struct {
 	// ReviewAudience is the governed audience told a decision's review date is near
 	// (EDR-REMEDIATION-01 D2); empty = the decision audience.
 	ReviewAudience string
+	// PSIRTAudience is the governed audience mailed the PSIRT summary of a release (EDR-PSIRT-02
+	// D9); empty = the evaluation audience.
+	PSIRTAudience string
 	// Interval is the worker loop's cadence.
 	Interval time.Duration
 
@@ -359,6 +362,7 @@ const (
 //	THEMIS_COMMUNICATION_DEADLETTER_AUDIENCE        audience told a delivery gave up (default "operations")
 //	THEMIS_COMMUNICATION_DECISION_AUDIENCE          audience told a proposal was accepted (default "security-decisions")
 //	THEMIS_COMMUNICATION_EVALUATION_AUDIENCE        audience told a Release's posture after a new SBOM (default "security-decisions")
+//	THEMIS_COMMUNICATION_PSIRT_AUDIENCE             audience mailed the PSIRT summary of a release (default: the evaluation audience)
 //	THEMIS_COMMUNICATION_REBUILD_MAX_ATTEMPTS       rebuild cycles per Release before the loop stops (default 2)
 //	THEMIS_COMMUNICATION_REBUILD_OPEN_FROM          what opens a rebuild cycle: "evaluation" (default) or "decision"
 //	THEMIS_COMMUNICATION_PSIRT_DIGEST_INTERVAL      shortest time between two PSIRT summaries of one release (default 1h)
@@ -391,6 +395,7 @@ func ConfigFromEnv() Config {
 		DecisionAudience:      os.Getenv("THEMIS_COMMUNICATION_DECISION_AUDIENCE"),
 		EvaluationAudience:    os.Getenv("THEMIS_COMMUNICATION_EVALUATION_AUDIENCE"),
 		ReviewAudience:        os.Getenv("THEMIS_COMMUNICATION_REVIEW_AUDIENCE"),
+		PSIRTAudience:         os.Getenv("THEMIS_COMMUNICATION_PSIRT_AUDIENCE"),
 	}
 }
 
@@ -437,9 +442,9 @@ func (c Config) withDefaults() Config {
 // to tell what the node will do. It prints whether each credential is SET, never its value: a
 // startup line is telemetry, and telemetry is not a place a token may appear even once.
 func (c Config) String() string {
-	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s psirt_digest_interval=%s",
+	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q psirt_audience=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s psirt_digest_interval=%s",
 		c.Enabled, c.Workers, c.Batch, c.MaxAttempts, c.BackoffInitial, c.BackoffMax, c.Interval, c.DeadLetterAudience,
-		c.DecisionAudience, c.EvaluationAudience, c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval, c.PSIRTDigestInterval)
+		c.DecisionAudience, c.EvaluationAudience, firstOf(c.PSIRTAudience, c.EvaluationAudience), c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval, c.PSIRTDigestInterval)
 }
 
 func firstOf(v, fallback string) string {

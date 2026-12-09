@@ -122,6 +122,7 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 		DecisionAudience:   cfg.DecisionAudience,
 		EvaluationAudience: cfg.EvaluationAudience,
 		ReviewAudience:     cfg.ReviewAudience,
+		PSIRTAudience:      cfg.PSIRTAudience,
 		RebuildDestination: cfg.Jenkins.Job,
 		WebhookRoutes:      cfg.WebhookRoutes,
 		SignedAudiences:    cfg.Webhook.SignedAudiences(),

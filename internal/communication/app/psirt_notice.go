@@ -13,7 +13,8 @@ import (
 // knowledge.psirt_associated.v1 when a tie enters a state worth telling (O7). The reader only
 // keeps the fact here; the summary worker sends, per release, one summary at most every window
 // (the owner's choice, 2026-12-07: one summary per release per hour), as a webhook on the
-// `psirt_associated` route and a mail to the evaluation audience.
+// `psirt_associated` route and a mail to the PSIRT audience (the evaluation audience unless set
+// apart by THEMIS_COMMUNICATION_PSIRT_AUDIENCE).
 //
 // A summary names the release's product, project and version. When the Registry cannot name the
 // release, the release's notices WAIT (D9: delayed, never dropped, never sent blind): they stay

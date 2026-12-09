@@ -334,6 +334,9 @@ type DeliveryIntentConfig struct {
 	// the mail, never mailed directly: an intent addresses a governed audience, not a free-text
 	// identity a decider typed. Empty = the decision audience.
 	ReviewAudience string
+	// PSIRTAudience is mailed the PSIRT summary of a release (EDR-PSIRT-02 D9), so PSIRT mail can
+	// go to its own list. Empty = the evaluation audience (the behaviour before it existed).
+	PSIRTAudience string
 	// WebhookRoutes maps a webhook event kind to the governed audience it posts to (D4). A kind
 	// absent from the map is not sent.
 	WebhookRoutes map[string]string
@@ -366,6 +369,9 @@ func (c DeliveryIntentConfig) withDefaults() DeliveryIntentConfig {
 	}
 	if strings.TrimSpace(c.ReviewAudience) == "" {
 		c.ReviewAudience = c.DecisionAudience
+	}
+	if strings.TrimSpace(c.PSIRTAudience) == "" {
+		c.PSIRTAudience = c.EvaluationAudience
 	}
 	if strings.TrimSpace(c.RebuildDestination) == "" {
 		c.RebuildDestination = defaultRebuildDestination
@@ -671,12 +677,13 @@ func (s *DeliveryIntentService) EnqueueFixAvailableMail(ctx context.Context, lin
 }
 
 // EnqueuePSIRTSummaryMail records the mail that carries one release's PSIRT summary (EDR-PSIRT-02
-// D9, step I8 part 2) to the evaluation audience: the release's readers. No Release is no subject.
+// D9, step I8 part 2) to the PSIRT audience, which is the evaluation audience (the release's
+// readers) unless set apart. No Release is no subject.
 func (s *DeliveryIntentService) EnqueuePSIRTSummaryMail(ctx context.Context, lineage IntentLineage, originEventID, releaseID string, snapshot map[string]string) (Intent, error) {
 	if strings.TrimSpace(releaseID) == "" {
 		return Intent{}, ErrNoSubject
 	}
-	in := s.newIntent(IntentEmail, s.cfg.EvaluationAudience, lineage, originEventID, snapshot)
+	in := s.newIntent(IntentEmail, s.cfg.PSIRTAudience, lineage, originEventID, snapshot)
 	in.ReleaseID = releaseID
 	in.Snapshot[snapshotKeyNotification] = notificationPSIRTSummary
 	in.Snapshot["release_id"] = releaseID

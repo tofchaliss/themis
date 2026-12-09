@@ -519,3 +519,19 @@ func TestEnqueueFixAvailableMail(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoSubject", err)
 	}
 }
+
+// The PSIRT summary mail goes to the PSIRT audience when one is set, so PSIRT mail can reach its
+// own list; left empty it goes to the evaluation audience, as before.
+func TestEnqueuePSIRTSummaryMail_Audience(t *testing.T) {
+	ctx := context.Background()
+	own, err := intentSvc(newIntentStore(), app.DeliveryIntentConfig{EvaluationAudience: "release-managers", PSIRTAudience: "psirt-team"}).
+		EnqueuePSIRTSummaryMail(ctx, lineage(), "env-1", "rel-1", nil)
+	if err != nil || own.Destination != "psirt-team" || !own.IsPSIRTSummaryNotification() {
+		t.Fatalf("own audience: intent = %+v, err = %v", own, err)
+	}
+	shared, err := intentSvc(newIntentStore(), app.DeliveryIntentConfig{EvaluationAudience: "release-managers"}).
+		EnqueuePSIRTSummaryMail(ctx, lineage(), "env-2", "rel-1", nil)
+	if err != nil || shared.Destination != "release-managers" {
+		t.Fatalf("default audience: intent = %+v, err = %v", shared, err)
+	}
+}

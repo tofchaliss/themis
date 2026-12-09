@@ -5119,7 +5119,7 @@ What one summary says:
    chosen blind.
 5. **The mail always goes; the webhook only when routed.** Same as the fix-available alert
    (EDR-INCIDENT-01 D1): the mail goes to `THEMIS_COMMUNICATION_EVALUATION_AUDIENCE`, the
-   release's readers; the Teams card needs `psirt_associated=<audience>` in
+   release's readers (since section 26: `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` when set); the Teams card needs `psirt_associated=<audience>` in
    `THEMIS_COMMUNICATION_WEBHOOK_ROUTES`. With outward delivery off, the reader keeps nothing
    (a node that will not send must not pile up a queue), like every other delivery fact.
 6. **On its first start the second reader reads the whole `knowledge` stream** from the
@@ -5625,6 +5625,24 @@ migration in any context.
 Pending: one block after the merge (retention log line and a dry count, the queue gauge, a
 short history run, the operator on a bulletin and an alias, the alias tab, and the bulletin
 B3 GUI check).
+
+## 26. PSIRT mail to its own list (2026-12-09)
+
+The owner asked for PSIRT mail and operational mail to reach different lists (2026-12-09).
+Operational mail already has its own audience (`THEMIS_COMMUNICATION_DEADLETTER_AUDIENCE`,
+default `operations`). The PSIRT summary of section 19 shared the evaluation audience with the
+release posture, fix-available and rebuild mails, so it could not go to a list of its own.
+
+1. **New setting** `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` on the Communication node: the governed
+   audience the PSIRT summary mail goes to. **Empty = the evaluation audience**, so nothing
+   changes until it is set. It is mapped to addresses like every audience, in
+   `THEMIS_COMMUNICATION_MAIL_AUDIENCES` (for example `psirt=<psirt-list>`). The startup line
+   shows it as `psirt_audience=`.
+2. **Only the PSIRT summary moves.** The Teams card still follows the `psirt_associated` route.
+   The case notices (section 23, O10) stay webhook only, as answered; they send no mail. No
+   migration, no event change.
+3. **VM check:** set the audience and its mail line, restart Communication, read the startup
+   line, and after the next summary see the mail intent addressed to the new audience.
 
 ## Appendix A — Review record
 

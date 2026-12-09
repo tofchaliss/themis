@@ -767,15 +767,16 @@ func TestConfigFromEnvDefaultsAndOverrides(t *testing.T) {
 	t.Setenv("THEMIS_COMMUNICATION_DEADLETTER_AUDIENCE", "oncall")
 	t.Setenv("THEMIS_COMMUNICATION_DECISION_AUDIENCE", "appsec")
 	t.Setenv("THEMIS_COMMUNICATION_EVALUATION_AUDIENCE", "release-managers")
+	t.Setenv("THEMIS_COMMUNICATION_PSIRT_AUDIENCE", "psirt-team")
 	t.Setenv("THEMIS_COMMUNICATION_REBUILD_MAX_ATTEMPTS", "3")
 	cfg = delivery.ConfigFromEnv()
 	if !cfg.Enabled || cfg.Workers != 4 || cfg.Batch != 7 || cfg.MaxAttempts != 5 ||
 		cfg.BackoffInitial != 2*time.Second || cfg.BackoffMax != time.Minute || cfg.Interval != 3*time.Second ||
 		cfg.DeadLetterAudience != "oncall" || cfg.DecisionAudience != "appsec" || cfg.EvaluationAudience != "release-managers" ||
-		cfg.RebuildMaxAttempts != 3 {
+		cfg.PSIRTAudience != "psirt-team" || cfg.RebuildMaxAttempts != 3 {
 		t.Errorf("configured = %s", cfg)
 	}
-	if !strings.Contains(cfg.String(), "rebuild_max_attempts=3") {
+	if !strings.Contains(cfg.String(), "rebuild_max_attempts=3") || !strings.Contains(cfg.String(), `psirt_audience="psirt-team"`) {
 		t.Errorf("String() = %s", cfg.String())
 	}
 	for _, want := range []string{"deadletter_audience=\"oncall\"", "decision_audience=\"appsec\"", "evaluation_audience=\"release-managers\""} {
