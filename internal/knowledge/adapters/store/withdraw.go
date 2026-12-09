@@ -8,7 +8,7 @@ import (
 	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
-// A document's withdrawal (EDR-EVIDENCE-01 D10): the write side Knowledge owns.
+// A document's withdrawal (EDR-EVIDENCE-01 D11): the write side Knowledge owns.
 
 // ActiveOccurrences lists every active occurrence of a release with the engine that first named
 // it. Implements app.WithdrawalStore.

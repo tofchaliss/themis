@@ -1,4 +1,4 @@
--- Why an occurrence was retired (EDR-EVIDENCE-01 D10).
+-- Why an occurrence was retired (EDR-EVIDENCE-01 D11).
 --
 -- Until now one reason existed, KN-SCAN-4(b)'s duplicate identity, and it is final. A document's
 -- withdrawal adds a second, and that one is REVERSIBLE: when a document still in force names the

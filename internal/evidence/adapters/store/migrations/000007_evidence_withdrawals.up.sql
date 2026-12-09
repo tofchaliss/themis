@@ -1,4 +1,4 @@
--- EDR-EVIDENCE-01 D10: a document uploaded in error is WITHDRAWN, never deleted. The raw
+-- EDR-EVIDENCE-01 D11: a document uploaded in error is WITHDRAWN, never deleted. The raw
 -- document and its inventory stay in `evidence` forever (CON-0007); this table records that a
 -- named person said the document does not describe the release, and why. One row per
 -- document: a withdrawal is final, and a corrected document is a new upload.

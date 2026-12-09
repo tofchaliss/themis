@@ -44,7 +44,7 @@ func fakeEvidence(t *testing.T) *httptest.Server {
 					{"id":"ev-report","kind":"scanner-report","filed_at":"2026-10-28T00:00:00Z"}
 				]`))
 			case "rel-withdrawn":
-				// The newest SBOM was withdrawn (EDR-EVIDENCE-01 D10): it is never picked.
+				// The newest SBOM was withdrawn (EDR-EVIDENCE-01 D11): it is never picked.
 				_, _ = w.Write([]byte(`[
 					{"id":"ev-old","kind":"sbom","filed_at":"2026-10-01T00:00:00Z"},
 					{"id":"ev-wrong","kind":"sbom","filed_at":"2026-12-09T00:00:00Z","withdrawn_at":"2026-12-09T01:00:00Z"}
@@ -293,7 +293,7 @@ func TestClient_SBOMForRelease(t *testing.T) {
 	}
 }
 
-// EDR-EVIDENCE-01 D10: a withdrawn document is never the release's SBOM and is never listed as
+// EDR-EVIDENCE-01 D11: a withdrawn document is never the release's SBOM and is never listed as
 // in force; read failures surface.
 func TestClient_LiveDocumentsSkipsWithdrawn(t *testing.T) {
 	srv := fakeEvidence(t)

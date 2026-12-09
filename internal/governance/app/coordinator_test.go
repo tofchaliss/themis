@@ -128,7 +128,7 @@ func TestOnComponentRetired(t *testing.T) {
 	}
 }
 
-// EDR-EVIDENCE-01 D10: a withdrawal retirement undone reaches the repository keyed on
+// EDR-EVIDENCE-01 D11: a withdrawal retirement undone reaches the repository keyed on
 // (release, faultline, purl), and touches no aggregate.
 func TestOnComponentRestored(t *testing.T) {
 	repo := newRepo()

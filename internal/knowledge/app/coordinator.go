@@ -18,7 +18,7 @@ type Coordinator struct {
 	correlate *CorrelationService
 	vex       *VEXApplicabilityService
 	scanner   *ScannerReportService // optional: nil = scanner ingestion unwired (tests)
-	withdraw  *WithdrawalService    // optional: nil = withdrawals ignored (EDR-EVIDENCE-01 D10)
+	withdraw  *WithdrawalService    // optional: nil = withdrawals ignored (EDR-EVIDENCE-01 D11)
 }
 
 // NewCoordinator wires the coordinator over the correlation and VEX-applicability services.
@@ -33,7 +33,7 @@ func (c *Coordinator) WithScanner(s *ScannerReportService) *Coordinator {
 	return c
 }
 
-// WithWithdrawals adds the withdrawal service (EDR-EVIDENCE-01 D10). Production wiring always
+// WithWithdrawals adds the withdrawal service (EDR-EVIDENCE-01 D11). Production wiring always
 // sets it.
 func (c *Coordinator) WithWithdrawals(w *WithdrawalService) *Coordinator {
 	c.withdraw = w

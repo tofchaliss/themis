@@ -62,7 +62,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D10). Admin only. The document is kept forever; Themis stops judging the release from it, and the occurrences only this document named are closed. A withdrawal is final: upload the right document as a new one. */
+        /** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D11). Admin only. The document is kept forever; Themis stops judging the release from it, and the occurrences only this document named are closed. A withdrawal is final: upload the right document as a new one. */
         post: operations["withdrawEvidence"];
         delete?: never;
         options?: never;
@@ -168,7 +168,7 @@ export interface components {
             filed_at?: string;
             /**
              * Format: date-time
-             * @description When the document was withdrawn (EDR-EVIDENCE-01 D10); absent while it is in force. A withdrawn document is kept and listed, and no longer describes the release.
+             * @description When the document was withdrawn (EDR-EVIDENCE-01 D11); absent while it is in force. A withdrawn document is kept and listed, and no longer describes the release.
              */
             withdrawn_at?: string;
         };

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://themis-project.dev/schemas/evidence/evidence.withdrawn.v1.schema.json",
   "title": "evidence.withdrawn.v1",
-  "description": "Integration-contract v1 for the EvidenceWithdrawn event payload (EDR-EVIDENCE-01 D10): a named person withdrew a document uploaded in error. The document is kept; downstream contexts close what only it named.",
+  "description": "Integration-contract v1 for the EvidenceWithdrawn event payload (EDR-EVIDENCE-01 D11): a named person withdrew a document uploaded in error. The document is kept; downstream contexts close what only it named.",
   "type": "object",
   "additionalProperties": false,
   "required": ["evidence_id", "kind", "subject_release_id", "actor_id", "reason", "occurred_at"],

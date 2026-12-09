@@ -1716,7 +1716,7 @@ func TestRebuildFacts(t *testing.T) {
 	}
 }
 
-// EDR-EVIDENCE-01 D10 on the Governance side. A Finding whose every component was retired
+// EDR-EVIDENCE-01 D11 on the Governance side. A Finding whose every component was retired
 // because its only document was withdrawn leaves the release's list, counts and clocks, and is
 // kept with its history. A restore brings it back. A Finding retired only as a duplicate, or
 // with no component rows at all, is untouched.

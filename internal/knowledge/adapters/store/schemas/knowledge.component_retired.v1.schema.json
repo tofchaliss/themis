@@ -11,7 +11,7 @@
     "CVE": { "type": "string" },
     "ReleaseID": { "type": "string" },
     "PURL": { "type": "string", "description": "The exact row being retired — the one thing a consumer needs." },
-    "Reason": { "type": "string", "description": "A closed code. KN-SCAN-4(b) emits `duplicate_identity` (never restored); a document's withdrawal (EDR-EVIDENCE-01 D10) emits `evidence_withdrawn`, the one reason a later knowledge.component_restored can undo." },
+    "Reason": { "type": "string", "description": "A closed code. KN-SCAN-4(b) emits `duplicate_identity` (never restored); a document's withdrawal (EDR-EVIDENCE-01 D11) emits `evidence_withdrawn`, the one reason a later knowledge.component_restored can undo." },
     "OccurredAt": { "type": "string", "format": "date-time" }
   }
 }

@@ -106,7 +106,7 @@ func (r *fakeRepo) RetireComponent(_ context.Context, releaseID, faultlineID, pu
 	return nil
 }
 
-// restored records the components returned to the active projection (EDR-EVIDENCE-01 D10).
+// restored records the components returned to the active projection (EDR-EVIDENCE-01 D11).
 func (r *fakeRepo) RestoreComponent(_ context.Context, releaseID, faultlineID, purl string) error {
 	if r.restored == nil {
 		r.restored = map[string]bool{}

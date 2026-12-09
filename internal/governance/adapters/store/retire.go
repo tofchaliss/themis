@@ -33,7 +33,7 @@ func (s *Store) RetireComponent(ctx context.Context, releaseID, faultlineID, pur
 }
 
 // notWithdrawn is the SQL test that a Finding still names something its release carries
-// (EDR-EVIDENCE-01 D10). A Finding whose every component was retired, at least one of them
+// (EDR-EVIDENCE-01 D11). A Finding whose every component was retired, at least one of them
 // because its only document was withdrawn, is about an upload that does not describe the
 // release: it leaves the release's lists, counts and clocks, and keeps its history and
 // Positions. One active component brings it back; a Finding with no component rows at all
@@ -44,7 +44,7 @@ func notWithdrawn(alias string) string {
 	      OR NOT EXISTS (SELECT 1 FROM finding_components wc WHERE wc.finding_id = ` + alias + `.id AND wc.retired_reason = '` + restorableReason + `'))`
 }
 
-// restorableReason is the one retirement reason a restore undoes (EDR-EVIDENCE-01 D10): the
+// restorableReason is the one retirement reason a restore undoes (EDR-EVIDENCE-01 D11): the
 // component's only document was withdrawn, and a document in force now names it again. It is
 // Knowledge's closed code, spelled here because Governance never imports Knowledge.
 const restorableReason = "evidence_withdrawn"

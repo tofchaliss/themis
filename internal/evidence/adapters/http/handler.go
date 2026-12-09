@@ -136,7 +136,7 @@ func (h *Handler) GetEvidenceDocument(w http.ResponseWriter, r *http.Request, id
 	writeJSON(w, http.StatusOK, gen.Document{Kind: kind, Document: string(doc)})
 }
 
-// WithdrawEvidence handles POST /evidence/{id}/withdraw (EDR-EVIDENCE-01 D10). Admin only: a
+// WithdrawEvidence handles POST /evidence/{id}/withdraw (EDR-EVIDENCE-01 D11). Admin only: a
 // withdrawal changes what a release is judged from, so a product-scoped upload key may not
 // disown a document. With auth disabled (dev) there is no principal to ask.
 func (h *Handler) WithdrawEvidence(w http.ResponseWriter, r *http.Request, id string) {

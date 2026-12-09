@@ -20,7 +20,7 @@ import (
 const eventEvidenceRegistered = "EvidenceRegistered"
 
 // eventEvidenceWithdrawn is Evidence's withdrawal fact (evidence.withdrawn.v1,
-// EDR-EVIDENCE-01 D10).
+// EDR-EVIDENCE-01 D11).
 const eventEvidenceWithdrawn = "EvidenceWithdrawn"
 
 // Subscription declares Knowledge's bus binding (EB-07 / D7): it consumes the Evidence stream

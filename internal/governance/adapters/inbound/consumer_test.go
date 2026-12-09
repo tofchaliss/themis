@@ -516,7 +516,7 @@ func TestConsumer_RebuildCycleClosed(t *testing.T) {
 	}
 }
 
-// EDR-EVIDENCE-01 D10: the restore event reaches the repository; a malformed one is retried.
+// EDR-EVIDENCE-01 D11: the restore event reaches the repository; a malformed one is retried.
 func TestConsumer_ComponentRestored(t *testing.T) {
 	repo := newMemRepo()
 	payload := []byte(`{"FaultlineID":"fl-1","CVE":"CVE-2026-1","ReleaseID":"rel-1","PURL":"pkg:rpm/redhat/nss@3.90.0-6.el8_9","OccurredAt":"2026-12-09T00:00:00Z"}`)

@@ -8,7 +8,7 @@ import (
 )
 
 // Withdrawer records a withdrawal and its EvidenceWithdrawn note in one transaction
-// (EDR-EVIDENCE-01 D10). created=false means the document was already withdrawn: nothing was
+// (EDR-EVIDENCE-01 D11). created=false means the document was already withdrawn: nothing was
 // written and no second note was queued.
 type Withdrawer interface {
 	Withdraw(ctx context.Context, ev domain.EvidenceWithdrawn) (created bool, err error)

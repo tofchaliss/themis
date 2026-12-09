@@ -199,7 +199,7 @@ type evidenceSummary struct {
 	ID      string    `json:"id"`
 	Kind    string    `json:"kind"`
 	FiledAt time.Time `json:"filed_at"`
-	// WithdrawnAt is set on a document withdrawn after upload (EDR-EVIDENCE-01 D10). Such a
+	// WithdrawnAt is set on a document withdrawn after upload (EDR-EVIDENCE-01 D11). Such a
 	// document no longer describes its release, so no read here ever picks it.
 	WithdrawnAt *time.Time `json:"withdrawn_at,omitempty"`
 }
@@ -229,7 +229,7 @@ func (c *Client) SBOMForRelease(ctx context.Context, releaseID string) (string, 
 }
 
 // LiveDocuments lists the documents of a release still in force — filed and not withdrawn
-// (EDR-EVIDENCE-01 D10). Implements app.ReleaseDocuments.
+// (EDR-EVIDENCE-01 D11). Implements app.ReleaseDocuments.
 func (c *Client) LiveDocuments(ctx context.Context, releaseID string) ([]app.LiveDocument, error) {
 	list, err := c.listLive(ctx, releaseID)
 	if err != nil {

@@ -237,13 +237,20 @@ the same write the API makes, without the audit row.
 
 ## Section 3b — withdraw a wrong SBOM upload (EDR-EVIDENCE-01 D11)
 
-- [ ] W.1 VM: pull, build, restart `themis@evidence` (migration 7), `themis@knowledge`
+VM round PASSED 2026-12-09 on a release whose only SBOM came from an old scan: withdraw 200;
+Knowledge retired all 5,073 rows `evidence_withdrawn` at once; Governance followed one event per
+row (about 5 minutes) and the posture went to 0. The correct SBOM (1,253 components) then
+correlated in about 13 minutes: 1,090 rows of unchanged packages were restored, 727 new rows
+opened, 3,983 stay withdrawn; posture 367 findings. The release stays in Estate (withdraw
+removes an upload's findings, not the release).
+
+- [x] W.1 VM: pull, build, restart `themis@evidence` (migration 7), `themis@knowledge`
   (migration 21), `themis@governance` and `themis@dashboard`.
-- [ ] W.2 VM: withdraw the wrong SBOM of a release (API or SBOM page); a second withdraw is
+- [x] W.2 VM: withdraw the wrong SBOM of a release (API or SBOM page); a second withdraw is
   `409`; the SBOM list shows it withdrawn.
-- [ ] W.3 VM: its match rows are retired with reason `evidence_withdrawn`; the release's open
+- [x] W.3 VM: its match rows are retired with reason `evidence_withdrawn`; the release's open
   count drops; no row from a scanner report or another live SBOM is retired.
-- [ ] W.4 VM: upload the correct SBOM; components it lists again are restored; posture matches
+- [x] W.4 VM: upload the correct SBOM; components it lists again are restored; posture matches
   the new inventory.
 
 ## Gate

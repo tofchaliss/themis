@@ -385,7 +385,7 @@ type recordedOccurrence struct {
 	assessment                  int64
 	digest                      string
 	inventoryVersion            int64
-	// retiredReason is why the row was retired, '' while active (EDR-EVIDENCE-01 D10).
+	// retiredReason is why the row was retired, '' while active (EDR-EVIDENCE-01 D11).
 	retiredReason string
 }
 
@@ -436,7 +436,7 @@ func (s *Store) assess(ctx context.Context, tx pgx.Tx, m app.Match) (bool, error
 }
 
 // restoreWithdrawn brings back an occurrence a document's withdrawal retired, now that an
-// assessment from a document in force has named it again (EDR-EVIDENCE-01 D10), and queues the
+// assessment from a document in force has named it again (EDR-EVIDENCE-01 D11), and queues the
 // ComponentRestored note in the same transaction. Only the withdrawal reason is restorable: a
 // duplicate-identity retirement is final. Nothing judges from a withdrawn SBOM any more (its
 // stamp and ledger row were moved off it), so an assessment reaching here is a live one.
