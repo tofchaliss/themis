@@ -56,7 +56,7 @@ type EvidenceService struct {
 	clock   Clock
 	// report surfaces parse outcomes (EDR-IDENTITY-01 D6). Optional; nil = no reporting.
 	report ParseReporter
-	// withdrawer records withdrawals (EDR-EVIDENCE-01 D10). Optional; nil = refused honestly.
+	// withdrawer records withdrawals (EDR-EVIDENCE-01 D11). Optional; nil = refused honestly.
 	withdrawer Withdrawer
 }
 

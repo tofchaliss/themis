@@ -1817,7 +1817,7 @@ func TestFaultlinesByAdvisory(t *testing.T) {
 	}
 }
 
-// TestWithdrawal_RetireRepointRestore — EDR-EVIDENCE-01 D10 end to end at the store: the
+// TestWithdrawal_RetireRepointRestore — EDR-EVIDENCE-01 D11 end to end at the store: the
 // release stops being judged from the withdrawn SBOM, the occurrences it alone named retire with
 // the restorable reason and one note each, and a document in force that names a component again
 // restores it with one ComponentRestored note. A duplicate retirement is never restored.

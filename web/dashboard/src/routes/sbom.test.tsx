@@ -261,7 +261,7 @@ describe("SBOM manager", () => {
     ).toBeInTheDocument();
   });
 
-  it("lets an admin withdraw an SBOM after a reason and a confirm (EDR-EVIDENCE-01 D10)", async () => {
+  it("lets an admin withdraw an SBOM after a reason and a confirm (EDR-EVIDENCE-01 D11)", async () => {
     const calls = mockFetch({
       ...base,
       "GET /whoami": [200, { user: "alice", scopes: ["admin"] }],

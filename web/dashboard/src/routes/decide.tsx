@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PackageCell, StanceBadge, isCleared } from "@/components/finding-bits";
+import { PackageCell, StanceBadge, allCarriersCleared, isCleared } from "@/components/finding-bits";
 import { ErrorPanel } from "@/components/states";
 import { CopyPicker, copySummary, type CopyTarget } from "@/components/copy-picker";
 import { SeverityCard } from "@/components/severity-card";
@@ -585,7 +585,7 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
                         <span>
                           {r.project || "release"} v{r.version || r.releaseId.slice(0, 8)}
                         </span>
-                        <StanceBadge stance={r.entry.stance} decided={r.entry.has_position} />
+                        <StanceBadge stance={r.entry.stance} decided={r.entry.has_position} cleared={allCarriersCleared(r.entry)} />
                       </li>
                     ))}
                   {(others.data ?? []).filter((r) => r.releaseId !== f.release_id).length === 0 && <li className="text-muted">none</li>}

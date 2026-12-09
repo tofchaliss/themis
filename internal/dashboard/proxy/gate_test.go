@@ -431,7 +431,7 @@ func TestGate_ProjectMergeIsAdminOnly(t *testing.T) {
 	}
 }
 
-// Withdrawing an uploaded document (EDR-EVIDENCE-01 D10) is admin only, and the body's actor
+// Withdrawing an uploaded document (EDR-EVIDENCE-01 D11) is admin only, and the body's actor
 // must be the signed-in operator; uploading stays open to a write-capable product operator.
 func TestGate_EvidenceWithdrawIsAdminOnly(t *testing.T) {
 	productOp := auth.Principal{KeyID: "k-3", Name: "carol", Scopes: []string{auth.ProductScopePrefix + "p1"}}

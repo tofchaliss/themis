@@ -137,6 +137,16 @@ is cleared or decided leaves the queue — that is where the noise reduction com
 proportional scoring (nine cleared copies would drag one live path-traversal to a tenth of its urgency —
 a live copy is not diluted by dead neighbours).
 
+**Realization note 2026-12-09 (owner report).** "Leaves the queue" was applied to priority only:
+the SLA clock and the breach sweep still ran for a Finding whose every active carrier was
+`cleared_vendor_fix`, and the GUI lists read "open" for it. Measured on one release: 60 such
+Findings, one shown as an open critical with "SLA breached". Now: Governance's SLA reads
+(`SLAFactsForRelease`, `RunningSLAFacts`) skip a Finding with at least one active carrier and
+every active carrier cleared (no carrier at all stays in, fail-safe; withdrawn and duplicate rows
+do not count), so it shows no clock and raises no breach; the GUI decision badge reads
+"cleared, vendor fix" for an undecided Finding in that state. A person's Position still wins,
+and nothing is decided for anyone.
+
 ### D8 — Per-occurrence remediation, selected by the occurrence's own ecosystem
 
 Each open occurrence gets the fix that matches its world: rpm-owned → the rpm bound; language-package →

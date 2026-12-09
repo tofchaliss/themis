@@ -9,7 +9,7 @@ import (
 	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
-// EvidenceWithdrawn is the inbound fact that a document was withdrawn (EDR-EVIDENCE-01 D10),
+// EvidenceWithdrawn is the inbound fact that a document was withdrawn (EDR-EVIDENCE-01 D11),
 // carried from Evidence's EvidenceWithdrawn event by the event-consumer adapter.
 type EvidenceWithdrawn struct {
 	EvidenceID string
@@ -61,7 +61,7 @@ type WithdrawalPlan struct {
 	cards map[domain.FaultlineID]domain.Faultline
 }
 
-// WithdrawalService closes what a withdrawn document alone named (EDR-EVIDENCE-01 D10).
+// WithdrawalService closes what a withdrawn document alone named (EDR-EVIDENCE-01 D11).
 //
 // The rule, and why each half of it is there:
 //

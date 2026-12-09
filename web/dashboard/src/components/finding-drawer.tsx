@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BandBadge, ExpertSeverity, OriginalSeverity, SlaCell, StanceBadge, isCleared } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, OriginalSeverity, SlaCell, StanceBadge, allCarriersCleared, isCleared } from "@/components/finding-bits";
 import { ErrorPanel } from "@/components/states";
 import { useAssessment, type Assessment, type Component, type PostureEntry } from "@/lib/queries";
 import { decideHash } from "@/lib/router";
@@ -107,7 +107,7 @@ export function FindingDrawer({
               {entry.cve}
             </h2>
             <BandBadge band={entry.band} />
-            <StanceBadge stance={entry.stance} decided={entry.has_position} />
+            <StanceBadge stance={entry.stance} decided={entry.has_position} cleared={allCarriersCleared(entry)} />
           </header>
           <div className="min-h-0 flex-1 overflow-auto">
             {a.isPending ? (

@@ -16,7 +16,7 @@ func TestSubscription(t *testing.T) {
 	for _, want := range []string{
 		"knowledge.component_matched", "knowledge.component_verdict_changed",
 		"knowledge.component_retired",  // KN-SCAN-4(b)
-		"knowledge.component_restored", // EDR-EVIDENCE-01 D10
+		"knowledge.component_restored", // EDR-EVIDENCE-01 D11
 		"knowledge.faultline_enriched", "knowledge.faultline_superseded",
 		"knowledge.release_correlation_completed", // EDR-DELIVERY-01 M2-1 / N-M2b
 		"knowledge.fix_published",                 // EDR-INCIDENT-01 D1

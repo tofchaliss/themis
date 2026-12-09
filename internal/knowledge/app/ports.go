@@ -30,7 +30,7 @@ const (
 	// (see Finding.Archive), as distinct from `superseded`, which names a replacement.
 	EventComponentRetired = "knowledge.component_retired"
 	// EventComponentRestored — an occurrence retired by a document's withdrawal is named again
-	// by a document in force and re-enters the active projection (EDR-EVIDENCE-01 D10).
+	// by a document in force and re-enters the active projection (EDR-EVIDENCE-01 D11).
 	EventComponentRestored = "knowledge.component_restored"
 	// EventFixPublished — a vendor fix is newly on record for a package an open occurrence
 	// carries (EDR-INCIDENT-01 D1). Per occurrence and per new bound; Governance digests it.

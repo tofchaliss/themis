@@ -1384,7 +1384,7 @@ func sampleReport(t *testing.T, id, releaseID string, raw []byte) (domain.Eviden
 	return e, domain.NewEvidenceRegistered(e, time.Unix(1_700_000_001, 0))
 }
 
-// TestWithdraw_RecordsOnceListsAndHidesTheInventory — EDR-EVIDENCE-01 D10: one withdrawal per
+// TestWithdraw_RecordsOnceListsAndHidesTheInventory — EDR-EVIDENCE-01 D11: one withdrawal per
 // document with its outbox note in the same transaction, the list keeps the document with its
 // withdrawal time, and a withdrawn SBOM no longer satisfies the intake's inventory precondition.
 func TestWithdraw_RecordsOnceListsAndHidesTheInventory(t *testing.T) {

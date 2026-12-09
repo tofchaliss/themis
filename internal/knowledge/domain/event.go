@@ -254,7 +254,7 @@ type ComponentRetired struct {
 	// PURL identifies the exact row being retired — the one thing a consumer needs.
 	PURL string
 	// Reason is a closed code: RetiredDuplicateIdentity (final) or RetiredEvidenceWithdrawn
-	// (EDR-EVIDENCE-01 D10, reversible — the restore path reads it, and nothing else does).
+	// (EDR-EVIDENCE-01 D11, reversible — the restore path reads it, and nothing else does).
 	Reason     string
 	OccurredAt time.Time
 }
@@ -271,14 +271,14 @@ func NewComponentRetired(f Faultline, releaseID, purl, reason string, at time.Ti
 // scanner string whose canonical twin is already recorded on the same release and card.
 const RetiredDuplicateIdentity = "duplicate_identity"
 
-// RetiredEvidenceWithdrawn is the reason a withdrawal emits (EDR-EVIDENCE-01 D10): the only
+// RetiredEvidenceWithdrawn is the reason a withdrawal emits (EDR-EVIDENCE-01 D11): the only
 // document that named this component on the release was withdrawn. Unlike the duplicate reason
 // it is REVERSIBLE, so it is a closed code the restore path reads: when a document still in
 // force names the component again, the occurrence comes back (ComponentRestored).
 const RetiredEvidenceWithdrawn = "evidence_withdrawn"
 
 // ComponentRestored is published when an occurrence retired by a withdrawal is named again by
-// a document in force (EDR-EVIDENCE-01 D10): it re-enters the active projection with the
+// a document in force (EDR-EVIDENCE-01 D11): it re-enters the active projection with the
 // verdict the new assessment recorded. Only a withdrawal retirement is ever restored; a
 // duplicate-identity retirement never is.
 type ComponentRestored struct {

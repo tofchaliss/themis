@@ -33,7 +33,7 @@ func (s *Store) RetireComponent(ctx context.Context, releaseID, faultlineID, pur
 }
 
 // notWithdrawn is the SQL test that a Finding still names something its release carries
-// (EDR-EVIDENCE-01 D10). A Finding whose every component was retired, at least one of them
+// (EDR-EVIDENCE-01 D11). A Finding whose every component was retired, at least one of them
 // because its only document was withdrawn, is about an upload that does not describe the
 // release: it leaves the release's lists, counts and clocks, and keeps its history and
 // Positions. One active component brings it back; a Finding with no component rows at all
@@ -44,7 +44,20 @@ func notWithdrawn(alias string) string {
 	      OR NOT EXISTS (SELECT 1 FROM finding_components wc WHERE wc.finding_id = ` + alias + `.id AND wc.retired_reason = '` + restorableReason + `'))`
 }
 
-// restorableReason is the one retirement reason a restore undoes (EDR-EVIDENCE-01 D10): the
+// notMachineCleared is the SQL test that a Finding is still in the queue as far as the
+// machine knows (EDR-VERDICT-01 D1/D7): it has no active carrier component, or at least one
+// active carrier component whose verdict is not `cleared_vendor_fix`. A Finding whose every
+// active carrier provably carries its vendor fix has left the queue, so its SLA clock does not
+// run and it raises no breach (EDR-REMEDIATION-01 D1 read with EDR-VERDICT-01 D7). No carrier
+// at all (scope-only or no rows) stays in: a gap in attribution never clears anything, the
+// same fail-safe direction as the GUI's cleared tile.
+// alias is the findings table's alias in the query.
+func notMachineCleared(alias string) string {
+	return `(NOT EXISTS (SELECT 1 FROM finding_components mc WHERE mc.finding_id = ` + alias + `.id AND mc.retired_at IS NULL AND mc.claim_class <> 'scope')
+	      OR EXISTS (SELECT 1 FROM finding_components mc WHERE mc.finding_id = ` + alias + `.id AND mc.retired_at IS NULL AND mc.claim_class <> 'scope' AND mc.verdict_state <> 'cleared_vendor_fix'))`
+}
+
+// restorableReason is the one retirement reason a restore undoes (EDR-EVIDENCE-01 D11): the
 // component's only document was withdrawn, and a document in force now names it again. It is
 // Knowledge's closed code, spelled here because Governance never imports Knowledge.
 const restorableReason = "evidence_withdrawn"

@@ -212,7 +212,7 @@ func (c *Coordinator) OnComponentRetired(ctx context.Context, m InboundComponent
 	return c.svc.RetireComponent(ctx, m.ReleaseID, m.FaultlineID, m.PURL, m.Reason)
 }
 
-// InboundComponentRestored carries a withdrawal retirement undone (EDR-EVIDENCE-01 D10).
+// InboundComponentRestored carries a withdrawal retirement undone (EDR-EVIDENCE-01 D11).
 type InboundComponentRestored struct {
 	FaultlineID string
 	ReleaseID   string

@@ -26,7 +26,7 @@ const (
 	eventComponentMatched        = "knowledge.component_matched"
 	eventComponentVerdictChanged = "knowledge.component_verdict_changed"
 	eventComponentRetired        = "knowledge.component_retired"
-	// eventComponentRestored — a withdrawal retirement undone (EDR-EVIDENCE-01 D10).
+	// eventComponentRestored — a withdrawal retirement undone (EDR-EVIDENCE-01 D11).
 	eventComponentRestored = "knowledge.component_restored"
 	// eventFixPublished — a vendor fix is newly on record for a package an OPEN occurrence
 	// carries (EDR-INCIDENT-01 D1). Recorded as a notice; the fix-available sweep announces.

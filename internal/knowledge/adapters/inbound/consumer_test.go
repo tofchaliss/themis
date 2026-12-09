@@ -136,7 +136,7 @@ func (noOccurrences) RetireWithdrawn(context.Context, string, app.ActiveOccurren
 	return false, nil
 }
 
-// EDR-EVIDENCE-01 D10: the withdrawal decodes the same three keys and reaches the withdrawal
+// EDR-EVIDENCE-01 D11: the withdrawal decodes the same three keys and reaches the withdrawal
 // service on both entry points; a malformed payload is retried.
 func TestConsumer_EvidenceWithdrawn(t *testing.T) {
 	inv := &fakeInv{}

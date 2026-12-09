@@ -30,7 +30,7 @@ func NewEvidenceRegistered(e Evidence, occurredAt time.Time) EvidenceRegistered 
 }
 
 // EvidenceWithdrawn is the completed fact that a named person withdrew a document uploaded in
-// error (EDR-EVIDENCE-01 D10). The document itself is kept, bytes and inventory, forever: a
+// error (EDR-EVIDENCE-01 D11). The document itself is kept, bytes and inventory, forever: a
 // withdrawal says "this does not describe the release", never "this never happened". Downstream,
 // Knowledge closes the occurrences only this document named, and Governance's queue follows.
 type EvidenceWithdrawn struct {

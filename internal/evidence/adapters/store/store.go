@@ -26,7 +26,7 @@ const (
 	// JSON schema); correlation_id is the workflow root — the Evidence id, propagated downstream.
 	sourceContext               = "evidence"
 	schemaRefEvidenceRegistered = "evidence.registered.v1"
-	// The withdrawal fact (EDR-EVIDENCE-01 D10).
+	// The withdrawal fact (EDR-EVIDENCE-01 D11).
 	eventTypeEvidenceWithdrawn = "EvidenceWithdrawn"
 	schemaRefEvidenceWithdrawn = "evidence.withdrawn.v1"
 )
@@ -247,7 +247,7 @@ func (s *Store) ListByRelease(ctx context.Context, releaseID string) ([]Summary,
 }
 
 // Withdraw records a withdrawal and, in the same transaction, its EvidenceWithdrawn outbox note
-// (EDR-EVIDENCE-01 D10). created=false when the document was already withdrawn: no row, no note.
+// (EDR-EVIDENCE-01 D11). created=false when the document was already withdrawn: no row, no note.
 func (s *Store) Withdraw(ctx context.Context, ev domain.EvidenceWithdrawn) (bool, error) {
 	payload, err := json.Marshal(newWithdrawnPayload(ev))
 	if err != nil {

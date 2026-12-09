@@ -15,7 +15,7 @@ func TestSubscription(t *testing.T) {
 		t.Error("interest set must include EvidenceRegistered")
 	}
 	if !s.InInterest("EvidenceWithdrawn") {
-		t.Error("interest set must include EvidenceWithdrawn (EDR-EVIDENCE-01 D10)")
+		t.Error("interest set must include EvidenceWithdrawn (EDR-EVIDENCE-01 D11)")
 	}
 	if len(s.Interest) != 2 {
 		t.Errorf("interest set = %v, want 2 types", s.Interest)

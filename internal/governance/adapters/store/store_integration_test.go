@@ -1716,7 +1716,7 @@ func TestRebuildFacts(t *testing.T) {
 	}
 }
 
-// EDR-EVIDENCE-01 D10 on the Governance side. A Finding whose every component was retired
+// EDR-EVIDENCE-01 D11 on the Governance side. A Finding whose every component was retired
 // because its only document was withdrawn leaves the release's list, counts and clocks, and is
 // kept with its history. A restore brings it back. A Finding retired only as a duplicate, or
 // with no component rows at all, is untouched.
@@ -1788,5 +1788,86 @@ func TestWithdrawnFinding_LeavesTheListAndComesBack(t *testing.T) {
 	}
 	if got := ids(); !got["fnd-w"] {
 		t.Errorf("posture = %v, want the restored Finding back", got)
+	}
+}
+
+// A Finding whose every active carrier carries its vendor fix has left the queue
+// (EDR-VERDICT-01 D7): no SLA clock for the release view, none for the breach sweep. One open
+// carrier, or no carrier at all, keeps the clock; a withdrawn open copy never counts.
+func TestMachineClearedFinding_HasNoSLAClock(t *testing.T) {
+	pool := newPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+	const oldRuby = "pkg:rpm/redhat/ruby@2.5.9-114.module+el8.10.0"
+	const ruby = "pkg:rpm/redhat/ruby@2.5.9-119.module+el8.10.0"
+	const libs = "pkg:rpm/redhat/ruby-libs@2.5.9-119.module+el8.10.0"
+	const irb = "pkg:rpm/redhat/ruby-irb@2.5.9-119.module+el8.10.0"
+
+	add := func(f *domain.Finding, purl, class string) {
+		t.Helper()
+		if _, err := f.AbsorbComponent(domain.MatchedComponent{PURL: purl, Name: "ruby", Ecosystem: "rpm", ClaimClass: class}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleared := newFinding(t, "fnd-c", "rel-m", "fl-c", "CVE-2026-97229")
+	add(&cleared, oldRuby, "carrier")
+	add(&cleared, ruby, "carrier")
+	add(&cleared, irb, "scope")
+	half := newFinding(t, "fnd-h", "rel-m", "fl-h", "CVE-2026-89078")
+	add(&half, ruby, "carrier")
+	add(&half, libs, "carrier")
+	scopeOnly := newFinding(t, "fnd-s", "rel-m", "fl-s", "CVE-2026-42246")
+	add(&scopeOnly, irb, "scope")
+	for _, f := range []domain.Finding{cleared, half, scopeOnly} {
+		if err := st.Save(ctx, f, true, 0, nil); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+	}
+	for _, fl := range []string{"fl-c", "fl-h", "fl-s"} {
+		if err := st.SetBaseScore(ctx, fl, 95); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clear := func(fl, purl string) {
+		t.Helper()
+		if err := st.SetComponentVerdict(ctx, "rel-m", fl, domain.MatchedComponent{PURL: purl, VerdictState: "cleared_vendor_fix"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The withdrawn old copy stays open; the live carrier is cleared; the scope row is ignored.
+	if err := st.RetireComponent(ctx, "rel-m", "fl-c", oldRuby, "evidence_withdrawn", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	clear("fl-c", ruby)
+	clear("fl-h", ruby)
+	clear("fl-s", irb)
+
+	ids := func(facts []app.SLAFacts) map[string]bool {
+		out := map[string]bool{}
+		for _, f := range facts {
+			out[string(f.FindingID)] = true
+		}
+		return out
+	}
+	facts, err := st.SLAFactsForRelease(ctx, "rel-m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(facts); got["fnd-c"] || !got["fnd-h"] || !got["fnd-s"] {
+		t.Errorf("release facts = %v, want the cleared Finding without a clock and the other two kept", got)
+	}
+	running, err := st.RunningSLAFacts(ctx, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(running); got["fnd-c"] || !got["fnd-h"] || !got["fnd-s"] {
+		t.Errorf("running = %v, want the cleared Finding out of the sweep", got)
+	}
+
+	// The last open carrier clears: that Finding leaves the sweep too.
+	clear("fl-h", libs)
+	running, _ = st.RunningSLAFacts(ctx, "", 10)
+	if got := ids(running); got["fnd-h"] {
+		t.Errorf("running = %v, want the now fully cleared Finding gone", got)
 	}
 }

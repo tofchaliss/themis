@@ -97,7 +97,7 @@ const ago = (iso?: string) => {
   return `${Math.round(s / 86400)} d ago`;
 };
 
-/** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D10). Admin only. The document is kept;
+/** Withdraw an SBOM uploaded in error (EDR-EVIDENCE-01 D11). Admin only. The document is kept;
  * Themis stops judging the release from it and closes what only it named. A withdrawal is final,
  * so the button asks for a reason and a confirm before it sends. */
 function WithdrawCell({

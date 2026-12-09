@@ -65,9 +65,10 @@ const slaFactsSelect = `
 	       f.stale_since, f.signal_kev_due, f.stage_stopped_at
 	FROM findings f`
 
-// SLAFactsForRelease returns the clock facts for every Finding of one Release.
+// SLAFactsForRelease returns the clock facts for every Finding of one Release that is still in
+// the queue: a Finding cleared by a vendor fix on every active carrier has no clock to show.
 func (s *Store) SLAFactsForRelease(ctx context.Context, releaseID string) ([]app.SLAFacts, error) {
-	facts, err := s.scanSLAFacts(ctx, slaFactsSelect+` WHERE f.release_id = $1 AND `+notWithdrawn("f")+` ORDER BY f.id`, releaseID)
+	facts, err := s.scanSLAFacts(ctx, slaFactsSelect+` WHERE f.release_id = $1 AND `+notWithdrawn("f")+` AND `+notMachineCleared("f")+` ORDER BY f.id`, releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,8 @@ func (s *Store) SLAFactsForRelease(ctx context.Context, releaseID string) ([]app
 }
 
 // RunningSLAFacts pages through the Findings whose clock may still run: not resolved or
-// archived, and not resting on a stopping Position (not_affected / mitigated).
+// archived, not resting on a stopping Position (not_affected / mitigated), and not cleared by
+// a vendor fix on every active carrier (notMachineCleared).
 func (s *Store) RunningSLAFacts(ctx context.Context, afterID string, limit int) ([]app.SLAFacts, error) {
 	facts, err := s.scanSLAFacts(ctx, slaFactsSelect+`
 		WHERE f.stage NOT IN ('resolved', 'archived')
@@ -83,6 +85,7 @@ func (s *Store) RunningSLAFacts(ctx context.Context, afterID string, limit int) 
 		  AND (f.sla_bucket <> '' OR f.base_score > 0 OR f.signal_kev_due IS NOT NULL)
 		  AND f.id > $1
 		  AND `+notWithdrawn("f")+`
+		  AND `+notMachineCleared("f")+`
 		ORDER BY f.id LIMIT $2`, afterID, limit)
 	if err != nil {
 		return nil, err
