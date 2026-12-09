@@ -17,8 +17,11 @@ func (p *psirtRows) RecordPSIRTNotice(_ context.Context, n app.PSIRTNotice) erro
 	return nil
 }
 func (p *psirtRows) WaitingPSIRTNotices(context.Context) ([]app.PSIRTNotice, error) { return nil, nil }
-func (p *psirtRows) MarkPSIRTNoticesSent(context.Context, []string, string, time.Time) error {
+func (p *psirtRows) MarkPSIRTNoticesSent(context.Context, []string, string, string, time.Time) error {
 	return nil
+}
+func (p *psirtRows) SentPSIRTNotices(context.Context, time.Time, time.Time) ([]app.PSIRTNotice, error) {
+	return nil, nil
 }
 func (p *psirtRows) RecordPSIRTResolveFailure(context.Context, app.PSIRTResolveFailure) error {
 	return nil

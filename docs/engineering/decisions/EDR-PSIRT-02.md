@@ -5119,7 +5119,7 @@ What one summary says:
    chosen blind.
 5. **The mail always goes; the webhook only when routed.** Same as the fix-available alert
    (EDR-INCIDENT-01 D1): the mail goes to `THEMIS_COMMUNICATION_EVALUATION_AUDIENCE`, the
-   release's readers; the Teams card needs `psirt_associated=<audience>` in
+   release's readers (since section 26: `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` when set); the Teams card needs `psirt_associated=<audience>` in
    `THEMIS_COMMUNICATION_WEBHOOK_ROUTES`. With outward delivery off, the reader keeps nothing
    (a node that will not send must not pile up a queue), like every other delivery fact.
 6. **On its first start the second reader reads the whole `knowledge` stream** from the
@@ -5625,6 +5625,39 @@ migration in any context.
 Pending: one block after the merge (retention log line and a dry count, the queue gauge, a
 short history run, the operator on a bulletin and an alias, the alias tab, and the bulletin
 B3 GUI check).
+
+## 26. PSIRT mail to its own list, once a day (2026-12-09)
+
+The owner asked for PSIRT mail and operational mail to reach different lists (2026-12-09).
+Operational mail already has its own audience (`THEMIS_COMMUNICATION_DEADLETTER_AUDIENCE`,
+default `operations`). The PSIRT summary of section 19 shared the evaluation audience with the
+release posture, fix-available and rebuild mails, so it could not go to a list of its own.
+
+1. **New setting** `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` on the Communication node: the governed
+   audience the PSIRT summary mail goes to. **Empty = the evaluation audience**, so nothing
+   changes until it is set. It is mapped to addresses like every audience, in
+   `THEMIS_COMMUNICATION_MAIL_AUDIENCES` (for example `psirt=<psirt-list>`). The startup line
+   shows it as `psirt_audience=`.
+2. **Only the PSIRT summary moves.** The Teams card still follows the `psirt_associated` route.
+   The case notices (section 23, O10) stay webhook only, as answered; they send no mail. No
+   event change.
+3. **One mail a day** (owner's choice on the card, 2026-12-09: "One 8 AM mail, Teams stays
+   hourly"). `THEMIS_COMMUNICATION_PSIRT_MAIL_AT=HH:MM` and `THEMIS_COMMUNICATION_PSIRT_MAIL_TZ`
+   (IANA, default UTC). When set, a release's summary goes out as the Teams card only, at the
+   summary's pace, and **one** mail a day at that time carries every summary sent in the day that
+   ends at it, all releases, one block per release (counts, then up to 30 lines). A day with
+   nothing new sends no mail. Empty = a mail with every summary, as before.
+4. **Readings.** The day is the window (slot minus one day, slot], read by when a summary went,
+   so a tie is in exactly one daily mail and a release that waited for its name is in the mail of
+   the day it was finally named. The mail is keyed on the day (`psirt-daily:YYYY-MM-DD`), so a
+   restart, or a pass a few minutes late, cannot send it twice. A sent notice now keeps the name
+   its summary said (`release_label`, Communication migration 14), so the mail never asks the
+   Registry again and never names a release blind. A wrong time or zone is named at ERROR on
+   startup and the mail goes with every summary: a setting mistake never silences PSIRT mail.
+5. **VM check:** set the audience, its mail line and the daily time, restart Communication,
+   read the startup line (`psirt_audience=`, `psirt_mail_at=`), see that hourly summaries make
+   webhook intents only, and the next morning one mail intent `psirt-daily:<day>` to the new
+   audience.
 
 ## Appendix A — Review record
 

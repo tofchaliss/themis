@@ -64,6 +64,9 @@ func (w *Worker) reportPSIRT(p app.PSIRTDigestPass, err error) {
 	if p.Sent > 0 {
 		w.logger.Info("PSIRT summaries sent", observability.Int("releases", p.Sent))
 	}
+	if p.DailyMail > 0 {
+		w.logger.Info("PSIRT daily mail recorded", observability.Int("ties", p.DailyMail))
+	}
 	if p.Waiting > 0 {
 		w.logger.Error("PSIRT summaries waiting: the Registry could not name the release; nothing is sent blind (see GET /psirt-notices/waiting)",
 			observability.Int("releases", p.Waiting))

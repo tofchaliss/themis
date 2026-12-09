@@ -13,7 +13,8 @@ import (
 // knowledge.psirt_associated.v1 when a tie enters a state worth telling (O7). The reader only
 // keeps the fact here; the summary worker sends, per release, one summary at most every window
 // (the owner's choice, 2026-12-07: one summary per release per hour), as a webhook on the
-// `psirt_associated` route and a mail to the evaluation audience.
+// `psirt_associated` route and a mail to the PSIRT audience (the evaluation audience unless set
+// apart by THEMIS_COMMUNICATION_PSIRT_AUDIENCE).
 //
 // A summary names the release's product, project and version. When the Registry cannot name the
 // release, the release's notices WAIT (D9: delayed, never dropped, never sent blind): they stay
@@ -92,6 +93,9 @@ type PSIRTNotice struct {
 	FirstFailedAt   time.Time
 	LastError       string
 	NextAttemptAt   time.Time
+	// The release's name as its summary said it, and when the summary went (sent notices only).
+	ReleaseLabel string
+	SentAt       time.Time
 }
 
 // PSIRTNoticeStore keeps the notices.
@@ -100,8 +104,11 @@ type PSIRTNoticeStore interface {
 	RecordPSIRTNotice(ctx context.Context, n PSIRTNotice) error
 	// WaitingPSIRTNotices returns the notices neither sent nor closed, oldest first.
 	WaitingPSIRTNotices(ctx context.Context) ([]PSIRTNotice, error)
-	// MarkPSIRTNoticesSent stamps the notices of one summary.
-	MarkPSIRTNoticesSent(ctx context.Context, eventIDs []string, digestID string, at time.Time) error
+	// MarkPSIRTNoticesSent stamps the notices of one summary, with the release's name it said.
+	MarkPSIRTNoticesSent(ctx context.Context, eventIDs []string, digestID, label string, at time.Time) error
+	// SentPSIRTNotices returns the notices sent in a summary in (from, to], by release name, then
+	// by when they were sent.
+	SentPSIRTNotices(ctx context.Context, from, to time.Time) ([]PSIRTNotice, error)
 	// RecordPSIRTResolveFailure records a failed try to name a release on all its waiting
 	// notices: the count of tries, since when, why and when to try again.
 	RecordPSIRTResolveFailure(ctx context.Context, f PSIRTResolveFailure) error
@@ -138,6 +145,8 @@ type PSIRTWaitingRelease struct {
 type PSIRTDigestPass struct {
 	Sent    int // releases told
 	Waiting int // releases that could not be named and keep waiting
+	// DailyMail is the number of ties the daily mail of this pass carried; 0 = no daily mail.
+	DailyMail int
 }
 
 // PSIRTDigest keeps the notices and sends the summaries.
@@ -148,6 +157,50 @@ type PSIRTDigest struct {
 	ids      IDGenerator
 	clock    Clock
 	window   time.Duration
+	// The daily mail (owner's choice 2026-12-09): when daily is set, the summaries go out as
+	// webhooks only, and one mail a day at dailyAt (minutes after midnight in loc) carries every
+	// summary of the day before it. lastDaily is the last slot handled by this process.
+	daily     bool
+	dailyAt   int
+	loc       *time.Location
+	lastDaily time.Time
+}
+
+// notificationPSIRTDaily marks the daily PSIRT mail.
+const notificationPSIRTDaily = "psirt_daily"
+
+// Snapshot keys of the daily PSIRT mail. The counts reuse the summary's keys.
+const (
+	SnapshotPSIRTDailyDay      = "psirt_daily_day"      // the slot's date in the mail's zone, 2006-01-02
+	SnapshotPSIRTDailyFrom     = "psirt_daily_from"     // RFC 3339, the window's start (excluded)
+	SnapshotPSIRTDailyTo       = "psirt_daily_to"       // RFC 3339, the window's end (included)
+	SnapshotPSIRTDailyReleases = "psirt_daily_releases" // releases in the mail
+	SnapshotPSIRTDailySections = "psirt_daily_sections" // one block per release, "\n"-separated
+)
+
+// IsPSIRTDailyNotification reports whether this mail is the daily PSIRT mail.
+func (i Intent) IsPSIRTDailyNotification() bool {
+	return i.Snapshot[snapshotKeyNotification] == notificationPSIRTDaily
+}
+
+// WithDailyMail sends the PSIRT mail once a day at hour:minute in loc instead of with every
+// summary. The Teams card keeps the summary's pace. A nil loc means UTC.
+func (d *PSIRTDigest) WithDailyMail(hour, minute int, loc *time.Location) *PSIRTDigest {
+	if loc == nil {
+		loc = time.UTC
+	}
+	d.daily, d.dailyAt, d.loc = true, hour*60+minute, loc
+	return d
+}
+
+// dailySlot is the latest daily mail time at or before now.
+func (d *PSIRTDigest) dailySlot(now time.Time) time.Time {
+	local := now.In(d.loc)
+	slot := time.Date(local.Year(), local.Month(), local.Day(), d.dailyAt/60, d.dailyAt%60, 0, 0, d.loc)
+	if slot.After(local) {
+		slot = slot.AddDate(0, 0, -1)
+	}
+	return slot
 }
 
 // NewPSIRTDigest wires the summary. window is the shortest time between two summaries of one
@@ -213,7 +266,43 @@ func (d *PSIRTDigest) Run(ctx context.Context) (PSIRTDigestPass, error) {
 		}
 		pass.Sent++
 	}
+	if d.daily {
+		n, err := d.runDaily(ctx, now)
+		if err != nil {
+			return pass, err
+		}
+		pass.DailyMail = n
+	}
 	return pass, nil
+}
+
+// runDaily sends the daily mail of the latest slot once: every summary sent in the day that ends
+// at the slot, grouped by release. A day with nothing sent sends no mail. The mail is keyed on
+// the slot, so a restart, or a second node, cannot send it twice.
+func (d *PSIRTDigest) runDaily(ctx context.Context, now time.Time) (int, error) {
+	slot := d.dailySlot(now)
+	if slot.Equal(d.lastDaily) {
+		return 0, nil
+	}
+	from := slot.AddDate(0, 0, -1)
+	rows, err := d.store.SentPSIRTNotices(ctx, from, slot)
+	if err != nil {
+		return 0, fmt.Errorf("read sent PSIRT notices: %w", err)
+	}
+	if len(rows) > 0 {
+		day := slot.Format("2006-01-02")
+		origin := "psirt-daily:" + day
+		snap := psirtDailySnapshot(rows)
+		snap[SnapshotPSIRTDailyDay] = day
+		snap[SnapshotPSIRTDailyFrom] = from.UTC().Format(time.RFC3339)
+		snap[SnapshotPSIRTDailyTo] = slot.UTC().Format(time.RFC3339)
+		lineage := IntentLineage{SourceContext: "knowledge", EventType: "knowledge.psirt_associated", EventID: origin, EventTime: slot}
+		if _, err := d.intents.EnqueuePSIRTDailyMail(ctx, lineage, origin, snap); err != nil {
+			return 0, fmt.Errorf("enqueue PSIRT daily mail %s: %w", day, err)
+		}
+	}
+	d.lastDaily = slot
+	return len(rows), nil
 }
 
 // name reads the release's names, and, when a webhook route by tag exists for the summary, its
@@ -239,14 +328,16 @@ func (d *PSIRTDigest) send(ctx context.Context, g psirtGroup, label string, now 
 	if _, _, err := d.intents.EnqueueWebhook(ctx, lineage, digestID, WebhookPSIRTAssociated, g.release, "", "", "", snap); err != nil {
 		return fmt.Errorf("enqueue PSIRT summary webhook for %s: %w", g.release, err)
 	}
-	if _, err := d.intents.EnqueuePSIRTSummaryMail(ctx, lineage, digestID, g.release, snap); err != nil {
-		return fmt.Errorf("enqueue PSIRT summary mail for %s: %w", g.release, err)
+	if !d.daily {
+		if _, err := d.intents.EnqueuePSIRTSummaryMail(ctx, lineage, digestID, g.release, snap); err != nil {
+			return fmt.Errorf("enqueue PSIRT summary mail for %s: %w", g.release, err)
+		}
 	}
 	ids := make([]string, len(g.rows))
 	for i, n := range g.rows {
 		ids[i] = n.EventID
 	}
-	if err := d.store.MarkPSIRTNoticesSent(ctx, ids, digestID, now); err != nil {
+	if err := d.store.MarkPSIRTNoticesSent(ctx, ids, digestID, label, now); err != nil {
 		return fmt.Errorf("mark PSIRT summary for %s: %w", g.release, err)
 	}
 	return nil
@@ -406,3 +497,43 @@ func PSIRTLine(n PSIRTNotice) string {
 }
 
 func words(status string) string { return strings.ReplaceAll(status, "_", " ") }
+
+// psirtDailySnapshot is what the daily mail says: the counts over every release, then one block
+// per release (its name and counts, then its lines, capped like a summary).
+func psirtDailySnapshot(rows []PSIRTNotice) map[string]string {
+	var order []string
+	byRelease := map[string][]PSIRTNotice{}
+	for _, n := range rows {
+		if _, ok := byRelease[n.ReleaseID]; !ok {
+			order = append(order, n.ReleaseID)
+		}
+		byRelease[n.ReleaseID] = append(byRelease[n.ReleaseID], n)
+	}
+	total := psirtSnapshot(rows, "")
+	var b strings.Builder
+	for i, rel := range order {
+		group := byRelease[rel]
+		s := psirtSnapshot(group, "")
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%s: %s change(s): %s new match(es), %s by a confirmed name, %s verdict(s) got worse, %s sent again\n",
+			firstNonBlank(strings.TrimSpace(group[0].ReleaseLabel), "release "+rel),
+			s[SnapshotPSIRTCount], s[SnapshotPSIRTMatches], s[SnapshotPSIRTConfirmed], s[SnapshotPSIRTEscalations], s[SnapshotPSIRTToldAgain])
+		for _, line := range strings.Split(s[SnapshotPSIRTLines], "\n") {
+			b.WriteString("  " + line + "\n")
+		}
+		if len(group) > PSIRTSummaryLineLimit {
+			fmt.Fprintf(&b, "  ... and %d more on the release's PSIRT page\n", len(group)-PSIRTSummaryLineLimit)
+		}
+	}
+	return map[string]string{
+		SnapshotPSIRTCount:         total[SnapshotPSIRTCount],
+		SnapshotPSIRTMatches:       total[SnapshotPSIRTMatches],
+		SnapshotPSIRTConfirmed:     total[SnapshotPSIRTConfirmed],
+		SnapshotPSIRTEscalations:   total[SnapshotPSIRTEscalations],
+		SnapshotPSIRTToldAgain:     total[SnapshotPSIRTToldAgain],
+		SnapshotPSIRTDailyReleases: strconv.Itoa(len(order)),
+		SnapshotPSIRTDailySections: strings.TrimRight(b.String(), "\n"),
+	}
+}

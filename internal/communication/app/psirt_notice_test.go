@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,8 @@ type fakePSIRTStore struct {
 	failErr   error
 	closeErr  error
 	closeSeen [3]string
+	sentErr   error
+	sentReads int
 }
 
 func newPSIRTStore() *fakePSIRTStore {
@@ -60,14 +63,33 @@ func (f *fakePSIRTStore) WaitingPSIRTNotices(context.Context) ([]app.PSIRTNotice
 	return out, nil
 }
 
-func (f *fakePSIRTStore) MarkPSIRTNoticesSent(_ context.Context, ids []string, digest string, _ time.Time) error {
+func (f *fakePSIRTStore) MarkPSIRTNoticesSent(_ context.Context, ids []string, digest, label string, at time.Time) error {
 	if f.markErr != nil {
 		return f.markErr
 	}
 	for _, id := range ids {
 		f.sent[id] = digest
+		for i := range f.rows {
+			if f.rows[i].EventID == id {
+				f.rows[i].ReleaseLabel, f.rows[i].SentAt = label, at
+			}
+		}
 	}
 	return nil
+}
+
+func (f *fakePSIRTStore) SentPSIRTNotices(_ context.Context, from, to time.Time) ([]app.PSIRTNotice, error) {
+	f.sentReads++
+	if f.sentErr != nil {
+		return nil, f.sentErr
+	}
+	var out []app.PSIRTNotice
+	for _, r := range f.rows {
+		if _, s := f.sent[r.EventID]; s && r.SentAt.After(from) && !r.SentAt.After(to) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakePSIRTStore) RecordPSIRTResolveFailure(_ context.Context, fl app.PSIRTResolveFailure) error {
@@ -465,5 +487,130 @@ func TestPSIRTDigest_Caps(t *testing.T) {
 	if s[app.SnapshotPSIRTCount] != "35" || len(strings.Split(s[app.SnapshotPSIRTLines], "\n")) != app.PSIRTSummaryLineLimit ||
 		len(strings.Split(s[app.SnapshotPSIRTCVEs], ",")) != app.PSIRTSummaryLineLimit {
 		t.Fatalf("caps = %v", s)
+	}
+}
+
+// The owner's choice (2026-12-09): one PSIRT mail a day at a set time with every release, the
+// Teams card at the summary's pace. A summary sends no mail; the daily mail carries the summaries
+// of the day that ends at its slot, once, even after a restart.
+func TestPSIRTDigest_DailyMail(t *testing.T) {
+	ctx := context.Background()
+	ist := time.FixedZone("IST", 5*3600+1800)
+	clock := &psirtClock{now: intentEpoch} // 2026-10-02 15:00 IST
+	intents := newIntentStore()
+	svc := intentSvc(intents, app.DeliveryIntentConfig{EvaluationAudience: "security", PSIRTAudience: "psirt",
+		WebhookRoutes: map[string]string{app.WebhookPSIRTAssociated: "teams-sec"}})
+	ps := newPSIRTStore()
+	ident := flakyIdentity{names: map[string]domain.RollupProductRef{
+		"rel-1": {Product: "P1", Project: "alpha", Version: "1.0"}, "rel-2": {Product: "P1", Project: "beta", Version: "2.0"}}}
+	d := app.NewPSIRTDigest(ps, svc, ident, &intentIDs{}, clock, 0).WithDailyMail(8, 0, ist)
+	esc := notice("e3", "rel-1", "CVE-2", "match", "verdict:affected@4")
+	esc.PreviousVersionStatus = "not_affected"
+	for _, n := range []app.PSIRTNotice{notice("e1", "rel-1", "CVE-1", "match", "match"), esc,
+		notice("e5", "rel-2", "CVE-9", "candidate", "candidate:3")} {
+		if err := d.Record(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The hourly summary: webhooks only. Today's 08:00 slot is before them: no mail.
+	clock.now = intentEpoch.Add(time.Hour)
+	p, err := d.Run(ctx)
+	if err != nil || p.Sent != 2 || p.DailyMail != 0 || len(intents.created) != 2 {
+		t.Fatalf("summary run = %+v %v, %d intents", p, err, len(intents.created))
+	}
+	for _, in := range intents.created {
+		if in.Type != app.IntentWebhook {
+			t.Fatalf("a summary must not mail in daily mode: %+v", in)
+		}
+	}
+	// The same slot again: not read again.
+	reads := ps.sentReads
+	if _, err := d.Run(ctx); err != nil || ps.sentReads != reads {
+		t.Fatalf("same slot read again: %d -> %d, %v", reads, ps.sentReads, err)
+	}
+	// Next morning, 08:05 IST: one mail with both releases.
+	clock.now = time.Date(2026, 10, 3, 8, 5, 0, 0, ist)
+	p, err = d.Run(ctx)
+	if err != nil || p.DailyMail != 3 || len(intents.created) != 3 {
+		t.Fatalf("daily run = %+v %v, %d intents", p, err, len(intents.created))
+	}
+	mail := intents.created[2]
+	s := mail.Snapshot
+	if mail.Type != app.IntentEmail || mail.Destination != "psirt" || !mail.IsPSIRTDailyNotification() || mail.ReleaseID != "" ||
+		mail.OriginEventID != "psirt-daily:2026-10-03" || s[app.SnapshotPSIRTDailyDay] != "2026-10-03" ||
+		s[app.SnapshotPSIRTDailyReleases] != "2" || s[app.SnapshotPSIRTCount] != "3" || s[app.SnapshotPSIRTMatches] != "1" ||
+		s[app.SnapshotPSIRTConfirmed] != "1" || s[app.SnapshotPSIRTEscalations] != "1" ||
+		s[app.SnapshotPSIRTDailyFrom] != "2026-10-02T02:30:00Z" || s[app.SnapshotPSIRTDailyTo] != "2026-10-03T02:30:00Z" {
+		t.Fatalf("daily mail = %+v", mail)
+	}
+	sections := s[app.SnapshotPSIRTDailySections]
+	if !strings.HasPrefix(sections, "P1 / alpha v1.0: 2 change(s): 1 new match(es), 0 by a confirmed name, 1 verdict(s) got worse, 0 sent again\n  CVE-1: matched") ||
+		!strings.Contains(sections, "\n\nP1 / beta v2.0: 1 change(s)") || !strings.Contains(sections, "  CVE-9: tied by a confirmed name") {
+		t.Fatalf("sections = %q", sections)
+	}
+	// A restart (a new digest) in the same slot: the mail is keyed on the day, so not twice.
+	again := app.NewPSIRTDigest(ps, svc, ident, &intentIDs{}, clock, 0).WithDailyMail(8, 0, ist)
+	if p, err := again.Run(ctx); err != nil || p.DailyMail != 3 || len(intents.created) != 3 {
+		t.Fatalf("restart = %+v %v, %d intents", p, err, len(intents.created))
+	}
+	// The day after, nothing was sent: no mail.
+	clock.now = time.Date(2026, 10, 4, 9, 0, 0, 0, ist)
+	if p, err := d.Run(ctx); err != nil || p.DailyMail != 0 || len(intents.created) != 3 {
+		t.Fatalf("empty day = %+v %v", p, err)
+	}
+}
+
+// A daily mail that cannot be read or recorded fails the pass and is tried again next pass; a
+// nil zone is UTC.
+func TestPSIRTDigest_DailyMailErrors(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: time.Date(2026, 10, 3, 8, 5, 0, 0, time.UTC)}
+	ps := newPSIRTStore()
+	ps.rows = []app.PSIRTNotice{notice("e1", "rel-1", "CVE-1", "match", "match")}
+	ps.sent["e1"] = "psirt-digest:x"
+	ps.rows[0].SentAt = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC)
+	ps.sentErr = errors.New("db down")
+	intents := newIntentStore()
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, nil)
+	if _, err := d.Run(ctx); err == nil || !strings.Contains(err.Error(), "read sent PSIRT notices") {
+		t.Fatalf("read error = %v", err)
+	}
+	ps.sentErr = nil
+	intents.err = errors.New("insert failed")
+	if _, err := d.Run(ctx); err == nil || !strings.Contains(err.Error(), "enqueue PSIRT daily mail 2026-10-03") {
+		t.Fatalf("enqueue error = %v", err)
+	}
+	intents.err = nil
+	p, err := d.Run(ctx)
+	if err != nil || p.DailyMail != 1 || len(intents.created) != 1 || intents.created[0].Destination != "security-decisions" ||
+		!strings.Contains(intents.created[0].Snapshot[app.SnapshotPSIRTDailySections], "release rel-1: 1 change(s)") {
+		t.Fatalf("retry = %+v %v %+v", p, err, intents.created)
+	}
+	if _, err := intentSvc(newIntentStore(), app.DeliveryIntentConfig{}).EnqueuePSIRTDailyMail(ctx, app.IntentLineage{}, " ", nil); !errors.Is(err, app.ErrNoSubject) {
+		t.Fatalf("no key = %v", err)
+	}
+}
+
+// Before the day's mail time the slot is yesterday's; a release with more ties than a summary
+// lists says how many more.
+func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
+	ctx := context.Background()
+	clock := &psirtClock{now: time.Date(2026, 10, 3, 7, 0, 0, 0, time.UTC)}
+	ps := newPSIRTStore()
+	for i := 0; i < app.PSIRTSummaryLineLimit+2; i++ {
+		n := notice(fmt.Sprintf("e%02d", i), "rel-1", fmt.Sprintf("CVE-%d", i), "match", "match")
+		n.ReleaseLabel, n.SentAt = "P1 / alpha v1.0", time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
+		ps.rows = append(ps.rows, n)
+		ps.sent[n.EventID] = "psirt-digest:x"
+	}
+	intents := newIntentStore()
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, time.UTC)
+	p, err := d.Run(ctx)
+	if err != nil || p.DailyMail != app.PSIRTSummaryLineLimit+2 || len(intents.created) != 1 {
+		t.Fatalf("run = %+v %v", p, err)
+	}
+	s := intents.created[0].Snapshot
+	if s[app.SnapshotPSIRTDailyDay] != "2026-10-02" || !strings.HasSuffix(s[app.SnapshotPSIRTDailySections], "  ... and 2 more on the release's PSIRT page") {
+		t.Fatalf("snapshot = %+v", s)
 	}
 }

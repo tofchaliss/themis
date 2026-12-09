@@ -126,6 +126,9 @@ func (r OutwardRenderer) RenderIntentPayload(ctx context.Context, in app.Intent)
 	case in.Type == app.IntentEmail && in.IsFixAvailableNotification():
 		subject, body := r.RenderFixAvailableEmail(ctx, in)
 		return app.BuildPayload(subject, body), nil
+	case in.Type == app.IntentEmail && in.IsPSIRTDailyNotification():
+		subject, body := RenderPSIRTDailyEmail(in)
+		return app.BuildPayload(subject, body), nil
 	case in.Type == app.IntentEmail && in.IsPSIRTSummaryNotification():
 		subject, body := r.RenderPSIRTSummaryEmail(ctx, in)
 		return app.BuildPayload(subject, body), nil
@@ -472,6 +475,34 @@ func (r OutwardRenderer) RenderPSIRTSummaryEmail(ctx context.Context, in app.Int
 		if n, err := strconv.Atoi(s[app.SnapshotPSIRTCount]); err == nil && n > app.PSIRTSummaryLineLimit {
 			fmt.Fprintf(&b, "  ... and %d more on the release's PSIRT page\n", n-app.PSIRTSummaryLineLimit)
 		}
+	}
+	b.WriteString("\n" + PSIRTLimit + "\n")
+	return subject, []byte(b.String())
+}
+
+// RenderPSIRTDailyEmail renders the one PSIRT mail of a day (owner's choice 2026-12-09): the
+// counts over every release, then one block per release with its lines.
+func RenderPSIRTDailyEmail(in app.Intent) (string, []byte) {
+	s := in.Snapshot
+	subject := fmt.Sprintf("Themis PSIRT daily: %s change(s) on %s release(s), %s",
+		firstNonEmpty(s[app.SnapshotPSIRTCount], "0"), firstNonEmpty(s[app.SnapshotPSIRTDailyReleases], "0"), firstNonEmpty(s[app.SnapshotPSIRTDailyDay], "today"))
+
+	var b strings.Builder
+	b.WriteString("What Themis tied to your releases in the last day. Each line is told once: a tie that\n")
+	b.WriteString("comes back, or a verdict that gets better, is not told again.\n\n")
+	writeFacts(&b, []fact{
+		{"Releases", firstNonEmpty(s[app.SnapshotPSIRTDailyReleases], "0")},
+		{"Changes", firstNonEmpty(s[app.SnapshotPSIRTCount], "0")},
+		{"New matches", firstNonEmpty(s[app.SnapshotPSIRTMatches], "0")},
+		{"Ties by a confirmed name", firstNonEmpty(s[app.SnapshotPSIRTConfirmed], "0")},
+		{"Verdicts that got worse", firstNonEmpty(s[app.SnapshotPSIRTEscalations], "0")},
+		{"Sent again by an admin", firstNonEmpty(s[app.SnapshotPSIRTToldAgain], "0")},
+		{"From (UTC)", s[app.SnapshotPSIRTDailyFrom]},
+		{"To (UTC)", s[app.SnapshotPSIRTDailyTo]},
+	})
+	if sections := s[app.SnapshotPSIRTDailySections]; sections != "" {
+		b.WriteString("\nBy release\n")
+		b.WriteString(sections + "\n")
 	}
 	b.WriteString("\n" + PSIRTLimit + "\n")
 	return subject, []byte(b.String())
