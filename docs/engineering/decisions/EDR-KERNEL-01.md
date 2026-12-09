@@ -116,6 +116,11 @@ Rules:
    later project of that name.
 4. **What does not change:** text already sent (Jira tickets, mails, Teams cards) keeps the name
    it was rendered with. That is history, not state.
+5. **The GUI asks before it renames** (owner's ask, 2026-12-09: the Rename button looked dead
+   while the box still held the current name). The Estate card shows the current name, an empty
+   box for the new one, the reason the button is off (no admin key, no name typed, the same
+   name), and a confirm step "<old> will be renamed to <new>" with Yes and Cancel. Only the
+   confirm sends the `PATCH`.
 
 *Rejected:* a rename history table — no consumer needs the old name today, and the request log
 records the call; add it when one does. Renaming products — not asked for; the same reasoning
