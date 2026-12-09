@@ -317,6 +317,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   product/project/release facts, "Open in Themis" button). `json` (default) is unchanged, so
   Slack and generic receivers see no difference. The signature covers the bytes sent.
 ### Fixed
+- **GUI: the page no longer slides up over a grey band** on long screens (Estate project cards).
+  `<main>` is `position: relative`, so hidden `sr-only` labels stay inside its scroll box and the
+  document itself never scrolls (EDR-GUI-02 D18 item 3).
 - **Knowledge: a "not affected" PSIRT match is no longer asked about twice.** When the engine
   answered "not affected" for one match of a CVE and, later in the same pass, recorded the
   first occurrence of that CVE, the earlier answer was left one card version behind and the

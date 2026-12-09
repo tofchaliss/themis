@@ -434,7 +434,11 @@ configuration. (6) User guide and FAQ links at the top right.
    an admin, or when auth is off). The old links `#/feeds`, `#/rebuild-policy`, `#/admin` open
    the same screens, now under Settings in the breadcrumb.
 3. **Rail**: 24 px icons in 48 px targets, 72 px wide; the eight everyday screens on top,
-   Settings at the bottom. The "opens the old GUI" marks are gone: every rail screen is here.
+   Settings at the bottom. Only `<main>` scrolls; it is `position: relative`, so an absolutely
+   placed element inside it (every `sr-only` label) stays in main's scroll box. Without that, a
+   label far down a long page (the Estate project cards) made the document taller than the
+   window, the browser scrolled the document to it, and the shell slid up over a grey band
+   (owner's screenshots, 2026-12-09). The "opens the old GUI" marks are gone: every rail screen is here.
 4. **Old GUI links** are gone from the top bar and the release page. `/old/` itself and the
    hand-off of an unknown hash route to it stay until G7.
 5. **Configuration editing** is not built (`GUI-CONFIG-EDIT-1`).
