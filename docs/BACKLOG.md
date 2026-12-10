@@ -558,6 +558,12 @@ three angles, and two of them proposed fixes that would not have worked.
   id. Registry has no read "release by id with its project and product names" that the page
   could use without walking the whole estate.
 
+- [ ] **Buildback SBOM beside the original** (id `REBUILD-BUILDBACK-1`, owner 2026-12-10,
+  feature, EDR-REBUILD-01 D48 PROPOSED). The SBOM of a rebuilt image is uploaded tagged as a
+  buildback, assessed apart from the original, and shown in the same release row. Without it a
+  good rebuild still looks vulnerable (`EV-CURRENT-SBOM-1`). Open: which SBOM counts once the
+  image ships. Built on the owner's go.
+
 - [ ] **Look at the build connection form on the VM** (id `GUI-BUILD-CONNECTION-CHECK-1`, from
   EDR-REBUILD-01 D47, 2026-11-30, verification). Registry migration 7, save and remove a
   connection for a product, a read-only key, and the connector taking a change without a
