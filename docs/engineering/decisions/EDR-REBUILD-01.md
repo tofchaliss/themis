@@ -1169,6 +1169,66 @@ warning. So both now accept http and https.
    connector with a fake Themis and the race detector, and the form.
 6. Not yet tried on the VM or against a real Jenkins. That is part of R6 (task 9.1).
 
+### D48 — The buildback SBOM sits beside the original, assessed apart (owner, 2026-12-10; PROPOSED)
+
+**Why.** After a rebuild the Jenkins job makes an SBOM of the new image and uploads it to the
+same release (D7). Today a release then holds two SBOMs, and the findings of the old one stay
+open (`EV-CURRENT-SBOM-1`). So a good rebuild still looks vulnerable and the loop counts it as
+failed. The owner's direction (2026-12-10): keep the rebuilt SBOM **along with** the original,
+assess both, and show them in the **same row** of the GUI. The upload is tagged as a
+"buildback" SBOM, so Themis knows the intention.
+
+**The owner's rules.**
+
+1. The original SBOM and its findings stay as they are. Nothing is withdrawn or replaced.
+2. The buildback SBOM is assessed on its own. Its findings never mix with the original's.
+3. The GUI shows both under one release row.
+4. The upload says what it is: a buildback, of which SBOM, from which rebuild request.
+
+**The proposed design.**
+
+1. **The upload.** The intake takes three new query parameters, all optional and set
+   together: `purpose=buildback`, `rebuild_of=<prior SBOM id>` and `intent_id=<rebuild
+   request id>`. The job already receives `THEMIS_PRIOR_SBOM_ID` and `THEMIS_INTENT_ID`. The
+   image reference (tag or digest) goes in `image`. A buildback must name an SBOM of the
+   release it is uploaded to; anything else is refused with its own reason.
+2. **Where it lives.** Every part of the pipeline (inventory, matching, findings, decisions,
+   posture) is keyed by release. Splitting it by SBOM inside one release would touch all of
+   it. Instead the buildback gets a **build of the release**: a Registry entry of kind
+   `buildback` under the release (`parent_release_id`, the intent id, the image reference,
+   the attempt). To the pipeline it is a release of its own, so it is matched and assessed
+   with no change to Knowledge or the finding model. It is never listed as a version of the
+   project.
+3. **What a person decided carries over as a proposal.** The roll-forward of
+   EDR-ROLLFORWARD-01 already proposes a person's decision from a sibling release of the same
+   project. A buildback is treated as such a sibling of its release, so a `not_affected` on
+   the original is proposed on the buildback and never copied silently.
+4. **Quiet until it counts.** Findings of a buildback start no SLA clock, open no ticket,
+   send no mail or Teams card, raise no PSIRT alert and do not count in the Overview or the
+   Estate totals. They are a candidate, not what customers run.
+5. **The loop judges the buildback.** The comparison of M2-8 for a rebuild request reads the
+   findings of that request's buildback: the targeted CVEs gone there means success.
+6. **One row in the GUI.** The release row (Estate, release page) shows "original: N open,
+   rebuilt: M open" with the image reference and the rebuild request, and opens either side.
+7. **Several attempts.** Each attempt that uploads makes its own buildback. The row shows the
+   newest; older ones stay in its history.
+
+**Open choice (asked 2026-12-10): when the rebuilt image ships, which SBOM counts.** Options:
+a person promotes it with a button (recommended: Themis cannot see a deployment), promotion
+on rebuild success, or never (both stay side by side, the original keeps driving SLA and
+alerts). On promotion the buildback's findings become the release's, the original is kept as
+history, and point 4 no longer applies.
+
+**What it does not change.** D7 (the job uploads, a build system closes nothing), D38
+(`submitted` is the counting point) and the connector. `EV-CURRENT-SBOM-1` stays open for an
+ordinary second upload that is not a buildback.
+
+**Size, to be confirmed in the tasks.** Registry: the build entry and its read (migration).
+Evidence: the three intake parameters. Governance: the quiet rule (SLA, delivery, PSIRT,
+totals) and the promotion. Communication: the comparison reads the buildback. GUI: the row.
+It touches the API and the domain model of three contexts, so it is built only on the
+owner's go, in steps.
+
 ## Choices for the owner
 
 | # | Choice | Assumed pick | State |
@@ -1184,6 +1244,7 @@ warning. So both now accept http and https.
 | 9 | Who may approve in mode `ask` | `admin` or the Product's key, with a named person (D22) | **answered 2026-11-27** |
 | 10 | A tag changed in the instant of an approval | accept the limit of D46 item 9; no second check | **answered 2026-11-27** |
 | 11 | Where the build settings are changed (D47) | in the GUI, per Product; the connector reads them and keeps only the token | **answered 2026-11-30** |
+| 12 | Which SBOM counts once a rebuilt image ships (D48) | a person promotes the buildback | open, asked 2026-12-10 |
 
 ## Order of work (proposed; each step alone, on the owner's go)
 
