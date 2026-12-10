@@ -5659,6 +5659,23 @@ release posture, fix-available and rebuild mails, so it could not go to a list o
    webhook intents only, and the next morning one mail intent `psirt-daily:<day>` to the new
    audience.
 
+### 26.1 VM check (2026-12-09 / 2026-12-10): PASSED
+
+1. Settings read on start: `psirt_audience="psirt" psirt_mail_at="08:00" psirt_mail_tz="Asia/Kolkata"`;
+   Communication migration 14 applied, not dirty.
+2. On the first start after the switch the mail of that day's slot (`psirt-daily:2026-12-09`) was
+   sent at once, covering the summaries sent before the switch: expected (reading 4).
+3. From then on the hourly summaries made Teams cards only (98 webhook intents, all delivered).
+4. At 08:04 IST on 2026-12-10 one mail `psirt-daily:2026-12-10` to `psirt` was recorded and
+   delivered: 2,967 ties over 42 releases, subject "Themis PSIRT daily: 2967 change(s) on 42
+   release(s), 2026-12-10".
+5. **Lesson:** the mail relay accepted the mail but the owner's PSIRT distribution list rejected
+   it, because it took no mail from the tool's sender. Themis showed `delivered`, which is all an
+   SMTP sender can know. The list was opened to the tool's mail, and the day's mail was sent again
+   by setting its intent back to `pending` (the API retry refuses a delivered intent). A new mail
+   audience that is a distribution list must accept mail from the relay before it is used.
+6. One release had 2,665 of the day's ties. Not traced here; the mail caps each release at 30 lines.
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing
