@@ -1213,11 +1213,12 @@ assess both, and show them in the **same row** of the GUI. The upload is tagged 
 7. **Several attempts.** Each attempt that uploads makes its own buildback. The row shows the
    newest; older ones stay in its history.
 
-**Open choice (asked 2026-12-10): when the rebuilt image ships, which SBOM counts.** Options:
-a person promotes it with a button (recommended: Themis cannot see a deployment), promotion
-on rebuild success, or never (both stay side by side, the original keeps driving SLA and
-alerts). On promotion the buildback's findings become the release's, the original is kept as
-history, and point 4 no longer applies.
+**The owner's choice (2026-12-10): a person promotes it.** Themis cannot see whether the
+rebuilt image was deployed, so a person says so with a "Use rebuilt SBOM" button on the
+release. On promotion the buildback's findings become the release's (SLA, tickets, mail,
+alerts and totals follow them), the original is kept as history, and point 4 no longer
+applies to that buildback. Promotion is a recorded act with its actor, like a decision.
+Rebuild success alone promotes nothing.
 
 **What it does not change.** D7 (the job uploads, a build system closes nothing), D38
 (`submitted` is the counting point) and the connector. `EV-CURRENT-SBOM-1` stays open for an
@@ -1244,7 +1245,7 @@ owner's go, in steps.
 | 9 | Who may approve in mode `ask` | `admin` or the Product's key, with a named person (D22) | **answered 2026-11-27** |
 | 10 | A tag changed in the instant of an approval | accept the limit of D46 item 9; no second check | **answered 2026-11-27** |
 | 11 | Where the build settings are changed (D47) | in the GUI, per Product; the connector reads them and keeps only the token | **answered 2026-11-30** |
-| 12 | Which SBOM counts once a rebuilt image ships (D48) | a person promotes the buildback | open, asked 2026-12-10 |
+| 12 | Which SBOM counts once a rebuilt image ships (D48) | a person promotes the buildback | **answered 2026-12-10** |
 
 ## Order of work (proposed; each step alone, on the owner's go)
 
