@@ -298,20 +298,57 @@ func BuildPayload(subject string, body []byte) []byte {
 	return append(out, body...)
 }
 
-// SplitPayload reads the envelope back. A payload with no `Subject:` line is returned whole as
-// the body with an empty subject — an N-M1a row, which a real sender refuses rather than
-// guessing a summary for.
+// payloadHTMLHeader marks a payload that also carries an HTML body: its value is the HTML's
+// length in bytes, and the HTML comes first in the body, the plain text after it.
+const payloadHTMLHeader = "X-Themis-HTML-Bytes: "
+
+// BuildHTMLPayload wraps a subject, a plain-text body and an HTML body: a mail sends both, the
+// text for a reader that shows no HTML. Every other reader of the payload sees the text only.
+func BuildHTMLPayload(subject string, text, html []byte) []byte {
+	if len(html) == 0 {
+		return BuildPayload(subject, text)
+	}
+	one := strings.Join(strings.Fields(subject), " ")
+	out := make([]byte, 0, len(payloadSubjectHeader)+len(one)+len(payloadHTMLHeader)+24+len(html)+len(text))
+	out = append(out, payloadSubjectHeader...)
+	out = append(out, one...)
+	out = append(out, '\n')
+	out = append(out, payloadHTMLHeader...)
+	out = append(out, strconv.Itoa(len(html))...)
+	out = append(out, '\n', '\n')
+	out = append(out, html...)
+	return append(out, text...)
+}
+
+// SplitPayload reads the envelope back: the subject and the plain-text body. A payload with no
+// `Subject:` line is returned whole as the body with an empty subject — an N-M1a row, which a
+// real sender refuses rather than guessing a summary for.
 func SplitPayload(payload []byte) (subject string, body []byte) {
+	subject, body, _ = SplitHTMLPayload(payload)
+	return subject, body
+}
+
+// SplitHTMLPayload reads the envelope back with its HTML body, nil when it carries none.
+func SplitHTMLPayload(payload []byte) (subject string, text, html []byte) {
 	s := string(payload)
 	if !strings.HasPrefix(s, payloadSubjectHeader) {
-		return "", payload
+		return "", payload, nil
 	}
 	rest := s[len(payloadSubjectHeader):]
 	i := strings.Index(rest, "\n\n")
 	if i < 0 {
-		return strings.TrimSpace(rest), nil
+		return strings.TrimSpace(rest), nil, nil
 	}
-	return rest[:i], []byte(rest[i+2:])
+	head, body := rest[:i], rest[i+2:]
+	subject, extra, found := strings.Cut(head, "\n")
+	if !found || !strings.HasPrefix(extra, payloadHTMLHeader) {
+		return head, []byte(body), nil
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(extra, payloadHTMLHeader))
+	if err != nil || n < 0 || n > len(body) {
+		return subject, []byte(body), nil
+	}
+	return subject, []byte(body[n:]), []byte(body[:n])
 }
 
 // PayloadDigest content-addresses a materialized payload (lowercase hex SHA-256). It is what

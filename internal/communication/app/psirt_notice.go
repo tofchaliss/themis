@@ -164,6 +164,7 @@ type PSIRTDigest struct {
 	dailyAt   int
 	loc       *time.Location
 	lastDaily time.Time
+	news      PSIRTNewCVEReader // the untied part of the daily mail; nil = left out
 }
 
 // notificationPSIRTDaily marks the daily PSIRT mail.
@@ -175,7 +176,6 @@ const (
 	SnapshotPSIRTDailyFrom     = "psirt_daily_from"     // RFC 3339, the window's start (excluded)
 	SnapshotPSIRTDailyTo       = "psirt_daily_to"       // RFC 3339, the window's end (included)
 	SnapshotPSIRTDailyReleases = "psirt_daily_releases" // releases in the mail
-	SnapshotPSIRTDailySections = "psirt_daily_sections" // one block per release, "\n"-separated
 )
 
 // IsPSIRTDailyNotification reports whether this mail is the daily PSIRT mail.
@@ -289,10 +289,14 @@ func (d *PSIRTDigest) runDaily(ctx context.Context, now time.Time) (int, error) 
 	if err != nil {
 		return 0, fmt.Errorf("read sent PSIRT notices: %w", err)
 	}
-	if len(rows) > 0 {
+	part, news := d.newCVEPart(ctx, from, slot)
+	if len(rows) > 0 || news > 0 {
 		day := slot.Format("2006-01-02")
 		origin := "psirt-daily:" + day
 		snap := psirtDailySnapshot(rows)
+		for k, v := range part {
+			snap[k] = v
+		}
 		snap[SnapshotPSIRTDailyDay] = day
 		snap[SnapshotPSIRTDailyFrom] = from.UTC().Format(time.RFC3339)
 		snap[SnapshotPSIRTDailyTo] = slot.UTC().Format(time.RFC3339)
@@ -498,8 +502,8 @@ func PSIRTLine(n PSIRTNotice) string {
 
 func words(status string) string { return strings.ReplaceAll(status, "_", " ") }
 
-// psirtDailySnapshot is what the daily mail says: the counts over every release, then one block
-// per release (its name and counts, then its lines, capped like a summary).
+// psirtDailySnapshot is what the daily mail says: the counts over every release, then one table
+// per release, in the order of the store (by release name).
 func psirtDailySnapshot(rows []PSIRTNotice) map[string]string {
 	var order []string
 	byRelease := map[string][]PSIRTNotice{}
@@ -510,22 +514,10 @@ func psirtDailySnapshot(rows []PSIRTNotice) map[string]string {
 		byRelease[n.ReleaseID] = append(byRelease[n.ReleaseID], n)
 	}
 	total := psirtSnapshot(rows, "")
-	var b strings.Builder
-	for i, rel := range order {
+	tables := make([]PSIRTReleaseTable, 0, len(order))
+	for _, rel := range order {
 		group := byRelease[rel]
-		s := psirtSnapshot(group, "")
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		fmt.Fprintf(&b, "%s: %s change(s): %s new match(es), %s by a confirmed name, %s verdict(s) got worse, %s sent again\n",
-			firstNonBlank(strings.TrimSpace(group[0].ReleaseLabel), "release "+rel),
-			s[SnapshotPSIRTCount], s[SnapshotPSIRTMatches], s[SnapshotPSIRTConfirmed], s[SnapshotPSIRTEscalations], s[SnapshotPSIRTToldAgain])
-		for _, line := range strings.Split(s[SnapshotPSIRTLines], "\n") {
-			b.WriteString("  " + line + "\n")
-		}
-		if len(group) > PSIRTSummaryLineLimit {
-			fmt.Fprintf(&b, "  ... and %d more on the release's PSIRT page\n", len(group)-PSIRTSummaryLineLimit)
-		}
+		tables = append(tables, psirtReleaseTable(firstNonBlank(strings.TrimSpace(group[0].ReleaseLabel), "release "+rel), group))
 	}
 	return map[string]string{
 		SnapshotPSIRTCount:         total[SnapshotPSIRTCount],
@@ -534,6 +526,6 @@ func psirtDailySnapshot(rows []PSIRTNotice) map[string]string {
 		SnapshotPSIRTEscalations:   total[SnapshotPSIRTEscalations],
 		SnapshotPSIRTToldAgain:     total[SnapshotPSIRTToldAgain],
 		SnapshotPSIRTDailyReleases: strconv.Itoa(len(order)),
-		SnapshotPSIRTDailySections: strings.TrimRight(b.String(), "\n"),
+		SnapshotPSIRTDailyTable:    encodeTables(tables),
 	}
 }

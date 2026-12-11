@@ -769,3 +769,38 @@ func TestMailConfigDefaults(t *testing.T) {
 		t.Errorf("err = %v, want the default submission port", err)
 	}
 }
+
+// A payload with an HTML body (the daily PSIRT mail's tables, owner's choice 2026-12-11) goes out
+// as multipart/alternative: plain text first, HTML second, one boundary named by the intent id.
+func TestRealMailDelivererSendsHTMLAsAlternative(t *testing.T) {
+	srv := newTestSMTP(t)
+	h := newHarness(t, testConfig())
+	mail, err := delivery.NewRealMailDeliverer(mailConfig(srv.port()), h.logger)
+	if err != nil {
+		t.Fatalf("configure: %v", err)
+	}
+	h.withDeliverers(testConfig(), map[app.IntentType]delivery.IntentDeliverer{app.IntentEmail: mail})
+	payload := app.BuildHTMLPayload("PSIRT daily", []byte("plain table\n"), []byte("<table><tr><td>CVE-1</td></tr></table>\n"))
+	id := h.seedIntent(t, h.pending(app.IntentEmail, "security-decisions", payload))
+	if n := h.runOnce(t); n != 1 {
+		t.Fatalf("delivered %d, want 1", n)
+	}
+	data := srv.only(t).data
+	boundary := "themis-" + id
+	for _, want := range []string{
+		"Subject: PSIRT daily",
+		`Content-Type: multipart/alternative; boundary="` + boundary + `"`,
+		"--" + boundary + "\nContent-Type: text/plain; charset=utf-8",
+		"plain table",
+		"--" + boundary + "\nContent-Type: text/html; charset=utf-8",
+		"<table><tr><td>CVE-1</td></tr></table>",
+		"--" + boundary + "--",
+	} {
+		if !strings.Contains(data, want) {
+			t.Errorf("message is missing %q:\n%s", want, data)
+		}
+	}
+	if strings.Index(data, "text/plain; charset") > strings.Index(data, "text/html") {
+		t.Error("the HTML part must come after the plain text")
+	}
+}

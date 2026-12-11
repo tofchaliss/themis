@@ -5659,6 +5659,63 @@ release posture, fix-available and rebuild mails, so it could not go to a list o
    webhook intents only, and the next morning one mail intent `psirt-daily:<day>` to the new
    audience.
 
+### 26.1 VM check (2026-12-09 / 2026-12-10): PASSED
+
+1. Settings read on start: `psirt_audience="psirt" psirt_mail_at="08:00" psirt_mail_tz="Asia/Kolkata"`;
+   Communication migration 14 applied, not dirty.
+2. On the first start after the switch the mail of that day's slot (`psirt-daily:2026-12-09`) was
+   sent at once, covering the summaries sent before the switch: expected (reading 4).
+3. From then on the hourly summaries made Teams cards only (98 webhook intents, all delivered).
+4. At 08:04 IST on 2026-12-10 one mail `psirt-daily:2026-12-10` to `psirt` was recorded and
+   delivered: 2,967 ties over 42 releases, subject "Themis PSIRT daily: 2967 change(s) on 42
+   release(s), 2026-12-10".
+5. **Lesson:** the mail relay accepted the mail but the owner's PSIRT distribution list rejected
+   it, because it took no mail from the tool's sender. Themis showed `delivered`, which is all an
+   SMTP sender can know. The list was opened to the tool's mail, and the day's mail was sent again
+   by setting its intent back to `pending` (the API retry refuses a delivered intent). A new mail
+   audience that is a distribution list must accept mail from the relay before it is used.
+6. One release had 2,665 of the day's ties. Not traced here; the mail caps each release at 30 lines.
+
+### 26.2 Tables per release and new CVEs tied to nothing (2026-12-11)
+
+The owner found the daily mail hard to read (one line per tie, the component and its version
+inside a sentence) and asked two things on 2026-12-11: a table per release with the CVE, the
+component and the component's version as columns; and the latest CVEs Themis found that are tied
+to none of the releases. On the card the owner chose the floor "Critical and High".
+
+1. **A table per release.** Columns: CVE, Component, Version, Verdict. The component and its
+   version are read from the stored tie's evidence (the purl: name after the last `/`, version
+   after the last `@`; other evidence: its first word, no version). Rows with the same CVE,
+   version and verdict are merged and list their component names together (for example
+   `glibc, glibc-common`), sorted by CVE, version, verdict. At most 50 rows per release; the rest
+   is counted ("... and N more row(s)"). The verdict reads: the version-range answer of a match
+   ("affected", "not affected", "cannot tell"), "now X (was Y)" for a verdict that got worse,
+   "tied by name, not judged" for a candidate, with "; sent again" when an admin re-announced.
+2. **HTML and plain text.** The mail is sent as `multipart/alternative`: the plain text first
+   (same rows, `CVE | component | version | verdict`), the HTML second (inline-styled tables, every
+   value escaped). The intent payload carries both: an optional header line
+   `X-Themis-HTML-Bytes: N` after the subject says the first N bytes of the body are the HTML. A
+   payload without that line is read as before; any other sender (Jira, webhook) sees the text
+   only. Only the daily PSIRT mail sets it.
+3. **New CVEs tied to nothing.** A second part lists the CVEs published in the mail's day at
+   High or above (a score, or a vendor's word when no source scores it: section 17, O14) with no
+   match to any component. It is read from Knowledge's PSIRT alert
+   (`GET /psirt/alerts?min_severity=high&window=published`, alerts with no `matches`) by a new
+   Communication read client (`THEMIS_KNOWLEDGE_URL`, default `http://localhost:8085`, key
+   `THEMIS_API_KEY`, read scope). Columns: CVE, Severity, Score, Published, Summary (one line, at
+   most 200 characters); highest score first; at most 100, the rest counted. "Tied to nothing"
+   means no component name matched: a person may still find a product affected; the mail says so.
+4. **A failed read is said, never hidden.** If Knowledge cannot be read, or answers that it could
+   not read the estate (`estate_unavailable`, when every CVE would look untied), the part says
+   "This part is missing: ..." and the reason. It never reads as "none". A day with no tie but
+   with new untied CVEs still sends the mail; the subject then adds ", K new untied CVE(s)".
+5. **No migration, no event change.** Only the Communication node changes. Only the daily mail
+   (section 26 item 3) has the second part; with `THEMIS_COMMUNICATION_PSIRT_MAIL_AT` empty, the
+   per-summary mail is unchanged.
+6. **VM check:** pull, build, restart Communication; read the startup line (`knowledge_url=`);
+   the next morning's mail shows the tables and the untied part. To see it at once, the day's
+   mail intent can be set back to `pending` and its payload rendered again (block in the thread).
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing
