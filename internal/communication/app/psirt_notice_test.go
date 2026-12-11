@@ -543,10 +543,16 @@ func TestPSIRTDigest_DailyMail(t *testing.T) {
 		s[app.SnapshotPSIRTDailyFrom] != "2026-10-02T02:30:00Z" || s[app.SnapshotPSIRTDailyTo] != "2026-10-03T02:30:00Z" {
 		t.Fatalf("daily mail = %+v", mail)
 	}
-	sections := s[app.SnapshotPSIRTDailySections]
-	if !strings.HasPrefix(sections, "P1 / alpha v1.0: 2 change(s): 1 new match(es), 0 by a confirmed name, 1 verdict(s) got worse, 0 sent again\n  CVE-1: matched") ||
-		!strings.Contains(sections, "\n\nP1 / beta v2.0: 1 change(s)") || !strings.Contains(sections, "  CVE-9: tied by a confirmed name") {
-		t.Fatalf("sections = %q", sections)
+	tables := app.DecodePSIRTTables(s[app.SnapshotPSIRTDailyTable])
+	want := []app.PSIRTReleaseTable{
+		{Release: "P1 / alpha v1.0", Changes: 2, Rows: []app.PSIRTTableRow{
+			{CVE: "CVE-1", Components: "x", Version: "1", Verdict: "affected"},
+			{CVE: "CVE-2", Components: "x", Version: "1", Verdict: "now affected (was not affected)"}}},
+		{Release: "P1 / beta v2.0", Changes: 1, Rows: []app.PSIRTTableRow{
+			{CVE: "CVE-9", Components: "x", Version: "1", Verdict: "tied by name, not judged"}}},
+	}
+	if fmt.Sprint(tables) != fmt.Sprint(want) {
+		t.Fatalf("tables = %+v", tables)
 	}
 	// A restart (a new digest) in the same slot: the mail is keyed on the day, so not twice.
 	again := app.NewPSIRTDigest(ps, svc, ident, &intentIDs{}, clock, 0).WithDailyMail(8, 0, ist)
@@ -583,7 +589,7 @@ func TestPSIRTDigest_DailyMailErrors(t *testing.T) {
 	intents.err = nil
 	p, err := d.Run(ctx)
 	if err != nil || p.DailyMail != 1 || len(intents.created) != 1 || intents.created[0].Destination != "security-decisions" ||
-		!strings.Contains(intents.created[0].Snapshot[app.SnapshotPSIRTDailySections], "release rel-1: 1 change(s)") {
+		app.DecodePSIRTTables(intents.created[0].Snapshot[app.SnapshotPSIRTDailyTable])[0].Release != "release rel-1" {
 		t.Fatalf("retry = %+v %v %+v", p, err, intents.created)
 	}
 	if _, err := intentSvc(newIntentStore(), app.DeliveryIntentConfig{}).EnqueuePSIRTDailyMail(ctx, app.IntentLineage{}, " ", nil); !errors.Is(err, app.ErrNoSubject) {
@@ -597,7 +603,7 @@ func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
 	ctx := context.Background()
 	clock := &psirtClock{now: time.Date(2026, 10, 3, 7, 0, 0, 0, time.UTC)}
 	ps := newPSIRTStore()
-	for i := 0; i < app.PSIRTSummaryLineLimit+2; i++ {
+	for i := 0; i < app.PSIRTDailyRowLimit+2; i++ {
 		n := notice(fmt.Sprintf("e%02d", i), "rel-1", fmt.Sprintf("CVE-%d", i), "match", "match")
 		n.ReleaseLabel, n.SentAt = "P1 / alpha v1.0", time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
 		ps.rows = append(ps.rows, n)
@@ -606,11 +612,153 @@ func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
 	intents := newIntentStore()
 	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, time.UTC)
 	p, err := d.Run(ctx)
-	if err != nil || p.DailyMail != app.PSIRTSummaryLineLimit+2 || len(intents.created) != 1 {
+	if err != nil || p.DailyMail != app.PSIRTDailyRowLimit+2 || len(intents.created) != 1 {
 		t.Fatalf("run = %+v %v", p, err)
 	}
 	s := intents.created[0].Snapshot
-	if s[app.SnapshotPSIRTDailyDay] != "2026-10-02" || !strings.HasSuffix(s[app.SnapshotPSIRTDailySections], "  ... and 2 more on the release's PSIRT page") {
+	if tb := app.DecodePSIRTTables(s[app.SnapshotPSIRTDailyTable]); s[app.SnapshotPSIRTDailyDay] != "2026-10-02" ||
+		len(tb) != 1 || len(tb[0].Rows) != app.PSIRTDailyRowLimit || tb[0].More != 2 || tb[0].Changes != app.PSIRTDailyRowLimit+2 {
 		t.Fatalf("snapshot = %+v", s)
+	}
+}
+
+// The table reads the component and its version from the evidence: a purl gives both (escaped
+// parts read back), other evidence its first word; rows merge by CVE, version and verdict.
+func TestPSIRTComponentOfAndTable(t *testing.T) {
+	for _, c := range []struct{ in, name, version string }{
+		{"pkg:rpm/rocky/glibc-common@2.28-251.el8_10.40?arch=x86_64&distro=rocky-8.10 matched by the engine", "glibc-common", "2.28-251.el8_10.40"},
+		{"pkg:golang/stdlib@v1.26.4 matched by the engine", "stdlib", "v1.26.4"},
+		{"pkg:npm/%40scope/a%2Bb@1.0.0#sub tied on rung 2 by x", "a+b", "1.0.0"},
+		{"pkg:generic/noversion", "noversion", ""},
+		{"openssl tied on rung 4 by redhat:openssl", "openssl", ""},
+		{"pkg:generic/bad%zz@1", "bad%zz", "1"},
+		{"", "", ""},
+	} {
+		if n, v := app.PSIRTComponentOf(c.in); n != c.name || v != c.version {
+			t.Errorf("%q = %q %q", c.in, n, v)
+		}
+	}
+	ev := func(id, cve, purl string) app.PSIRTNotice {
+		n := notice(id, "rel-1", cve, "match", "match")
+		n.Evidence = purl + " matched by the engine"
+		return n
+	}
+	again := ev("e4", "CVE-1", "pkg:rpm/rocky/glibc@2.28?distro=rocky-8.9")
+	again.Reannounced = true
+	name := notice("e5", "rel-1", "CVE-0", "candidate", "candidate:3")
+	name.Evidence = ""
+	clock := &psirtClock{now: time.Date(2026, 10, 3, 8, 5, 0, 0, time.UTC)}
+	ps := newPSIRTStore()
+	for _, n := range []app.PSIRTNotice{ev("e1", "CVE-1", "pkg:rpm/rocky/glibc@2.28?distro=rocky-8.10"),
+		ev("e2", "CVE-1", "pkg:rpm/rocky/glibc-common@2.28?distro=rocky-8.10"),
+		ev("e3", "CVE-1", "pkg:rpm/rocky/glibc@2.28?distro=rocky-8.9"), again, name, ev("e6", "CVE-1", "pkg:rpm/rocky/glibc@2.27")} {
+		n.SentAt, n.ReleaseLabel = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC), "R"
+		ps.rows = append(ps.rows, n)
+		ps.sent[n.EventID] = "d"
+	}
+	intents := newIntentStore()
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, time.UTC)
+	if _, err := d.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := app.DecodePSIRTTables(intents.created[0].Snapshot[app.SnapshotPSIRTDailyTable])
+	want := []app.PSIRTTableRow{
+		{CVE: "CVE-0", Verdict: "tied by name, not judged"},
+		{CVE: "CVE-1", Components: "glibc", Version: "2.27", Verdict: "affected"},
+		{CVE: "CVE-1", Components: "glibc, glibc-common", Version: "2.28", Verdict: "affected"},
+		{CVE: "CVE-1", Components: "glibc", Version: "2.28", Verdict: "affected; sent again"},
+	}
+	if len(got) != 1 || got[0].Changes != 6 || fmt.Sprint(got[0].Rows) != fmt.Sprint(want) {
+		t.Fatalf("table = %+v", got)
+	}
+	if app.DecodePSIRTTables("not json") != nil {
+		t.Fatal("bad json read as tables")
+	}
+}
+
+// fakeNews is the Knowledge read of new CVEs no release is tied to.
+type fakeNews struct {
+	list     []app.PSIRTNewCVE
+	err      error
+	from, to time.Time
+}
+
+func (f *fakeNews) NewUntiedCVEs(_ context.Context, from, to time.Time) ([]app.PSIRTNewCVE, error) {
+	f.from, f.to = from, to
+	return f.list, f.err
+}
+
+// The untied part (owner's choice 2026-12-11, "Critical and High"): a day with no ties but new
+// untied CVEs still sends the mail; the list is capped; a failed read says so and never reads as
+// "nothing new"; a day with neither sends nothing.
+func TestPSIRTDigest_DailyMailNewCVEs(t *testing.T) {
+	ctx := context.Background()
+	slot := time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC)
+	var many []app.PSIRTNewCVE
+	for i := 0; i < app.PSIRTDailyNewLimit+3; i++ {
+		many = append(many, app.PSIRTNewCVE{CVE: fmt.Sprintf("CVE-%03d", i), Severity: "HIGH", Score: 7.5, Published: slot.Add(-time.Hour)})
+	}
+	news := &fakeNews{list: many}
+	intents := newIntentStore()
+	clock := &psirtClock{now: slot.Add(5 * time.Minute)}
+	d := app.NewPSIRTDigest(newPSIRTStore(), intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).
+		WithDailyMail(8, 0, time.UTC).WithNewCVEs(news)
+	p, err := d.Run(ctx)
+	if err != nil || p.DailyMail != 0 || len(intents.created) != 1 {
+		t.Fatalf("run = %+v %v (%d intents)", p, err, len(intents.created))
+	}
+	if !news.from.Equal(slot.AddDate(0, 0, -1)) || !news.to.Equal(slot) {
+		t.Fatalf("window = %v..%v", news.from, news.to)
+	}
+	s := intents.created[0].Snapshot
+	if got := app.DecodePSIRTNewCVEs(s[app.SnapshotPSIRTDailyNew]); len(got) != app.PSIRTDailyNewLimit || got[0].CVE != "CVE-000" ||
+		s[app.SnapshotPSIRTDailyNewMore] != "3" || s[app.SnapshotPSIRTDailyNewNote] != "" {
+		t.Fatalf("snapshot = %v", s)
+	}
+	if app.DecodePSIRTNewCVEs("not json") != nil {
+		t.Fatal("bad json read as CVEs")
+	}
+
+	// Next day: the read fails and no tie was sent, so no mail; with a tie the mail goes and the
+	// part says why it is missing.
+	clock.now = clock.now.AddDate(0, 0, 1)
+	news.list, news.err = nil, errors.New("knowledge down")
+	if _, err := d.Run(ctx); err != nil || len(intents.created) != 1 {
+		t.Fatalf("failed read alone sent a mail: %v %d", err, len(intents.created))
+	}
+	ps := newPSIRTStore()
+	n := notice("e1", "rel-1", "CVE-1", "match", "match")
+	n.SentAt = clock.now.Add(-time.Hour)
+	ps.rows = append(ps.rows, n)
+	ps.sent[n.EventID] = "d"
+	again := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).
+		WithDailyMail(8, 0, time.UTC).WithNewCVEs(news)
+	if _, err := again.Run(ctx); err != nil || len(intents.created) != 2 {
+		t.Fatalf("run = %v %d", err, len(intents.created))
+	}
+	s = intents.created[1].Snapshot
+	if s[app.SnapshotPSIRTDailyNewNote] != "could not be read from Knowledge: knowledge down" || s[app.SnapshotPSIRTDailyNew] != "" {
+		t.Fatalf("snapshot = %v", s)
+	}
+}
+
+// A payload with an HTML body keeps the text for every reader that is not a mail.
+func TestHTMLPayloadRoundTrip(t *testing.T) {
+	p := app.BuildHTMLPayload("  a \n subject ", []byte("text\n"), []byte("<p>x</p>\n"))
+	subject, text, html := app.SplitHTMLPayload(p)
+	if subject != "a subject" || string(text) != "text\n" || string(html) != "<p>x</p>\n" {
+		t.Fatalf("split = %q %q %q", subject, text, html)
+	}
+	if s, b := app.SplitPayload(p); s != "a subject" || string(b) != "text\n" {
+		t.Fatalf("plain split = %q %q", s, b)
+	}
+	if string(app.BuildHTMLPayload("s", []byte("t"), nil)) != string(app.BuildPayload("s", []byte("t"))) {
+		t.Fatal("no HTML must build the plain payload")
+	}
+	// A length the body cannot hold, or no number at all, reads the whole body as text.
+	for _, bad := range []string{"Subject: s\nX-Themis-HTML-Bytes: 99\n\nshort", "Subject: s\nX-Themis-HTML-Bytes: x\n\nshort"} {
+		if s, text, html := app.SplitHTMLPayload([]byte(bad)); s != "s" || string(text) != "short" || html != nil {
+			t.Fatalf("%q = %q %q %q", bad, s, text, html)
+		}
 	}
 }

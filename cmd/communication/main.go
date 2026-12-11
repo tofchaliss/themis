@@ -25,6 +25,7 @@ import (
 	"github.com/themis-project/themis/internal/communication/adapters/delivery"
 	commhttp "github.com/themis-project/themis/internal/communication/adapters/http"
 	"github.com/themis-project/themis/internal/communication/adapters/inbound"
+	knowclient "github.com/themis-project/themis/internal/communication/adapters/knowledge"
 	"github.com/themis-project/themis/internal/communication/adapters/store"
 	"github.com/themis-project/themis/internal/communication/adapters/wiring"
 	"github.com/themis-project/themis/internal/kernel/event"
@@ -41,6 +42,7 @@ type config struct {
 	dbPoolMax      int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
 	addr           string // THEMIS_COMMUNICATION_ADDR — listen address (default ":8084").
 	governanceURL  string // THEMIS_GOVERNANCE_URL — Governance read-API base URL (default "http://localhost:8083").
+	knowledgeURL   string // THEMIS_KNOWLEDGE_URL — Knowledge read-API base URL, read for the daily PSIRT mail's new CVEs no release is tied to (EDR-PSIRT-02 section 26; default "http://localhost:8085").
 	registryURL    string // THEMIS_REGISTRY_URL — Registry read-API base URL (release rollups' name chain, D13.4 fail-closed; default "http://localhost:8082").
 	readAPIKey     string // THEMIS_API_KEY — sent as X-API-Key on the Governance and Registry READS above. Required on an estate with THEMIS_AUTH_REQUIRED=1, where an unauthenticated read answers 401 and the remediation-ticket intent is never recorded. A READ-SCOPED key is enough: this node writes to neither. Empty = reads are unauthenticated (auth-off dev). Same variable name the Dashboard proxy and the Intelligence node use. TRIMMED at read time (as well as inside each client): a key pasted into an env file or a unit arrives with whitespace the operator cannot see, and what this node passes on — and reports as set — should be the key itself, not a key plus a newline that only the clients know to strip.
 	migrate        bool   // THEMIS_COMMUNICATION_MIGRATE=1 — apply the communication migrations on startup.
@@ -70,6 +72,7 @@ func loadConfig() config {
 		addr:           envDefault("THEMIS_COMMUNICATION_ADDR", ":8084"),
 		governanceURL:  envDefault("THEMIS_GOVERNANCE_URL", "http://localhost:8083"),
 		registryURL:    envDefault("THEMIS_REGISTRY_URL", "http://localhost:8082"),
+		knowledgeURL:   envDefault("THEMIS_KNOWLEDGE_URL", "http://localhost:8085"),
 		readAPIKey:     strings.TrimSpace(os.Getenv("THEMIS_API_KEY")),
 		migrate:        os.Getenv("THEMIS_COMMUNICATION_MIGRATE") == "1",
 		devPurge:       os.Getenv("THEMIS_COMMUNICATION_DEV_PURGE") == "1",
@@ -124,6 +127,7 @@ func main() {
 
 	comm := wiring.Wire(pool, cfg.governanceURL, cfg.registryURL, cfg.readAPIKey,
 		delivery.NewLogDeliverer(logger.Component("delivery")), delivery.PassThroughRedactor{}, publisher)
+	comm.PSIRTNew = knowclient.NewClient(cfg.knowledgeURL, nil).WithAPIKey(cfg.readAPIKey)
 
 	// Whether the read seams carry a credential is the difference between a working pipeline and a
 	// 401 loop on an auth-enabled estate, so it is said once at startup — as a BOOLEAN. The key
@@ -131,6 +135,7 @@ func main() {
 	logger.Info("governance/registry read seams",
 		observability.String("governance_url", cfg.governanceURL),
 		observability.String("registry_url", cfg.registryURL),
+		observability.String("knowledge_url", cfg.knowledgeURL),
 		observability.Bool("api_key_set", cfg.readAPIKey != ""))
 
 	go workerLoop(comm, logger.Component("worker"))

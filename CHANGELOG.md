@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **GUI: clearer project rename** (EDR-KERNEL-01 D5). The Estate Rename card shows the current
   name, an empty box for the new name, says why the button is off, and asks "<old> will be
   renamed to <new>" before it renames.
+- **Communication: daily PSIRT mail as tables, plus new CVEs tied to nothing** (EDR-PSIRT-02
+  26.2; no migration). One table per release (CVE, Component, Version, Verdict), sent as HTML
+  with a plain-text copy; a second part lists the day's new High/Critical CVEs that no release is
+  tied to, read from Knowledge's PSIRT alert (`THEMIS_KNOWLEDGE_URL`). A failed read is stated.
 - **Communication: PSIRT mail to its own list, once a day** (EDR-PSIRT-02 section 26; Communication
   migration 14). `THEMIS_COMMUNICATION_PSIRT_AUDIENCE` (empty = the evaluation audience);
   `THEMIS_COMMUNICATION_PSIRT_MAIL_AT=HH:MM` + `_PSIRT_MAIL_TZ` send one mail a day with every

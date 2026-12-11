@@ -57,6 +57,9 @@ type Communication struct {
 	// Identity is the Registry name chain, carried for the same reason: a ticket or a mail
 	// names the product, project and version, not three UUIDs (owner ask 2026-10-21).
 	Identity app.ReleaseIdentityReader
+	// PSIRTNew is Knowledge's PSIRT alert read, for the daily PSIRT mail's list of new CVEs no
+	// release is tied to (EDR-PSIRT-02 section 26). Nil leaves that part out.
+	PSIRTNew app.PSIRTNewCVEReader
 }
 
 // Wire builds the Communication components over the given pool, Governance read-API base
@@ -179,6 +182,9 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 		logger.Error("PSIRT daily mail setting refused: a mail goes with every summary", observability.Err(err))
 	} else if ok {
 		psirt.WithDailyMail(h, m, loc)
+		if comm.PSIRTNew != nil {
+			psirt.WithNewCVEs(comm.PSIRTNew)
+		}
 	}
 	comm.Consumer.WithPSIRTDigest(psirt)
 	if comm.API != nil {

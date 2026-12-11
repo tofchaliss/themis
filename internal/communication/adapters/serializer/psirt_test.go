@@ -110,28 +110,55 @@ func TestRenderWebhook_PSIRTCase(t *testing.T) {
 	}
 }
 
-// The one PSIRT mail of a day (owner's choice 2026-12-09): counts over every release, then a
-// block per release.
+// The one PSIRT mail of a day (owner's choices 2026-12-09 and 2026-12-11): counts over every
+// release, a table per release (CVE, component, version, verdict), then the new CVEs at High or
+// above that no release is tied to. The mail carries a plain-text and an HTML body.
 func TestRenderPSIRTDailyEmail(t *testing.T) {
+	tables := `[{"release":"P1 / alpha v1.0","changes":3,"rows":[{"cve":"CVE-1","components":"openssl, libssl","version":"3.0.7","verdict":"in range"},{"cve":"CVE-2","components":"<b>x</b>","version":"","verdict":"cannot tell"}],"more":1}]`
+	news := `[{"cve":"CVE-9","severity":"CRITICAL","score":9.8,"published":"2026-12-10T01:00:00Z","summary":"heap & stack"},{"cve":"CVE-8","severity":"HIGH","score":0,"published":"2026-12-10T01:00:00Z","summary":""}]`
 	in := app.Intent{Type: app.IntentEmail, Snapshot: map[string]string{"notification": "psirt_daily",
-		app.SnapshotPSIRTDailyDay: "2026-12-10", app.SnapshotPSIRTDailyReleases: "2", app.SnapshotPSIRTCount: "3",
+		app.SnapshotPSIRTDailyDay: "2026-12-10", app.SnapshotPSIRTDailyReleases: "1", app.SnapshotPSIRTCount: "3",
 		app.SnapshotPSIRTMatches: "2", app.SnapshotPSIRTDailyFrom: "2026-12-09T02:30:00Z", app.SnapshotPSIRTDailyTo: "2026-12-10T02:30:00Z",
-		app.SnapshotPSIRTDailySections: "P1 / alpha v1.0: 2 change(s)\n  CVE-1: matched\n\nP1 / beta v2.0: 1 change(s)\n  CVE-9: matched"}}
+		app.SnapshotPSIRTDailyTable: tables, app.SnapshotPSIRTDailyNew: news, app.SnapshotPSIRTDailyNewMore: "1"}}
 	payload, err := serializer.NewOutwardRenderer(nil).RenderIntentPayload(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	subject, body := app.SplitPayload(payload)
-	if subject != "Themis PSIRT daily: 3 change(s) on 2 release(s), 2026-12-10" {
+	subject, body, htmlBody := app.SplitHTMLPayload(payload)
+	if subject != "Themis PSIRT daily: 3 change(s) on 1 release(s), 2026-12-10, 3 new untied CVE(s)" {
 		t.Fatalf("subject = %q", subject)
 	}
-	for _, want := range []string{"Releases:", "New matches:", "From (UTC):", "By release\nP1 / alpha v1.0: 2 change(s)", "  CVE-9: matched", serializer.PSIRTLimit} {
+	for _, want := range []string{"Releases:", "New matches:", "From (UTC):", "P1 / alpha v1.0: 3 change(s)",
+		"  CVE-1 | openssl, libssl | 3.0.7 | in range", "  CVE-2 | <b>x</b> | - | cannot tell", "1 more row(s)",
+		"tied to none of your releases", "  CVE-9 | CRITICAL | 9.8 | 2026-12-10 | heap & stack", "  CVE-8 | HIGH | - | 2026-12-10 | -",
+		"and 1 more on the PSIRT alert page", serializer.PSIRTLimit} {
 		if !strings.Contains(string(body), want) {
-			t.Errorf("body lacks %q:\n%s", want, body)
+			t.Errorf("text lacks %q:\n%s", want, body)
 		}
 	}
-	subject, body = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{}})
-	if subject != "Themis PSIRT daily: 0 change(s) on 0 release(s), today" || strings.Contains(string(body), "By release") {
-		t.Errorf("bare = %q\n%s", subject, body)
+	for _, want := range []string{"<th", ">CVE</th>", ">Component</th>", ">Version</th>", ">Verdict</th>", "&lt;b&gt;x&lt;/b&gt;",
+		"heap &amp; stack", ">9.8</td>", "1 more row(s)", "1 more on the PSIRT alert page", "Published in this day."} {
+		if !strings.Contains(string(htmlBody), want) {
+			t.Errorf("html lacks %q:\n%s", want, htmlBody)
+		}
+	}
+	if strings.Contains(string(htmlBody), "<b>x</b>") {
+		t.Error("html not escaped")
+	}
+
+	// The part was asked but Knowledge could not be read: it says so, in both bodies.
+	_, text, h := serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{app.SnapshotPSIRTDailyNewNote: "down"}})
+	if !strings.Contains(string(text), "This part is missing: down.") || !strings.Contains(string(h), "This part is missing: down.") {
+		t.Errorf("note:\n%s\n%s", text, h)
+	}
+	// Asked and empty.
+	_, text, _ = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{app.SnapshotPSIRTDailyNew: "[]"}})
+	if !strings.Contains(string(text), "None were published in this day.") {
+		t.Errorf("empty:\n%s", text)
+	}
+	// Not asked at all: no part, no word.
+	subject, text, h = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{}})
+	if subject != "Themis PSIRT daily: 0 change(s) on 0 release(s), today" || strings.Contains(string(text), "tied to none") || strings.Contains(string(h), "tied to none") {
+		t.Errorf("bare = %q\n%s", subject, text)
 	}
 }

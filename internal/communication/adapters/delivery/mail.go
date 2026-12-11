@@ -195,7 +195,7 @@ func NewRealMailDeliverer(cfg MailConfig, logger *observability.Logger) (*RealMa
 // DeliverIntent resolves the intent's audience and sends its materialized payload. The payload is
 // never rendered here — an intent without one is refused (ErrNoPayload).
 func (d *RealMailDeliverer) DeliverIntent(ctx context.Context, in app.Intent) (Result, error) {
-	subject, body := app.SplitPayload(in.PayloadBytes)
+	subject, body, html := app.SplitHTMLPayload(in.PayloadBytes)
 	if subject == "" || len(body) == 0 {
 		return Result{Excerpt: "mail: no materialized payload"}, ErrNoPayload
 	}
@@ -205,7 +205,7 @@ func (d *RealMailDeliverer) DeliverIntent(ctx context.Context, in app.Intent) (R
 			fmt.Errorf("mail: no recipients configured for audience %q (THEMIS_COMMUNICATION_MAIL_AUDIENCES)", in.Destination)
 	}
 
-	message := d.message(in, subject, body, to)
+	message := d.message(in, subject, body, html, to)
 	if err := d.send(ctx, to, message); err != nil {
 		return Result{Excerpt: excerpt(err.Error())}, err
 	}
@@ -231,7 +231,10 @@ func (d *RealMailDeliverer) DeliverIntent(ctx context.Context, in app.Intent) (R
 // message builds the RFC 5322 message. Date comes from the intent's CREATION time and Message-ID
 // from its id, both immutable — so the bytes of a retry are the bytes of the first attempt, and
 // "the same snapshot was delivered" stays true of the envelope as well as the body.
-func (d *RealMailDeliverer) message(in app.Intent, subject string, body []byte, to []string) []byte {
+//
+// A payload with an HTML body is sent as multipart/alternative: the plain text first, the HTML
+// second, so a reader that shows HTML shows the table and any other shows the text.
+func (d *RealMailDeliverer) message(in app.Intent, subject string, body, html []byte, to []string) []byte {
 	date := in.CreatedAt
 	if date.IsZero() {
 		date = in.NextAttemptAt
@@ -247,17 +250,42 @@ func (d *RealMailDeliverer) message(in app.Intent, subject string, body []byte, 
 		"Date: " + date.UTC().Format(time.RFC1123Z),
 		"Message-ID: " + sanitizeHeaderValue(mailMessageID(in.ID)),
 		"MIME-Version: 1.0",
-		"Content-Type: text/plain; charset=utf-8",
 		// Marks the mail as machine-generated so a recipient's auto-responder does not reply to
 		// it — an out-of-office bouncing off a security notification is noise at estate scale.
 		"Auto-Submitted: auto-generated",
 	}
+	crlf := func(p []byte) string {
+		return strings.ReplaceAll(strings.ReplaceAll(string(p), "\r\n", "\n"), "\n", "\r\n")
+	}
 	var b strings.Builder
+	if len(html) == 0 {
+		headers = append(headers, "Content-Type: text/plain; charset=utf-8")
+		for _, h := range headers {
+			b.WriteString(h + "\r\n")
+		}
+		b.WriteString("\r\n")
+		b.WriteString(crlf(body))
+		return []byte(b.String())
+	}
+	// The boundary is the intent id, immutable like the rest of the envelope; a body line that
+	// equals it cannot occur because an id is never rendered into a body with the "--" prefix.
+	boundary := "themis-" + in.ID
+	headers = append(headers, `Content-Type: multipart/alternative; boundary="`+boundary+`"`)
 	for _, h := range headers {
 		b.WriteString(h + "\r\n")
 	}
 	b.WriteString("\r\n")
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n", "\r\n"))
+	for _, part := range []struct {
+		typ  string
+		body []byte
+	}{{"text/plain", body}, {"text/html", html}} {
+		b.WriteString("--" + boundary + "\r\n")
+		b.WriteString("Content-Type: " + part.typ + "; charset=utf-8\r\n")
+		b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
+		b.WriteString(crlf(part.body))
+		b.WriteString("\r\n")
+	}
+	b.WriteString("--" + boundary + "--\r\n")
 	return []byte(b.String())
 }
 
