@@ -271,6 +271,7 @@ func TestRefusalsByCheck(t *testing.T) {
 		"unknown parameter": {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main","EXTRA":"x"}}`), `"EXTRA" is not in the schema`},
 		"missing required":  {eventBody("i", t0, `{"job":"team/build-image","parameters":{"TAG":"v1"}}`), `required parameter "BRANCH"`},
 		"reserved name":     {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main","THEMIS_INTENT_ID":"x"}}`), "set by the connector"},
+		"reserved attempt":  {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main","THEMIS_ATTEMPT":"9"}}`), "set by the connector"},
 		"structured value":  {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":["main"]}}`), "not a text"},
 		"bad value":         {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main; rm -rf /"}}`), "not a valid branch"},
 		"too long":          {eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main","NOTE":"`+strings.Repeat("a", 21)+`"}}`), "longer than 20"},

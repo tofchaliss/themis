@@ -24,12 +24,11 @@ import (
 
 // Bounds of one connection.
 const (
-	MaxBuildConnectionBytes  = 64 * 1024
-	MaxBuildConnectionJobs   = 50
-	MaxBuildJobParameters    = 50
-	MaxBuildParamLen         = 1024
-	MaxBuildEnumValues       = 50
-	buildReservedParamPrefix = "THEMIS_"
+	MaxBuildConnectionBytes = 64 * 1024
+	MaxBuildConnectionJobs  = 50
+	MaxBuildJobParameters   = 50
+	MaxBuildParamLen        = 1024
+	MaxBuildEnumValues      = 50
 )
 
 // The value rules a parameter may use (D31). The connector implements each of them.
@@ -42,6 +41,13 @@ const (
 	BuildRuleInt          = "int"
 	BuildRuleText         = "text"
 )
+
+// buildReservedParams are the parameters the connector sets itself from the signed request
+// (owner, 2026-12-14: only these seven; THEMIS_URL and the like are ordinary parameters).
+var buildReservedParams = map[string]bool{
+	"THEMIS_INTENT_ID": true, "THEMIS_PRODUCT_ID": true, "THEMIS_PROJECT_ID": true, "THEMIS_RELEASE_ID": true,
+	"THEMIS_PRIOR_SBOM_ID": true, "THEMIS_ATTEMPT": true, "THEMIS_TARGETED_CVES": true,
+}
 
 var buildRules = map[string]bool{
 	BuildRuleBranch: true, BuildRuleImageTag: true, BuildRuleRegistryPath: true, BuildRuleEnum: true,
@@ -118,8 +124,8 @@ func (r BuildParamRule) check(job, name string) error {
 	switch {
 	case !buildParamName.MatchString(name):
 		return invalidConnection("job %q: parameter name %q is not allowed", job, name)
-	case strings.HasPrefix(name, buildReservedParamPrefix):
-		return invalidConnection("job %q: parameter %q starts with %s, which the connector sets itself", job, name, buildReservedParamPrefix)
+	case buildReservedParams[name]:
+		return invalidConnection("job %q: parameter %q is set by the connector itself", job, name)
 	case secretLikeKey(name):
 		return invalidConnection("job %q: parameter %q is named like a secret; credentials stay on the build side", job, name)
 	case !buildRules[r.Rule]:

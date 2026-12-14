@@ -126,7 +126,7 @@ const twoConnections = `{"connections":[
 		"team/build-image":{"parameters":{"BRANCH":{"rule":"branch","required":true},"PUSH":{"rule":"bool"},"RETRIES":{"rule":"int"}}}}}},
 	{"product_id":"prod-2","revision":1,"connection":{"server_url":"https://other-ci.example","jobs":{"x/y":{"parameters":{}}}}},
 	{"product_id":"prod-3","revision":1,"connection":{"server_url":"https://ci.example","jobs":{"bad name!":{"parameters":{}}}}},
-	{"product_id":"prod-4","revision":1,"connection":{"server_url":"https://ci.example","jobs":{"a":{"parameters":{"THEMIS_X":{"rule":"text"}}}}}},
+	{"product_id":"prod-4","revision":1,"connection":{"server_url":"https://ci.example","jobs":{"a":{"parameters":{"THEMIS_ATTEMPT":{"rule":"text"}}}}}},
 	{"product_id":"prod-5","revision":1,"connection":{"server_url":"https://ci.example","jobs":{"a":{"parameters":{"X":{"rule":"shell"}}}}}},
 	{"product_id":"prod-6","revision":1,"connection":{"server_url":"https://ci.example","jobs":{}}},
 	{"product_id":"","revision":1,"connection":{"server_url":"https://ci.example","jobs":{"a":{"parameters":{}}}}}
@@ -400,4 +400,36 @@ func TestFileRules_StatusAndProjectScope(t *testing.T) {
 	if jobs := r.c.Jobs(); len(jobs) != 1 || jobs[0] != "team/build-image" {
 		t.Errorf("jobs = %v", jobs)
 	}
+}
+
+// Only the seven names the connector fills are reserved (owner, 2026-12-14): a job may take
+// THEMIS_URL from the build profile like any other parameter.
+func TestOnlySevenThemisNamesAreReserved(t *testing.T) {
+	for name := range reservedParams {
+		if !reservedParam(name) {
+			t.Errorf("%s must be reserved", name)
+		}
+	}
+	if len(reservedParams) != 7 || reservedParam("THEMIS_URL") || reservedParam("THEMIS_BUILD_ID_PREFIX") {
+		t.Fatalf("reserved = %v", reservedParams)
+	}
+	rules := newRules(RulesFromThemis, []ruleEntry{{ProductID: "prod-1", Jobs: map[string]JobSchema{"team/build-image": {Parameters: map[string]ParamRule{
+		"BRANCH": {Rule: RuleBranch}, "THEMIS_URL": {Rule: RuleText}}}}}}, nil)
+	if err := checkJobs(rules.entries[0].Jobs); err != nil {
+		t.Fatalf("a schema with THEMIS_URL: %v", err)
+	}
+	cfg := remoteConfig(t, nil)
+	_, params, err := cfg.authorize(rules, mustEvent(t, eventBody("i", t0, `{"job":"team/build-image","parameters":{"BRANCH":"main","THEMIS_URL":"http://themis.example:8081"}}`)), t0)
+	if err != nil || params["THEMIS_URL"] != "http://themis.example:8081" || params["THEMIS_INTENT_ID"] != "i" {
+		t.Fatalf("authorize: %v %v", params, err)
+	}
+}
+
+func mustEvent(t *testing.T, body []byte) Event {
+	t.Helper()
+	ev, err := ParseEvent(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ev
 }

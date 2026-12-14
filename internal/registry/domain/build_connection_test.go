@@ -30,6 +30,10 @@ func TestNormalizeBuildConnection_Good(t *testing.T) {
 			t.Errorf("%s: %v", u, err)
 		}
 	}
+	// Only the seven names the connector sets are reserved; another THEMIS_ name is a parameter.
+	if _, err := NormalizeBuildConnection([]byte(`{"server_url":"https://ci.example","jobs":{"a":{"parameters":{"THEMIS_URL":{"rule":"text"},"THEMIS_BUILD_ID_PREFIX":{"rule":"text"}}}}}`)); err != nil {
+		t.Errorf("THEMIS_URL must be an ordinary parameter: %v", err)
+	}
 }
 
 func TestNormalizeBuildConnection_Refusals(t *testing.T) {
