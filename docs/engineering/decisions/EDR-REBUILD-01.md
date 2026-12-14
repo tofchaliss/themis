@@ -1230,6 +1230,55 @@ totals) and the promotion. Communication: the comparison reads the buildback. GU
 It touches the API and the domain model of three contexts, so it is built only on the
 owner's go, in steps.
 
+### D49 — The connector starts the scan job after the image job passes (owner, 2026-12-14; PROPOSED)
+
+**Why.** The buildback has two Jenkins jobs: part 1 builds the image, part 2 makes the SBOM,
+runs the scans and uploads the SBOM back (D48). Today a Product's build connection (D47)
+lists the jobs it may start, and the connector starts one job per rebuild request. Nothing
+starts part 2. The owner's choice (2026-12-14): the connector starts it, and both jobs are set
+per Product in the GUI. The Product stays the boundary: one build server, its jobs and their
+parameters per Product.
+
+**The proposed design.**
+
+1. **Set in the GUI, stored in Registry.** The build connection of a Product gains an optional
+   `after_build` block: the scan job (one of the connection's `jobs`) and its fixed
+   parameters, with the same text rule and secret rule as any job parameter. No `after_build`
+   means today's behaviour: one job, nothing chained.
+2. **The connector watches the image build.** After it submits the image job it follows the
+   queue item to the build and reads the build's result at the connection's refresh pace. It
+   keeps the watch in its own store, so a restart picks the watch up again.
+3. **Pass means start the scan job.** On `SUCCESS` the connector starts the scan job once,
+   with its fixed parameters plus the seven names it already sets (`THEMIS_INTENT_ID`,
+   `THEMIS_PRIOR_SBOM_ID` and the rest), so the scan job can tag its upload as a buildback
+   (D48 item 1). The same request never starts the scan job twice.
+4. **Fail means stop.** On `FAILURE`, `ABORTED` or `UNSTABLE` no scan job starts. A watch with
+   no result after `scan_wait` (default 4 hours, set per connection) also stops. Each end is
+   on the connector's `/status` and in its log, with the build's link.
+5. **What Themis hears.** D38 stays: `submitted` (of the image job) is still the counting
+   point. The status call gains two optional notes, `image_build_failed` and
+   `scan_job_submitted`, shown on the rebuild request in the GUI. They close nothing (D7):
+   the loop still judges by the buildback's findings.
+
+**Open points.**
+
+- **How the scan job learns the new image.** The connector knows the image build's number
+  and link, not the image tag. Proposed: the connector passes `THEMIS_IMAGE_BUILD_URL` (an
+  eighth reserved name) and the scan job reads the tag from that build, or the image job
+  writes the tag into its build description and the connector passes it on. To be settled
+  with the owner's Jenkins jobs.
+- **`THEMIS_CREDENTIAL_ID`.** The scan job takes the name of a Jenkins credential in a
+  parameter whose name trips the secret rule ("credential"). Either the job renames it, or the
+  rule lets a name ending in `CREDENTIAL_ID` through (it carries an id, not a secret).
+- **`IMAGES` as a list.** The scan job takes one image per line; the text rule refuses a
+  newline. Either the job accepts a space or comma list, or the rule allows a list form.
+
+**Size, to be confirmed in the tasks.** Registry: `after_build` in the connection (no
+migration; the connection is stored as JSON) and its check. GUI: the scan job fields on the
+build connection form. Connector: the watch, its store and the chained start. Communication:
+the two notes on the status call. Built on the owner's go, in steps, before or apart from D48
+(the chain can be tried with an upload to a test release).
+
 ## Choices for the owner
 
 | # | Choice | Assumed pick | State |
@@ -1246,6 +1295,7 @@ owner's go, in steps.
 | 10 | A tag changed in the instant of an approval | accept the limit of D46 item 9; no second check | **answered 2026-11-27** |
 | 11 | Where the build settings are changed (D47) | in the GUI, per Product; the connector reads them and keeps only the token | **answered 2026-11-30** |
 | 12 | Which SBOM counts once a rebuilt image ships (D48) | a person promotes the buildback | **answered 2026-12-10** |
+| 13 | Who starts the scan job after the image job passes (D49) | the connector, set per Product in the GUI | **answered 2026-12-14** |
 
 ## Order of work (proposed; each step alone, on the owner's go)
 
