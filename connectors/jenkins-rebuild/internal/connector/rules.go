@@ -24,9 +24,16 @@ const (
 	RuleText         = "text"
 )
 
-// reservedPrefix marks the parameters the connector sets itself. A build profile may not set
-// them.
-const reservedPrefix = "THEMIS_"
+// reservedParams are the parameters the connector sets itself from the signed request. A build
+// profile may not set them and a job schema may not list them. Other names that start with
+// THEMIS_ are ordinary parameters (owner, 2026-12-14): a job may well take THEMIS_URL.
+var reservedParams = map[string]bool{
+	"THEMIS_INTENT_ID": true, "THEMIS_PRODUCT_ID": true, "THEMIS_PROJECT_ID": true, "THEMIS_RELEASE_ID": true,
+	"THEMIS_PRIOR_SBOM_ID": true, "THEMIS_ATTEMPT": true, "THEMIS_TARGETED_CVES": true,
+}
+
+// reservedParam says whether the connector sets this parameter itself.
+func reservedParam(name string) bool { return reservedParams[name] }
 
 // maxParamLen is the upper bound of every length limit.
 const maxParamLen = 1024

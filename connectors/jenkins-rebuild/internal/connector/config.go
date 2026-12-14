@@ -224,7 +224,7 @@ func (c Config) validate() error {
 				return fmt.Errorf("configuration: job %q is allowed but has no parameter schema under jobs (D31)", job)
 			}
 			for name, rule := range schema.Parameters {
-				if !paramName.MatchString(name) || strings.HasPrefix(name, reservedPrefix) {
+				if !paramName.MatchString(name) || reservedParam(name) {
 					return fmt.Errorf("configuration: job %q: parameter name %q is not allowed", job, name)
 				}
 				if err := rule.valid(); err != nil {

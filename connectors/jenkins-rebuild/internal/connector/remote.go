@@ -125,7 +125,7 @@ func checkJobs(jobs map[string]JobSchema) error {
 			return err
 		}
 		for name, rule := range schema.Parameters {
-			if !paramName.MatchString(name) || strings.HasPrefix(name, reservedPrefix) {
+			if !paramName.MatchString(name) || reservedParam(name) {
 				return fmt.Errorf("job %q: parameter name %q is not allowed", job, name)
 			}
 			if err := rule.valid(); err != nil {

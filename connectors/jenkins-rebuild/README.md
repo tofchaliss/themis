@@ -47,7 +47,8 @@ All of them are required. None can be switched off.
    Each rule has a length limit (`max_len`, at most 1024). No rule lets shell or script syntax
    through. The tests try a list of such values against every rule.
 6. A list or an object as a parameter value is refused.
-7. A parameter whose name starts with `THEMIS_` is refused. The connector sets those itself.
+7. The seven `THEMIS_` parameters listed below are refused from a build profile: the connector
+   sets those itself. Any other name, `THEMIS_URL` for example, is an ordinary parameter.
 
 Values travel to Jenkins as form parameters of the API call. No value is ever joined into a
 command, a path or a query.

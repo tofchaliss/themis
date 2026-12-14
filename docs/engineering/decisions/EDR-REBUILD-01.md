@@ -1999,7 +1999,9 @@ database store is a second implementation of the `Store` interface
 
 **What the job receives beside the build profile.** `THEMIS_INTENT_ID`, `THEMIS_PRODUCT_ID`,
 `THEMIS_PROJECT_ID`, `THEMIS_RELEASE_ID`, `THEMIS_PRIOR_SBOM_ID`, `THEMIS_ATTEMPT`,
-`THEMIS_TARGETED_CVES`. A build profile may not set a name that starts with `THEMIS_`.
+`THEMIS_TARGETED_CVES`. A build profile may not set these seven names. (Until 2026-12-14 every
+name starting with `THEMIS_` was refused; the owner narrowed it to the seven, because a real
+scan job takes `THEMIS_URL` and similar parameters of its own.)
 
 **A build change, stated.** The Makefile has a new target `connector-check` (vet and tests of
 the nested module), and `make check` and `make check-ci` run it. Without it no gate would

@@ -100,7 +100,7 @@ func (c Config) authorize(rules *Rules, ev Event, now time.Time) (job string, pa
 		return "", nil, err
 	}
 	for name := range params {
-		if strings.HasPrefix(name, reservedPrefix) {
+		if reservedParam(name) {
 			return "", nil, fmt.Errorf("parameter %q is set by the connector and cannot come from the build profile", clip(name))
 		}
 	}
