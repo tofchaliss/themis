@@ -564,12 +564,6 @@ three angles, and two of them proposed fixes that would not have worked.
   good rebuild still looks vulnerable (`EV-CURRENT-SBOM-1`). Owner choice 2026-12-10: a person
   promotes the buildback once the image ships. Built on the owner's go.
 
-- [ ] **Image job, then scan job, per Product** (id `REBUILD-CHAIN-1`, owner 2026-12-14,
-  feature, EDR-REBUILD-01 D49 PROPOSED). The build connection names a scan job to start after
-  the image job; the connector watches the image build and starts the scan job only when it
-  passes. Open: how the scan job learns the new image tag, `THEMIS_CREDENTIAL_ID` against the
-  secret rule, `IMAGES` as a list. Built on the owner's go.
-
 - [ ] **Look at the build connection form on the VM** (id `GUI-BUILD-CONNECTION-CHECK-1`, from
   EDR-REBUILD-01 D47, 2026-11-30, verification). Registry migration 7, save and remove a
   connection for a product, a read-only key, and the connector taking a change without a
