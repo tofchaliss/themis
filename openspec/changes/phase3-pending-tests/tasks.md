@@ -314,13 +314,14 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
   **Passed 2026-12-15**: the row shows the open module package with the Red Hat module build
   of its own stream (the build of Red Hat's build service, not another vendor's) and no fix of
   a withdrawn package.
-- [ ] F.3 VM: its drawer lists for the Red Hat package no module build labelled with another
-  vendor.
-- [ ] F.4 VM: an AI explanation of that Finding names no other vendor's build and carries no
-  "unverified mentions" note for the package's own purl.
-  Note 2026-12-15: the drawer's AI decision box for this Finding reads "not asked: no carrier"
-  (its one component is scope-class, EDR-ATTRIBUTION-01 D12) — correct, and not this check;
-  F.3 and F.4 wait on a look at the drawer's Fixes row and its explanation box.
+- [x] F.3 VM: its drawer lists for the Red Hat package no module build labelled with another
+  vendor. **Passed 2026-12-15**: the Fixes row holds one entry, the open module package's own
+  stream build, labelled "(Red Hat)".
+- [x] F.4 VM: an AI explanation of that Finding names no other vendor's build and carries no
+  "unverified mentions" note for the package's own purl. **Passed 2026-12-15**: the explanation
+  cites the package's whole purl (module build and `distro` qualifier) with no unverified note
+  and names only the Red Hat fix build. The drawer's AI decision box reads "not asked: no
+  carrier" (its one component is scope-class, EDR-ATTRIBUTION-01 D12), as designed.
 
 ## Gate
 
