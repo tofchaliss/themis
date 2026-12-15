@@ -1,7 +1,8 @@
 // Release posture (EDR-GUI-02 G2, D13): one row per CVE, its other releases in a dropdown under
 // the row, and a click on the CVE or the row opens the read-only drawer. Blast, Base, Band and
-// the two-number priority column are gone; the list is still sorted by priority, which is on
-// hover and in the drawer. D13 amendment (2026-11-23): "Score" is replaced by Original severity
+// the two-number priority column are gone; the list is sorted by original severity (critical,
+// high, medium, low, other) and by priority inside a level; the priority is on hover and in
+// the drawer. D13 amendment (2026-11-23): "Score" is replaced by Original severity
 // (the source's CVSS) and Expert severity (Themis's after the assessment), the exploitability
 // band rides beside the CVE, and the summary is one small card with two donuts.
 import { Fragment, useMemo, useState, type KeyboardEvent } from "react";
@@ -26,6 +27,7 @@ import {
   isSuppressed,
   packageSummary,
   priorityTitle,
+  severityOrder,
 } from "@/components/finding-bits";
 import { FindingDrawer } from "@/components/finding-drawer";
 import { RebuildRecommendationCard } from "@/components/rebuild-recommendation";
@@ -240,7 +242,11 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
   const all = useMemo(
     () =>
       [...(posture.data ?? [])].sort(
-        (a, b) => (b.residual_priority ?? 0) - (a.residual_priority ?? 0) || (b.effective_priority ?? 0) - (a.effective_priority ?? 0),
+        // Original severity first (critical, high, medium, low, other), priority inside a level.
+        (a, b) =>
+          severityOrder(a.original_severity) - severityOrder(b.original_severity) ||
+          (b.residual_priority ?? 0) - (a.residual_priority ?? 0) ||
+          (b.effective_priority ?? 0) - (a.effective_priority ?? 0),
       ),
     [posture.data],
   );

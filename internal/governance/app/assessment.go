@@ -55,11 +55,14 @@ type FaultlineKnowledge struct {
 
 // FixedVersion is a published fix version together with the package — and, when the source said,
 // the canonical ecosystem — it was published for. Ecosystem "" means "not stated" and never
-// excludes (only positive evidence of mismatch does — EDR-VEX-01 D8).
+// excludes (only positive evidence of mismatch does — EDR-VEX-01 D8). Vendor is the rpm vendor
+// that built the bound, when Knowledge states one (EDR-VERDICT-01 D12); it is shown, and decides
+// nothing here.
 type FixedVersion struct {
 	Package   string
 	Version   string
 	Ecosystem string
+	Vendor    string
 }
 
 // FaultlineKnowledgeReader reads a Faultline's enrichment from Knowledge's read API. It is a

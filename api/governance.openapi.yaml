@@ -2712,6 +2712,13 @@ components:
             empty when the source did not say. Carried so a consumer can pair each fix with the
             occurrence it actually applies to (EDR-VERDICT-01 D8 - "update the RPM" and
             "upgrade the pip install" are different work) without guessing from version shape.
+        vendor:
+          type: string
+          description: >
+            The rpm vendor that built this fix (redhat, rocky, almalinux), when the source said.
+            Absent when not stated or when the fix is not an rpm build. A module build of one
+            vendor is not comparable with another vendor's (EDR-VERDICT-01 D12); shown so a
+            reader can tell whose build a bound is.
     Component:
       type: object
       properties:
@@ -3167,6 +3174,11 @@ components:
             properties:
               package: { type: string }
               version: { type: string }
+              vendor:
+                type: string
+                description: >-
+                  The rpm vendor that built this fix (redhat, rocky, almalinux), when Knowledge
+                  states one (EDR-VERDICT-01 D12). Absent when not stated. Shown only.
         unattributed_fixes:
           type: integer
           description: >-

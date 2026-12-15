@@ -282,16 +282,24 @@ Before the build (2026-12-15): 647 cleared modular rows of Red Hat packages; by 
 the bound they rest on: Rocky feed only 241, discovery feed and Rocky 96, Red Hat 208, discovery
 feed only 82, others 20.
 
-- [ ] V.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
+VM round PASSED 2026-12-15: the fence advanced to generation 8 at start and the sweep re-judged
+all 37,143 live rows in under 30 minutes. Cleared modular rows of Red Hat packages went from 647
+to 478 (344 Inferred, 134 Observed); 1,174 are open. By who published the bound a cleared row
+rests on, after the sweep: Red Hat 374, discovery feed only 84, discovery feed and Red Hat 16,
+all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
+
+- [x] V.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
   to generation 8 and the process assesses.
-- [ ] V.2 VM: after the catch-up sweep, the measured `mod_http2` rows of the `httpd` CVE are
-  `open`, and the reason names Red Hat's own bound, not the Rocky one.
-- [ ] V.3 VM: no cleared modular row of a Red Hat package rests on a bound that only the Rocky
-  feed published (241 and 96 before; expected 0 for both).
-- [ ] V.4 VM: cleared rows of plain (non-modular) rpms are the same count before and after the
-  sweep; rows of Rocky packages cleared by Rocky bounds stay cleared (135 before).
-- [ ] V.5 VM: record how many cleared modular rows still rest on a bound of unknown vendor
-  (`KN-VENDOR-BUILD-2`).
+- [x] V.2 VM: after the catch-up sweep, the measured `mod_http2` rows of the `httpd` CVE are
+  `open`, and the reason names Red Hat's own bound, not the Rocky one (all 125 live `mod_http2`
+  rows are open: 114 "below" one of five Red Hat bounds, 11 with no fix on record).
+- [x] V.3 VM: no cleared modular row of a Red Hat package rests on a bound that only the Rocky
+  feed published (241 and 96 before; 0 and 0 after).
+- [x] V.4 VM: cleared rows of plain (non-modular) rpms are the same count before and after the
+  sweep (Red Hat 252, Rocky 95, every group unchanged); rows of Rocky packages cleared by Rocky
+  bounds stay cleared (135 before and after).
+- [x] V.5 VM: record how many cleared modular rows still rest on a bound of unknown vendor
+  (`KN-VENDOR-BUILD-2`): 84 rest on a bound only the discovery feed published.
 
 ## Gate
 

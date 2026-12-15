@@ -159,7 +159,7 @@ describe("Release posture", () => {
       "GET /api/governance/findings/f-low/assessment": [
         200,
         {
-          knowledge: { summary: "A zlib flaw.", severity: "medium", cvss_score: 5.1, kev: true, exploit_public: true, epss: 0.123, fixes: [{ package: "zlib", version: "1.3" }] },
+          knowledge: { summary: "A zlib flaw.", severity: "medium", cvss_score: 5.1, kev: true, exploit_public: true, epss: 0.123, fixes: [{ package: "zlib", version: "1.3", vendor: "redhat" }, { package: "zlib", version: "1.2.9", vendor: "other-vendor" }, { package: "zlib", version: "1.4" }] },
           finding: {
             components: [
               { name: "zlib", version: "1.2", claim_class: "carrier", verdict_state: "cleared_vendor_fix", verdict_grade: "inferred", verdict_reason: "rpm build carries the fix" },
@@ -189,6 +189,11 @@ describe("Release posture", () => {
     fireEvent.click(rows[1] as HTMLElement);
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText("A zlib flaw.")).toBeInTheDocument();
+    // The vendor that built a fix is named beside it; an unknown word is shown as given, and a
+    // fix with no stated vendor gets no label.
+    expect(screen.getByText("(Red Hat)")).toBeInTheDocument();
+    expect(screen.getByText("(other-vendor)")).toBeInTheDocument();
+    expect(screen.getAllByTitle(/vendor that built this fix/)).toHaveLength(2);
     expect(within(dialog).getByText("medium · CVSS 5.1")).toBeInTheDocument();
     expect(within(dialog).getByText("EPSS 12.3%")).toBeInTheDocument();
     expect(within(dialog).getByText("MANUAL")).toBeInTheDocument();
@@ -247,6 +252,38 @@ describe("Release posture", () => {
     expect(screen.getByRole("link", { name: "scanner" })).toBeInTheDocument();
     expect(await screen.findByText("?")).toBeInTheDocument();
     expect(await screen.findByText("2", { selector: "td" })).toBeInTheDocument();
+  });
+
+  it("lists the CVEs by original severity: critical, high, medium, low, then the rest, and by priority inside a level", async () => {
+    const row = (n: number, severity: string | undefined, priority: number) => ({
+      finding_id: `f${n}`,
+      faultline_id: `fl${n}`,
+      cve: `CVE-2026-010${n}`,
+      residual_priority: priority,
+      effective_priority: priority,
+      components: [{ name: "pkg", claim_class: "carrier" }],
+      fixes: [],
+      original_severity: severity,
+      original_score: severity ? 5 : undefined,
+    });
+    mockFetch({
+      ...base,
+      "GET /api/governance/releases/r1/posture": [
+        200,
+        [row(1, undefined, 90), row(2, "low", 80), row(3, "medium", 1), row(4, "High", 2), row(5, "critical", 0), row(6, "medium", 7), row(7, "none", 99)],
+      ],
+    });
+    renderWithQuery(<Release id="r1" version="" />);
+    const rows = await screen.findAllByRole("row", { name: /CVE-2026-010/ });
+    expect(rows.map((r) => r.getAttribute("aria-label")?.slice(0, 13))).toEqual([
+      "CVE-2026-0105",
+      "CVE-2026-0104",
+      "CVE-2026-0106",
+      "CVE-2026-0103",
+      "CVE-2026-0102",
+      "CVE-2026-0107",
+      "CVE-2026-0101",
+    ]);
   });
 
   it("shows the posture error and the empty release", async () => {

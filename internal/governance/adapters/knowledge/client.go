@@ -61,6 +61,7 @@ type faultlineResponse struct {
 			Package   string `json:"package"`
 			Version   string `json:"version"`
 			Ecosystem string `json:"ecosystem"` // absent = source did not say → filters nothing
+			Vendor    string `json:"vendor"`    // absent = not stated; display only
 		} `json:"fixes"`
 		RangeTrust string `json:"range_trust"`
 		// AffectedRangeStatements are the ranges with their world (KN-RANGE-ECO-1).
@@ -111,7 +112,7 @@ func (c *Client) GetFaultline(ctx context.Context, faultlineID string) (app.Faul
 func toKnowledge(body faultlineResponse) app.FaultlineKnowledge {
 	fixes := make([]app.FixedVersion, 0, len(body.View.Fixes))
 	for _, f := range body.View.Fixes {
-		fixes = append(fixes, app.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem})
+		fixes = append(fixes, app.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
 	}
 	apps := make([]app.Applicability, 0, len(body.View.Applicabilities))
 	for _, a := range body.View.Applicabilities {

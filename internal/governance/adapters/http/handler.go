@@ -232,16 +232,20 @@ func toFindingAssessment(a app.FindingAssessment) gen.FindingAssessment {
 	// The package-attributed selection and the count of what could not be attributed
 	// (AI-GROUND-1). Both ride out so a consumer can distinguish "no fix published" from
 	// "fixes exist but none of them is yours".
-	attributed := make([]struct {
+	type attributedFix = struct {
 		Package *string `json:"package,omitempty"`
+		Vendor  *string `json:"vendor,omitempty"`
 		Version *string `json:"version,omitempty"`
-	}, 0, len(k.Fixes))
+	}
+	attributed := make([]attributedFix, 0, len(k.Fixes))
 	for _, f := range k.Fixes {
 		pkg, ver := f.Package, f.Version
-		attributed = append(attributed, struct {
-			Package *string `json:"package,omitempty"`
-			Version *string `json:"version,omitempty"`
-		}{Package: &pkg, Version: &ver})
+		fix := attributedFix{Package: &pkg, Version: &ver}
+		if f.Vendor != "" {
+			vendor := f.Vendor
+			fix.Vendor = &vendor
+		}
+		attributed = append(attributed, fix)
 	}
 	unattributed := k.UnattributedFixes
 	kn.Fixes, kn.UnattributedFixes = &attributed, &unattributed
@@ -953,6 +957,10 @@ func toFixedVersions(in []app.FixedVersion) []gen.FixedVersion {
 		if f.Ecosystem != "" {
 			eco := f.Ecosystem
 			fv.Ecosystem = &eco
+		}
+		if f.Vendor != "" {
+			vendor := f.Vendor
+			fv.Vendor = &vendor
 		}
 		out = append(out, fv)
 	}

@@ -444,7 +444,9 @@ three angles, and two of them proposed fixes that would not have worked.
   on the checked estate rest on a bound the Rocky feed published. **Built 2026-12-15**
   (EDR-VERDICT-01 D12): a fix bound carries its vendor; a module build bound of another known
   vendor is left out of the verdict; plain bounds and unknown vendors are judged as before;
-  `VerdictGeneration` 8. VM check: `phase3-pending-tests` section 3d.
+  `VerdictGeneration` 8. **VM check PASSED 2026-12-15** (`phase3-pending-tests` section 3d):
+  cleared modular Red Hat rows 647 to 478, none left on a Rocky-only bound, 169 reopened
+  (all 125 `mod_http2` rows open), plain rows and Rocky rows unchanged.
 
 - [ ] **Discovery-feed bounds stored before the vendor field stay un-narrowed until restated**
   (id `KN-VENDOR-BUILD-2`, from EDR-VERDICT-01 D12, 2026-12-15, follow-up). A Proposal of the
@@ -452,6 +454,21 @@ three angles, and two of them proposed fixes that would not have worked.
   nothing can be read from its source name. It heals when the feed observes the record again.
   Measure after the D12 VM check how many cleared modular rows still rest on a bound of unknown
   vendor (82 before), and decide whether a one-time re-read of those cards is worth building.
+  **Measured 2026-12-15 after the D12 sweep: 84 cleared modular rows** of Red Hat packages rest
+  on a bound only the discovery feed published. Still to decide: read those cards again once,
+  or wait for the feed to restate them.
+
+- [ ] **UBI images: prove on a real SBOM that they are judged by the Red Hat feed** (id
+  `KN-UBI-1`, owner ask 2026-12-15, **HIGH**, check). UBI packages are Red Hat builds and their
+  fixes ship in Red Hat's advisories, so by design the Red Hat feed and the D12 vendor rule
+  cover them: `value.RPMVendor` reads the purl namespaces `redhat` and `rhel` as Red Hat. That
+  is read from the code, not measured: no UBI image SBOM was looked at. To do: (1) upload or
+  pick a UBI image SBOM (one scan tool at least, better two) and record how its rpm purls are
+  written (namespace, `distro=` qualifier, source package); (2) confirm its modular rows are
+  judged against Red Hat module bounds only and its plain rows clear as on RHEL; (3) check the
+  discovery query uses the right `distro=` hint for a UBI image (a UBI 8 image reports the RHEL
+  minor it was built from); (4) if any purl names no vendor, this becomes `KN-VENDOR-BUILD-3`
+  and takes its priority.
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl

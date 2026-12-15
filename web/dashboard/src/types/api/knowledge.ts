@@ -992,6 +992,8 @@ export interface components {
             version?: string;
             /** @description Canonical ecosystem the fix was published for (rpm, apk, npm, ...). Absent when the source did not say; a consumer must treat an absent ecosystem as matching any component (only positive evidence of mismatch excludes). */
             ecosystem?: string;
+            /** @description The rpm vendor that built this fix (redhat, rocky, almalinux), when the source said. Absent when not stated or when the fix is not an rpm build. A module build of one vendor is not comparable with another vendor's (EDR-VERDICT-01 D12); shown so a reader can tell whose build a bound is. */
+            vendor?: string;
         };
         FixVerdict: {
             faultline_id: string;

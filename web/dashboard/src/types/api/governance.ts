@@ -1429,6 +1429,8 @@ export interface components {
             version?: string;
             /** @description The world the fix is published in (rpm | apk | pypi | ...), as the feed stated it; empty when the source did not say. Carried so a consumer can pair each fix with the occurrence it actually applies to (EDR-VERDICT-01 D8 - "update the RPM" and "upgrade the pip install" are different work) without guessing from version shape. */
             ecosystem?: string;
+            /** @description The rpm vendor that built this fix (redhat, rocky, almalinux), when the source said. Absent when not stated or when the fix is not an rpm build. A module build of one vendor is not comparable with another vendor's (EDR-VERDICT-01 D12); shown so a reader can tell whose build a bound is. */
+            vendor?: string;
         };
         Component: {
             purl?: string;
@@ -1685,6 +1687,8 @@ export interface components {
             fixes?: {
                 package?: string;
                 version?: string;
+                /** @description The rpm vendor that built this fix (redhat, rocky, almalinux), when Knowledge states one (EDR-VERDICT-01 D12). Absent when not stated. Shown only. */
+                vendor?: string;
             }[];
             /** @description How many of the card's fix versions could NOT be tied to this Finding's components. Non-zero with an empty fixed_versions means "fixes exist but none is attributable here" — materially different from "no fix published", and the two must not be confused by a consumer. */
             unattributed_fixes?: number;

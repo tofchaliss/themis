@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BandBadge, ExpertSeverity, OriginalSeverity, SlaCell, StanceBadge, allCarriersCleared, isCleared } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, OriginalSeverity, SlaCell, StanceBadge, allCarriersCleared, fixVendorLabel, isCleared } from "@/components/finding-bits";
 import { ErrorPanel } from "@/components/states";
 import { useAssessment, type Assessment, type Component, type PostureEntry } from "@/lib/queries";
 import { decideHash } from "@/lib/router";
@@ -143,6 +143,11 @@ export function FindingDrawer({
                             <span key={i}>
                               {x.package ? `${x.package} → ` : ""}
                               {x.version}
+                              {x.vendor && (
+                                <span className="ml-1 font-sans text-muted" title="The vendor that built this fix. A module build is compared only with builds of the same vendor.">
+                                  ({fixVendorLabel(x.vendor)})
+                                </span>
+                              )}
                             </span>
                           ))}
                         </span>

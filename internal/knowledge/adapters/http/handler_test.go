@@ -294,7 +294,7 @@ func TestGetFaultlineById_ExposesAttributedFixes(t *testing.T) {
 	p, _ := domain.NewVulnFactsProposal("osv", time.Unix(1_700_000_000, 0), domain.VulnFacts{
 		Severity: value.SeverityHigh, CVSS: c,
 		Fixes: []domain.FixedVersion{
-			{Package: "glibc", Version: "2.28-251.el8_10.38"},
+			{Package: "glibc", Version: "2.28-251.el8_10.38", Ecosystem: "rpm", Vendor: value.RPMVendorRedHat},
 			{Version: "9.9.9"}, // unattributed: the source did not say which package
 		},
 	})
@@ -311,6 +311,7 @@ func TestGetFaultlineById_ExposesAttributedFixes(t *testing.T) {
 			Fixes         []struct {
 				Package string `json:"package"`
 				Version string `json:"version"`
+				Vendor  string `json:"vendor"`
 			} `json:"fixes"`
 		} `json:"view"`
 	}
@@ -322,6 +323,10 @@ func TestGetFaultlineById_ExposesAttributedFixes(t *testing.T) {
 	}
 	var glibc, bare int
 	for _, fx := range v.View.Fixes {
+		// The vendor that built the bound rides with it (EDR-VERDICT-01 D12); none is invented.
+		if fx.Package == "glibc" && fx.Vendor != "redhat" || fx.Package == "" && fx.Vendor != "" {
+			t.Errorf("fix %+v: want vendor redhat on the stated bound and none on the other", fx)
+		}
 		if fx.Package == "glibc" && fx.Version == "2.28-251.el8_10.38" {
 			glibc++
 		}

@@ -495,6 +495,11 @@ func fixesOut(fixes []domain.FixedVersion) *[]gen.FixedVersion {
 			eco := f.Ecosystem
 			fv.Ecosystem = &eco
 		}
+		// The rpm vendor that built the bound, when a source said (EDR-VERDICT-01 D12).
+		if f.Vendor != "" {
+			vendor := f.Vendor
+			fv.Vendor = &vendor
+		}
 		out = append(out, fv)
 	}
 	return &out
