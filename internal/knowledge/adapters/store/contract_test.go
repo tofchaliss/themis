@@ -84,7 +84,7 @@ func TestIntegrationContractV1_KnowledgeEvents(t *testing.T) {
 				VerdictReason: "vendor fix 3.0.12 present",
 			}},
 			Score: 72, Priority: "high",
-			Fixes:      []domain.FixedVersion{{Package: "openssl", Version: "3.0.12", Ecosystem: "deb"}},
+			Fixes:      []domain.FixedVersion{{Package: "openssl", Version: "3.0.12", Ecosystem: "deb"}, {Package: "httpd", Version: "0:2.4.37-65.module+el8.10.0+1+a", Ecosystem: "rpm", Vendor: "rocky"}},
 			OccurredAt: now,
 		}},
 		{app.EventComponentVerdictChanged, domain.ComponentVerdictChanged{

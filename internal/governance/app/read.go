@@ -264,6 +264,10 @@ func (s *ReadService) ReleasePosture(ctx context.Context, releaseID string) ([]P
 		// Finding with components on record and NONE of them open reads 0 and leaves the
 		// ranked queue. A Finding with no component rows at all (older data) keeps its
 		// priority untouched: missing evidence must never clear anything.
+		// The stored list is every fix that applies to a component the Finding ever held; which
+		// of them are the Finding's TODAY depends on what is installed and still open, so it is
+		// decided here, on every read (GOV-FIX-STALE-1).
+		entries[i].Fixes = selectFixesFor(entries[i].Fixes, entries[i].Components)
 		entries[i].OpenCarriers = openCarriers(entries[i].Components)
 		if len(entries[i].Components) > 0 && entries[i].OpenCarriers == 0 {
 			entries[i].EffectivePriority = 0

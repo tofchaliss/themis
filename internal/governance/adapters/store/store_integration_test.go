@@ -549,6 +549,20 @@ func TestSetBandAndFixes_RidesThePostureRollup(t *testing.T) {
 		t.Errorf("fixes = %+v, want the selected python-ply fix", rows[0].Fixes)
 	}
 
+	// A write that carries only fixes keeps the stored band (GOV-FIX-STALE-1: the restamp pass
+	// has no band to give), and the vendor of a fix round-trips.
+	again := []app.FixedVersion{{Package: "python-ply", Version: "0:3.11-11", Ecosystem: "rpm", Vendor: "redhat"}}
+	if err := s.SetBandAndFixes(ctx, string(f.ID()), "", again); err != nil {
+		t.Fatalf("SetBandAndFixes without a band: %v", err)
+	}
+	rows, err = s.ReleasePosture(ctx, "rel-band")
+	if err != nil {
+		t.Fatalf("posture: %v", err)
+	}
+	if rows[0].Band != "high" || len(rows[0].Fixes) != 1 || rows[0].Fixes[0].Version != "0:3.11-11" || rows[0].Fixes[0].Vendor != "redhat" {
+		t.Errorf("after a fixes-only write: band %q fixes %+v, want the band kept and the new fix with its vendor", rows[0].Band, rows[0].Fixes)
+	}
+
 	// Empty is the honest default for a Finding nothing has been stamped onto yet — not a guess.
 	bare := newFinding(t, "fnd-bare", "rel-band", "fl-bare", "CVE-2024-8")
 	if err := s.Save(ctx, bare, true, 0, nil); err != nil {

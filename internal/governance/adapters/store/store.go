@@ -976,7 +976,9 @@ func (s *Store) SetBandAndFixes(ctx context.Context, findingID, band string, fix
 		return err
 	}
 	_, err = s.exec(ctx).Exec(ctx,
-		`UPDATE findings SET band = $2, selected_fixes = $3 WHERE id = $1`,
+		// An empty band keeps the stored one: a write that carries only fixes (the restamp
+		// pass, an enrichment with no band) must not blank a band it never read.
+		`UPDATE findings SET band = COALESCE(NULLIF($2, ''), band), selected_fixes = $3 WHERE id = $1`,
 		findingID, band, string(raw))
 	return err
 }

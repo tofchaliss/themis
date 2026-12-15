@@ -156,6 +156,29 @@ the upstream ecosystem's fix already on the card ("upgrade to 78.1.1+"). Cleared
 explicit "confirm how this copy was installed" caveat, never a guess. Module-stream bounds keep their
 KN-MODULE-1 labeling and non-preference.
 
+**Amendment 2026-12-15 (GOV-FIX-STALE-1): the Finding stores candidates, the read selects.**
+The selection above was computed once and stored — when a component was absorbed, or when the
+card enriched — over the components that were open and installed at that moment. Which fixes
+are a Finding's is a function of state that keeps changing after that moment, and nothing wrote
+the list again. Measured on one Finding: three httpd packages of a withdrawn upload were still
+advertised with their fix in the release list, and the one package still open showed none,
+because it had been cleared on the day the list was written and was reopened since (D12).
+
+The stored list is now every fix that applies to ANY component the Finding holds, whatever its
+state (name, world, EL major and — for a module build — vendor: properties of the component and
+the fix, which do not change). The state-dependent part, "installed and still open", is applied
+on every read of the posture, by the same function the assessment read uses. A withdrawal, a
+restore or a verdict change is therefore right at the next read with no write at all.
+
+Findings written before this hold the narrower list. They heal when their card next enriches,
+and the one-time pass (`THEMIS_GOVERNANCE_REJUDGE_RANGES=1`) now writes the candidates again
+from the card for every undecided Faultline, and logs `fixes_restamped`. A write that carries no
+band keeps the stored band.
+
+**Honest limits.** The pass covers undecided Faultlines only; a decided Finding heals at its
+card's next enrichment. The stored list is as old as the last match or enrichment: a fix the
+card learned and announced reaches it by that announcement, not by the read.
+
 ### D9 — GUI: the card is the headline; the drawer tells the per-occurrence story
 
 The Faultline/Finding card stays the list row. The drawer lists occurrences with state, evidence-grade
@@ -324,10 +347,16 @@ heals with no migration and no re-fold. A discovery-feed Proposal stored earlier
 unknown vendor until the feed observes the record again and appends one that states it (one
 more Proposal on such a card; by rule 5 nothing is wrong meanwhile, only not yet narrowed).
 
-Amended the same day: the read APIs (Knowledge's card, Governance's assessment and posture)
-carry the vendor as an optional field so the GUI can name whose build a bound is
-(EDR-GUI-02 D13 amendment). Governance stores none: a fix it mirrored from an event has no
-vendor, and shows without a label.
+Amended the same day, twice. (1) The read APIs (Knowledge's card, Governance's assessment and
+posture) carry the vendor as an optional field so the GUI can name whose build a bound is
+(EDR-GUI-02 D13 amendment). (2) The vendor is also an additive, omitted-when-empty property of
+a fix on `knowledge.component_matched.v1`, and Governance stores it with the fix it mirrors:
+"no consumer needs it" was wrong within hours. Governance selects the fixes it shows and hands
+to the AI per component, and without the vendor it offered a Red Hat package five Rocky module
+builds as "upgrade to one of" (measured on the first look at the drawer after the upgrade).
+The rule of this decision is therefore applied a second time, in Governance's fix selection
+(`fixAppliesTo`): a module build of another known vendor is not a fix for the component. See
+D8's amendment below for the stored list.
 
 When two vendors publish one package at one identical version, the folded bound has no single
 vendor and stays unknown.

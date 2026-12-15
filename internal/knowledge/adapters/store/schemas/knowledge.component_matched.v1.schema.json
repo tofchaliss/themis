@@ -42,7 +42,8 @@
         "properties": {
           "Package": { "type": "string" },
           "Version": { "type": "string" },
-          "Ecosystem": { "type": "string" }
+          "Ecosystem": { "type": "string" },
+          "Vendor": { "type": "string", "description": "The rpm vendor that built the fix (redhat, rocky, almalinux) when a source said; additive/omitempty (EDR-VERDICT-01 D12)." }
         }
       }
     },

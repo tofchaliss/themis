@@ -458,6 +458,49 @@ three angles, and two of them proposed fixes that would not have worked.
   on a bound only the discovery feed published. Still to decide: read those cards again once,
   or wait for the feed to restate them.
 
+- [x] **A Finding's fix list went stale after a withdrawal or a verdict change** (id
+  `GOV-FIX-STALE-1`, found 2026-12-15 on the release list, defect). The list was selected once,
+  over the components open and installed at that moment, and stored; a withdrawn upload, a
+  restored component or a reopened verdict never wrote it again. One Finding showed the fix of
+  three withdrawn httpd packages and none for the package still open. **Built 2026-12-15**
+  (EDR-VERDICT-01 D8 amendment): the Finding stores every fix that applies to any component it
+  holds, and the posture read selects those of installed, open components. The one-time pass
+  restamps undecided Faultlines (`fixes_restamped`). VM check: `phase3-pending-tests` section 3e.
+
+- [x] **The fix list of a Red Hat package offered another vendor's module builds** (id
+  `GOV-FIX-VENDOR-1`, found 2026-12-15 in the drawer and in an AI explanation, defect). D12
+  changed the verdict but not the list Governance shows and grounds the AI on, so an
+  explanation advised "upgrade to one of" nine builds, five of them another vendor's. **Built
+  2026-12-15**: the vendor rides on the match event's fixes (additive) and Governance's
+  selection leaves out a module build of another known vendor.
+
+- [x] **A correctly cited purl was flagged as an unverified mention** (id `AI-MENTION-PURL-1`,
+  found 2026-12-15, defect). The identifier pattern for a package URL had no `+`, `~`, `?`, `=`
+  or `&`, so an rpm module build was cut at its first `+` and the stump reported as an
+  identifier nobody supplied. **Built 2026-12-15**: the whole purl, version marks and
+  qualifiers included, is one token.
+
+- [ ] **A decided Finding's fix candidates are not restamped by the one-time pass** (id
+  `GOV-FIX-STALE-2`, from `GOV-FIX-STALE-1`, 2026-12-15, follow-up). The pass lists undecided
+  Faultlines. A decided Finding written before the change keeps the narrower stored list until
+  its card next enriches. Count them after the VM check; widen the pass only if the number
+  matters.
+
+- [ ] **`knowledge.faultline_enriched.v1` schema names no `Fixes` property, the event carries
+  one** (id `KN-SCHEMA-ENRICHED-FIXES-1`, seen 2026-12-15 while adding the vendor, check). The
+  event struct has `Fixes` (omitted when empty) and Governance's consumer reads it; the schema
+  forbids additional properties and lists none. The contract test's sample has no fixes, so it
+  passes. Either the schema is not applied at publish time, or enrichments with fixes are being
+  refused: find out which, then add the property (with `Vendor`) or fix the publisher.
+
+- [ ] **The local model answers slowly right after it is loaded, and the drawer asks it on
+  every open** (id `AI-DRAWER-ASK-1`, measured 2026-12-15, follow-up). One model gave 0.86
+  tokens per second on some runs and 16 on others on the same host; the slow runs were right
+  after a load or beside other calls, and a call that outlives `THEMIS_LLM_TIMEOUT` reads as
+  `provider_error`. The explanation box starts a call each time a drawer opens, so several
+  queue behind one another. Proposed: ask on a button press as the decision page does, one call
+  at a time; document keeping the model loaded in INSTALLATION.md.
+
 - [ ] **UBI images: prove on a real SBOM that they are judged by the Red Hat feed** (id
   `KN-UBI-1`, owner ask 2026-12-15, **HIGH**, check). UBI packages are Red Hat builds and their
   fixes ship in Red Hat's advisories, so by design the Red Hat feed and the D12 vendor rule

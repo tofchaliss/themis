@@ -130,10 +130,11 @@ type FixedVersion struct {
 	// comparator orders them. Measured 2026-12-15: 337 of 647 cleared modular rows on Red Hat
 	// components rested on a bound only Rocky published. Unknown never excludes.
 	//
-	// Kept OFF the wire: the events that carry fixes marshal this struct as it is, and their v1
-	// contract allows no new property. The vendor decides a Knowledge verdict and nothing a
-	// consumer of those events does; the store persists it through its own DTO.
-	Vendor string `json:"-"`
+	// On the events that carry fixes it is an additive, omitted-when-empty property, so a
+	// payload from a source that states no vendor is byte-identical to one written before the
+	// field existed. Governance reads it to keep another vendor's module build out of the fix
+	// list it shows for a package.
+	Vendor string `json:"Vendor,omitempty"`
 }
 
 // ExploitSignal is an exploit-signal payload: exploitation likelihood / known status.

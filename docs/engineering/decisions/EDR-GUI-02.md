@@ -297,7 +297,9 @@ rated) — and by priority inside a level. Priority stays on hover and in the dr
 Knowledge states one (EDR-VERDICT-01 D12): a card keeps every vendor's builds, and without the
 name a reader cannot tell the build their package is compared with from one it is not. A fix
 with no stated vendor gets no label. The vendor rides as an optional `vendor` field on a fix in
-Knowledge's card read and in Governance's assessment and posture reads; it is display only there.
+Knowledge's card read and in Governance's assessment and posture reads. (Amended the same day:
+Governance also uses it to leave another vendor's module build out of a package's fix list,
+EDR-VERDICT-01 D12 and D8 amendments.)
 
 ### D14 — Decisions on a full page; a severity change warns first (owner, 2026-11-23)
 

@@ -257,7 +257,7 @@ func (s *FindingService) OpenOrUpdateFinding(ctx context.Context, in OpenFinding
 			// fixes for every package it touches, and handing this Finding the union is what
 			// produced a recommendation citing another package's version.
 			if in.Band != "" || len(in.Fixes) > 0 {
-				mine := selectFixesFor(in.Fixes, f.Components())
+				mine := candidateFixesFor(in.Fixes, f.Components())
 				if err := s.repo.SetBandAndFixes(ctx, string(f.ID()), in.Band, mine); err != nil {
 					return "", err
 				}
@@ -1100,7 +1100,7 @@ func (s *FindingService) materializeBandAndFixes(ctx context.Context, sig Enrich
 		if err != nil {
 			return err
 		}
-		mine := selectFixesFor(sig.Fixes, f.Components())
+		mine := candidateFixesFor(sig.Fixes, f.Components())
 		if err := s.repo.SetBandAndFixes(ctx, string(id), sig.Band, mine); err != nil {
 			return err
 		}

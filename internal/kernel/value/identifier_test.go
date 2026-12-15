@@ -73,3 +73,19 @@ func TestIdentifierTokens_DeduplicatesAcrossPatterns(t *testing.T) {
 		t.Fatalf("got %v, want 2 unique tokens", got)
 	}
 }
+
+// Measured 2026-12-15: a model cited the purl it was given, an rpm module build with a
+// qualifier, and the token was cut at the first `+` — so a real identifier was reported as one
+// nobody supplied. The whole purl is one token, version marks and qualifiers included.
+func TestIdentifierTokens_KeepsModuleBuildAndQualifiers(t *testing.T) {
+	const purl = "pkg:rpm/redhat/mod_http2@1.15.7-10.module+el8.10.0+21653+eaff63f0?distro=rhel-8.10&epoch=1"
+	got := value.IdentifierTokens("the affected component is " + purl + ", which is in the rebuild set. Is it " + purl + "?")
+	if len(got) != 1 || got[0] != purl {
+		t.Fatalf("tokens = %q, want the one whole purl", got)
+	}
+	if got := value.IdentifierTokens("see pkg:deb/debian/zlib1g@1:1.2.13~rc1-1."); len(got) != 1 || got[0] != "pkg:deb/debian/zlib1g@1" {
+		// A colon stays outside the token (it also ends a clause), so an unencoded epoch cuts
+		// here as before; the tilde after it is covered by the first case's character set.
+		t.Errorf("tokens = %q", got)
+	}
+}
