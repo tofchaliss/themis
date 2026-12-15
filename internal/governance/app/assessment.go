@@ -295,6 +295,24 @@ func vendorStatements(f *domain.Finding, release value.ProductScope, apps []Appl
 // two positive-evidence checks against the component it name-matched (fixAppliesTo); anything
 // excluded joins the UnattributedFixes count rather than silently vanishing.
 func selectFixesFor(fixes []FixedVersion, comps []domain.MatchedComponent) []FixedVersion {
+	return pickFixes(fixes, comps, true)
+}
+
+// candidateFixesFor is the selection a Finding STORES: every fix that applies to any component
+// the Finding holds, whatever that component's state today (GOV-FIX-STALE-1, 2026-12-15).
+//
+// The stored list used to be the final one — open and live components only — and it was only
+// written when a component was absorbed or the card enriched. A verdict that later flipped, a
+// withdrawn upload or a restored component changed which fixes were the Finding's, and nothing
+// wrote the list again: a Finding whose three httpd packages were withdrawn kept advertising
+// their fix, and showed none for the one package still open, because that package was cleared
+// on the day the list was written. State is not a property of the card, so it does not belong
+// in what is stored from the card. The read applies it (selectFixesFor) every time.
+func candidateFixesFor(fixes []FixedVersion, comps []domain.MatchedComponent) []FixedVersion {
+	return pickFixes(fixes, comps, false)
+}
+
+func pickFixes(fixes []FixedVersion, comps []domain.MatchedComponent, liveAndOpenOnly bool) []FixedVersion {
 	if len(fixes) == 0 {
 		return nil
 	}
@@ -304,8 +322,8 @@ func selectFixesFor(fixes []FixedVersion, comps []domain.MatchedComponent) []Fix
 			// A CLEARED occurrence needs nothing (EDR-VERDICT-01 D8): its files already carry
 			// the fix, so letting it pull "its" fix into the Finding's list would tell an
 			// operator to upgrade something that is done — and once every carrier is cleared,
-			// an empty list is the honest answer. Open occurrences select exactly as before.
-			if !c.VerdictIsOpen() {
+			// an empty list is the honest answer. A WITHDRAWN one is not installed at all.
+			if liveAndOpenOnly && (c.Retired || !c.VerdictIsOpen()) {
 				continue
 			}
 			if fixAppliesTo(f, c) {
@@ -359,6 +377,15 @@ func fixAppliesTo(f FixedVersion, c domain.MatchedComponent) bool {
 	if fixEco == "" || fixEco == "rpm" {
 		fixMajor, instMajor := value.RPMReleaseMajor(f.Version), value.RPMReleaseMajor(c.Version)
 		if fixMajor != "" && instMajor != "" && fixMajor != instMajor {
+			return false
+		}
+	}
+	// A module build of ANOTHER vendor is not what this package upgrades to, and its build
+	// number says nothing about this one's (EDR-VERDICT-01 D12 — the rule Knowledge's verdict
+	// applies, repeated here so the list a reader and the AI are given agrees with it). Both
+	// vendors must be KNOWN and differ; a plain build stays, as there.
+	if f.Vendor != "" && value.RPMModuleBuild(f.Version) != "" {
+		if inst := value.RPMVendor(c.PURL); inst != "" && inst != f.Vendor {
 			return false
 		}
 	}

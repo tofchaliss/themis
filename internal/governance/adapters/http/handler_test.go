@@ -697,6 +697,11 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 		}, {
 			// Mirrored before the code existed: nothing is guessed.
 			PURL: "pkg:generic/old@1.0", Name: "old", VerdictState: "open",
+		}, {
+			// A second, still OPEN copy of the package: the one the fixes below are for. A
+			// cleared copy needs none, and the read leaves its fixes out (GOV-FIX-STALE-1).
+			PURL: "pkg:rpm/rocky/httpd@2.4.37-1.el8", Name: "httpd", Version: "2.4.37-1.el8",
+			Ecosystem: "rpm", Source: "httpd", VerdictState: "open",
 		}},
 		Fixes: []app.FixedVersion{
 			{Package: "httpd", Version: "0:2.4.37-64.el8", Ecosystem: "rpm", Vendor: "redhat"},
@@ -744,8 +749,8 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 
 	// The mirrored verdict reaches the wire; absent would read as open, the fail-safe default.
 	comps, ok := e["components"].([]any)
-	if !ok || len(comps) != 3 {
-		t.Fatalf("components = %v, want 3", e["components"])
+	if !ok || len(comps) != 4 {
+		t.Fatalf("components = %v, want 4", e["components"])
 	}
 	c := comps[0].(map[string]any)
 	if c["verdict_state"] != "cleared_vendor_fix" || c["verdict_grade"] != "observed" {

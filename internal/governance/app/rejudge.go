@@ -30,6 +30,9 @@ type RangeRejudgeResult struct {
 	// RollForwardRaised is same-CVE roll-forward proposals newly raised (EDR-ROLLFORWARD-01),
 	// when the pass has a Registry seam to place releases with; else zero.
 	RollForwardRaised int
+	// FixesRestamped is the Findings whose stored fix candidates were written again from the
+	// card (GOV-FIX-STALE-1).
+	FixesRestamped int
 }
 
 // RangeRejudge is the ONE-TIME pass that re-applies the deterministic version-range rule to
@@ -89,7 +92,18 @@ func (r *RangeRejudge) Run(ctx context.Context) (RangeRejudgeResult, error) {
 			return res, err
 		}
 		k, kerr := r.knowledge.GetFaultline(ctx, fl)
-		if kerr != nil || (len(k.AffectedRanges) == 0 && len(k.Applicabilities) == 0) {
+		if kerr != nil {
+			res.Skipped++
+			continue
+		}
+		// The stored fix candidates first (GOV-FIX-STALE-1): a Finding written before the
+		// candidates were kept whole holds only what was open on that day.
+		restamped, err := r.svc.RestampFixes(ctx, fl, k.Fixes)
+		if err != nil {
+			return res, fmt.Errorf("restamp fixes %s: %w", fl, err)
+		}
+		res.FixesRestamped += restamped
+		if len(k.AffectedRanges) == 0 && len(k.Applicabilities) == 0 {
 			res.Skipped++
 			continue
 		}
@@ -112,6 +126,23 @@ func (r *RangeRejudge) Run(ctx context.Context) (RangeRejudgeResult, error) {
 		res.RollForwardRaised = rf.Raised
 	}
 	return res, nil
+}
+
+// RestampFixes writes the stored fix candidates of every Finding of one Faultline again from
+// the card's own fix list (GOV-FIX-STALE-1), and returns how many Findings it wrote. The band is
+// left as it is: the pass carries none, and an empty band keeps the stored one.
+func (s *FindingService) RestampFixes(ctx context.Context, faultlineID string, fixes []FixedVersion) (int, error) {
+	if len(fixes) == 0 {
+		return 0, nil
+	}
+	ids, err := s.repo.FindingsByFaultline(ctx, faultlineID)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.materializeBandAndFixes(ctx, EnrichmentSignal{FaultlineID: faultlineID, Fixes: fixes}); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
 }
 
 // RejudgeVersionRange re-applies the version-range rule to every Finding of one Faultline

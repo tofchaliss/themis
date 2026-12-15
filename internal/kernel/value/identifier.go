@@ -12,7 +12,11 @@ import (
 var identifierPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`),
 	regexp.MustCompile(`\bCVE-\d{4}-\d{4,}\b`),
-	regexp.MustCompile(`\bpkg:[A-Za-z0-9._-]+/[A-Za-z0-9._@%/-]+`),
+	// The version and qualifier characters are part of the token: an rpm module build
+	// (`1.15.7-10.module+el8.10.0+21653+eaff63f0`), a tilde pre-release and the qualifiers
+	// (`?distro=rhel-8.10&epoch=1`). Without them a correctly cited purl was cut at the first
+	// `+` and the stump reported as an identifier nobody supplied (measured 2026-12-15).
+	regexp.MustCompile(`\bpkg:[A-Za-z0-9._-]+/[A-Za-z0-9._@%/+~?=&-]+`),
 }
 
 // IdentifierTokens extracts the identifier-shaped tokens from free text, in order of
@@ -41,7 +45,7 @@ func IdentifierTokens(text string) []string {
 			// identifier look unsupplied.
 			// Every pattern is anchored on non-trimmable characters, so a match can never trim
 			// away to nothing — no empty-token guard is needed.
-			tok := strings.TrimRight(m, ".,;:)]}\"'")
+			tok := strings.TrimRight(m, ".,;:)]}\"'?&=")
 			if _, dup := seen[tok]; dup {
 				continue
 			}

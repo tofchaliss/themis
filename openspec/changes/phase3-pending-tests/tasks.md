@@ -301,6 +301,18 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
 - [x] V.5 VM: record how many cleared modular rows still rest on a bound of unknown vendor
   (`KN-VENDOR-BUILD-2`): 84 rest on a bound only the discovery feed published.
 
+## Section 3e — the fix list of a Finding (GOV-FIX-STALE-1, GOV-FIX-VENDOR-1, AI-MENTION-PURL-1)
+
+- [ ] F.1 VM: pull, build, restart `themis@knowledge`, `themis@governance`, `themis@intelligence`
+  and `themis@dashboard`; run the one-time pass (`THEMIS_GOVERNANCE_REJUDGE_RANGES=1`, restart,
+  unset) and record `fixes_restamped` from its log line.
+- [ ] F.2 VM: the measured Finding (the `httpd` CVE whose three packages were withdrawn) shows
+  in the release list the fix of its open package, and none of the withdrawn packages' fixes.
+- [ ] F.3 VM: its drawer lists for the Red Hat package no module build labelled with another
+  vendor.
+- [ ] F.4 VM: an AI explanation of that Finding names no other vendor's build and carries no
+  "unverified mentions" note for the package's own purl.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

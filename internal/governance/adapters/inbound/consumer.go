@@ -340,6 +340,9 @@ type fixDTO struct {
 	// Ecosystem is additive (KN-FIX-3): absent on a payload predating it, which decodes to ""
 	// = "not stated" and filters nothing.
 	Ecosystem string `json:"Ecosystem"`
+	// Vendor is additive too (EDR-VERDICT-01 D12): the rpm vendor that built the fix, "" when
+	// not stated.
+	Vendor string `json:"Vendor"`
 }
 
 type applicabilityDTO struct {
@@ -378,7 +381,7 @@ type faultlineSupersededDTO struct {
 func toAppFixes(in []fixDTO) []app.FixedVersion {
 	out := make([]app.FixedVersion, 0, len(in))
 	for _, f := range in {
-		out = append(out, app.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem})
+		out = append(out, app.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
 	}
 	return out
 }
