@@ -191,6 +191,9 @@ func (s *Store) load(ctx context.Context, column, arg string) (domain.Faultline,
 		return domain.Faultline{}, err
 	}
 
+	// A view written before a fix bound carried its vendor states none; the Proposals do, so
+	// it is read off them here (EDR-VERDICT-01 D12). Nothing stored changes.
+	view.Fixes = domain.StampFixVendors(view.Fixes, proposals)
 	return domain.Reconstitute(domain.FaultlineID(id), cveID, proposals, view, domain.Stage(stage), version), nil
 }
 

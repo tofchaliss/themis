@@ -262,8 +262,88 @@ would become N fix claims, hundreds of bounds per card, and each one a new way f
 stream's build to clear a row); a name rule tying `rubygem-*` to `ruby` (true for the bundled
 gems, false for the gems with their own source, and no version evidence either way).
 
+**As measured after the build (VM round, 2026-12-15).** The sweep re-judged all 37,143 live
+rows under generation 7 in about 20 minutes. 390 rows moved from open to cleared at the Inferred
+grade, each naming its build sibling and the bound (the three measured rows read "same module
+build as ruby 2.5.9-119.module+el8.10.0+25387+b232f1b4 ... vendor fix 0:2.5.9-111... present").
+Open modular rows fell from 1,434 to 1,044. The 390 is above the 376 estimated beforehand; the
+likely reason is that the estimate could only see a sibling with a match row of its own for
+the CVE, while the rule reads the whole inventory (not verified row by row). Two open rows still sit beside a cleared row of the same build and CVE;
+they are not yet read one by one (`KN-MODULE-BUILD-2`).
+
 **Not done here:** an open row of this shape whose sibling is NOT cleared still reads "below the
 vendor fix" where "fix only in another stream" would be truer (`KN-BEHIND-MODULE-2`).
+
+### D12 — A module build bound speaks only for its own vendor (amendment 2026-12-15, KN-STREAM-1)
+
+**The defect.** The stream comparator reads a module build marker as
+`el<major>.<minor>.<z>+<build>+<context>` and orders two builds of one package and one release
+by it. The `<build>` number is issued by the vendor's own build service. Red Hat's numbers on
+EL 8.10 are five digits; a clone vendor that rebuilds the same module issues its own, much
+smaller ones. A card that holds bounds from both vendors therefore holds numbers from two
+counters, and the any-match rule clears an install of one vendor as soon as it is "above" the
+other vendor's build of the same release — which, for a Red Hat install against a clone's
+bound, is always.
+
+Measured 2026-12-15 on a Red Hat EL 8 estate. One CVE of `httpd`: the installed
+`mod_http2 1.15.7-10.module+el8.10.0+21653+eaff63f0` was cleared at the Observed grade against
+`…module+el8.10.0+1775+6b057638`, a bound published by the Rocky feed, while Red Hat's own
+bound for the same CVE is `…module+el8.10.0+24521+219dcfc5.7` — newer than the install. Counted
+over the estate: of 647 cleared modular rows of Red Hat packages, 241 rest on a bound that only
+the Rocky feed published and 96 on one published by Rocky and the discovery feed together
+(about 337, half); 208 rest on a Red Hat bound and 82 on a discovery-feed bound alone. This is
+the first counterexample `KN-STREAM-1` asked for, and it is not the parallel-context shape that
+entry expected: the two bounds are the same fix, built twice.
+
+**The decision.**
+
+1. A fix bound carries the rpm **vendor** that built it (`redhat`, `rocky`, `almalinux`, or
+   unknown). The Red Hat and Rocky feeds state their own; the discovery feed reads it from the
+   affected entry's ecosystem string; no other source states one.
+2. An occurrence's vendor is the namespace of its purl.
+3. A **module build** bound whose vendor is known and differs from the occurrence's known
+   vendor is left out of the verdict: the direct comparison, both bridges (D3, D4), the
+   same-build bridge (D11), the "behind" list and the open reason.
+4. A **plain** bound stays comparable across vendors. It carries no build-service number, the
+   clone vendors rebuild Red Hat's plain builds under the same version, and their feeds skip
+   those 1:1 advisories for exactly that reason (EDR-VEX-01 D11) — a clone host rests on Red
+   Hat's plain bounds, and must keep doing so.
+5. **Unknown never excludes.** A bound with no vendor, or an occurrence whose purl names none,
+   is judged exactly as before. The rule can only remove a comparison it can prove is between
+   two counters.
+6. When every bound on record for the package was left out, the open reason says so
+   ("no redhat fix on record for … (N module build bound(s) of another vendor are not
+   comparable)") instead of reading as if no vendor had published anything.
+
+**Where the vendor lives.** On the stored Proposal payload and the stored view (`vendor`, omitted
+when empty). It is **not** on any event: the v1 event contracts are closed, and no consumer
+needs it — Governance shows the bounds it is given. History is not rewritten: a Proposal of the
+Red Hat or Rocky feed stored before the field existed is read with its source's vendor at
+decode, and a stored view is stamped from the card's own Proposals at load, so every live card
+heals with no migration and no re-fold. A discovery-feed Proposal stored earlier keeps an
+unknown vendor until the feed observes the record again and appends one that states it (one
+more Proposal on such a card; by rule 5 nothing is wrong meanwhile, only not yet narrowed).
+
+When two vendors publish one package at one identical version, the folded bound has no single
+vendor and stays unknown.
+
+`VerdictGeneration` moves to 8, so the catch-up sweep re-judges the estate once.
+
+**What to expect after the upgrade.** Rows cleared only by another vendor's module bound
+**reopen** — that is the fix, not a regression: the earlier clearance had no evidence behind
+it. On the measured estate the bound of about 337 rows is no longer read; a row among them
+reopens unless a bound of its own vendor (or of unknown vendor) also clears it. About 111
+`mod_http2` rows are expected to reopen as "below" Red Hat's bound.
+
+**Honest limits.** (a) The 82 rows resting on a discovery-feed bound alone are not narrowed
+until that feed restates the record. (b) The parallel-context question of `KN-STREAM-1` within
+ONE vendor is untouched. (c) An inventory whose purls name no vendor namespace gets no
+protection from this rule.
+
+**Rejected:** dropping the clone feed's bounds from Red Hat estates at ingest (the card is one
+per CVE for every estate; which bounds apply is a per-occurrence question); comparing module
+builds by context hash (a hash names a build, it does not order two); refusing every
+cross-vendor comparison (breaks rule 4's clone hosts, which depend on it).
 
 ## Validation criterion (from the measured case — binding on every phase)
 

@@ -305,3 +305,21 @@ func TestNVDVulnerableProductsKeepsApplicationsOnly(t *testing.T) {
 		t.Errorf("an OS-only configuration must yield no carriers, got %v", none)
 	}
 }
+
+// EDR-VERDICT-01 D12: OSV relays several rpm vendors under one source name, so the vendor of a
+// bound is read from the affected entry's own ecosystem string, and from nowhere else.
+func TestOSVRPMVendor(t *testing.T) {
+	for eco, want := range map[string]string{
+		"Red Hat:enterprise_linux:8::appstream": "redhat",
+		"Rocky Linux:8":                         "rocky",
+		" rocky linux ":                         "rocky",
+		"AlmaLinux:8":                           "almalinux",
+		"Alpine:v3.20":                          "",
+		"PyPI":                                  "",
+		"":                                      "",
+	} {
+		if got := osvRPMVendor(eco); got != want {
+			t.Errorf("osvRPMVendor(%q) = %q, want %q", eco, got, want)
+		}
+	}
+}

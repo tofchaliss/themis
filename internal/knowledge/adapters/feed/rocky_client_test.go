@@ -63,8 +63,8 @@ func TestRockyClient_FoldsSourcePackageBoundsForCardedCVEsOnly(t *testing.T) {
 		t.Fatalf("fixes = %v, want ONLY the source package (binary rpms are scope, the clone is excluded)", facts.Fixes)
 	}
 	f := facts.Fixes[0]
-	if f.Package != "kernel" || f.Version != "0:5.14.0-687.36.1.el9_8.cloud.1.0" || f.Ecosystem != "rpm" {
-		t.Errorf("fix = %+v, want kernel / 0:5.14.0-687.36.1.el9_8.cloud.1.0 / rpm", f)
+	if f.Package != "kernel" || f.Version != "0:5.14.0-687.36.1.el9_8.cloud.1.0" || f.Ecosystem != "rpm" || f.Vendor != "rocky" {
+		t.Errorf("fix = %+v, want kernel / 0:5.14.0-687.36.1.el9_8.cloud.1.0 / rpm / vendor rocky", f)
 	}
 	if facts.Severity.String() != "unknown" {
 		t.Errorf("severity = %v, want unknown — rocky never contends for the headline (D11)", facts.Severity)

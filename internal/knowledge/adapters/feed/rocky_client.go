@@ -279,7 +279,7 @@ func rockyFixFromNVRA(nvra string) (domain.FixedVersion, bool) {
 	if pkg == "" {
 		return domain.FixedVersion{}, false
 	}
-	return domain.FixedVersion{Package: pkg, Version: value.RPMEVR(v), Ecosystem: "rpm"}, true
+	return domain.FixedVersion{Package: pkg, Version: value.RPMEVR(v), Ecosystem: "rpm", Vendor: value.RPMVendorRocky}, true
 }
 
 // fetchCVE fetches the advisories the errata service matches for one CVE id. The estate's carded

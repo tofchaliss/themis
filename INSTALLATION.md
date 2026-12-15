@@ -1114,10 +1114,10 @@ uploads wait on the bus. Going back is a deliberate act with an admin key:
 # 1. read the fence: the generation of the estate, and whether a person holds it
 curl -s -H "X-API-Key: $THEMIS_API_KEY" http://127.0.0.1:8085/api/v1/verdict-fence
 # 2. hold the estate at the older generation. expected_generation is what step 1 showed.
-curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":7,"to_generation":6,"reason":"why you go back"}' http://127.0.0.1:8085/api/v1/verdict-fence/lower
+curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":8,"to_generation":7,"reason":"why you go back"}' http://127.0.0.1:8085/api/v1/verdict-fence/lower
 # 3. start the older build. Its log must say: verdict fence: this process assesses
 # 4. later, when the fixed newer build is ready: let go, then start the newer build
-curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":6,"reason":"fixed in the new build"}' http://127.0.0.1:8085/api/v1/verdict-fence/unpin
+curl -s -X POST -H "X-API-Key: $THEMIS_API_KEY" -H 'Content-Type: application/json' -d '{"expected_generation":7,"reason":"fixed in the new build"}' http://127.0.0.1:8085/api/v1/verdict-fence/unpin
 ```
 
 While the fence is held, a newer build that starts does not advance it and does not judge. Every

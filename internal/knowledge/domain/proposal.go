@@ -121,6 +121,19 @@ type FixedVersion struct {
 	// AI grounding, so the mis-attribution rode into recommendations (the AI-GROUND-1 class).
 	// A known ecosystem is a filter; an unknown one never excludes (see EnterpriseView.FixesFor).
 	Ecosystem string
+	// Vendor is the rpm vendor that PUBLISHED the bound (value.RPMVendorRedHat, …), or "" when
+	// the source did not say or the bound is not an rpm one (EDR-VERDICT-01 D12).
+	//
+	// It exists because a module build number is issued by each vendor's own build service:
+	// `…module+el8.10.0+1775+6b057638` (Rocky) and `…module+el8.10.0+21653+eaff63f0` (Red Hat)
+	// are the same upstream release and cannot be ordered against each other, yet the rpm
+	// comparator orders them. Measured 2026-12-15: 337 of 647 cleared modular rows on Red Hat
+	// components rested on a bound only Rocky published. Unknown never excludes.
+	//
+	// Kept OFF the wire: the events that carry fixes marshal this struct as it is, and their v1
+	// contract allows no new property. The vendor decides a Knowledge verdict and nothing a
+	// consumer of those events does; the store persists it through its own DTO.
+	Vendor string `json:"-"`
 }
 
 // ExploitSignal is an exploit-signal payload: exploitation likelihood / known status.

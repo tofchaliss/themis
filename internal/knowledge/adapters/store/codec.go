@@ -220,7 +220,7 @@ func unmarshalProposal(source string, observedAt time.Time, kind string, payload
 			// rather than dropping it. Unattributed fixes never satisfy a per-component verdict,
 			// so an old row degrades to "a fix exists" instead of to a wrong decision.
 			// stampFixEcosystems then backfills a missing ecosystem from the source (D8).
-			Fixes: stampFixEcosystems(source, fixesFromDTO(dto.Fixes, dto.FixedVersions)),
+			Fixes: stampFixVendors(source, stampFixEcosystems(source, fixesFromDTO(dto.Fixes, dto.FixedVersions))),
 		})
 	case domain.KindExploitSignal:
 		return domain.NewExploitSignalProposal(source, observedAt, domain.ExploitSignal{EPSS: dto.EPSS, KEV: dto.KEV, ExploitPublic: dto.ExploitPublic,
@@ -238,10 +238,15 @@ func unmarshalProposal(source string, observedAt time.Time, kind string, payload
 
 // fixedVersionDTO persists a remediation with the package (and, since KN-FIX-3, the ecosystem)
 // it applies to. Ecosystem is additive-optional: a row written before it decodes to "".
+//
+// Vendor (EDR-VERDICT-01 D12) is additive-optional the same way: a row written before it
+// decodes to "", and is healed from the Proposal's source or, for a view, from the card's
+// Proposals at load.
 type fixedVersionDTO struct {
 	Package   string `json:"package,omitempty"`
 	Version   string `json:"version"`
 	Ecosystem string `json:"ecosystem,omitempty"`
+	Vendor    string `json:"vendor,omitempty"`
 }
 
 func fixesToDTO(fixes []domain.FixedVersion) []fixedVersionDTO {
@@ -250,7 +255,7 @@ func fixesToDTO(fixes []domain.FixedVersion) []fixedVersionDTO {
 	}
 	out := make([]fixedVersionDTO, 0, len(fixes))
 	for _, f := range fixes {
-		out = append(out, fixedVersionDTO{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem})
+		out = append(out, fixedVersionDTO{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
 	}
 	return out
 }
@@ -263,7 +268,7 @@ func fixesFromDTO(fixes []fixedVersionDTO, legacy []string) []domain.FixedVersio
 	if len(fixes) > 0 {
 		out := make([]domain.FixedVersion, 0, len(fixes))
 		for _, f := range fixes {
-			out = append(out, domain.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem})
+			out = append(out, domain.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
 		}
 		return out
 	}
@@ -300,6 +305,30 @@ func stampFixEcosystems(source string, fixes []domain.FixedVersion) []domain.Fix
 	for i := range fixes {
 		if fixes[i].Ecosystem == "" {
 			fixes[i].Ecosystem = eco
+		}
+	}
+	return fixes
+}
+
+// sourceVendor is the same decode-time healing for the rpm vendor of a fix bound (EDR-VERDICT-01
+// D12): these feeds each publish one vendor's builds, so a Proposal stored before the field
+// existed still says whose build it names. `osv` is absent on purpose — it relays several
+// vendors' advisories, and only the per-record field its ACL now writes is evidence.
+var sourceVendor = map[string]string{
+	"redhat": value.RPMVendorRedHat,
+	"rocky":  value.RPMVendorRocky,
+}
+
+// stampFixVendors fills an EMPTY vendor on the rpm-class fixes of a Proposal from its source. A
+// vendor the record states is never overwritten, and a fix of another ecosystem gets none.
+func stampFixVendors(source string, fixes []domain.FixedVersion) []domain.FixedVersion {
+	vendor, ok := sourceVendor[source]
+	if !ok {
+		return fixes
+	}
+	for i := range fixes {
+		if fixes[i].Vendor == "" && value.ClassifyEcosystem(fixes[i].Ecosystem) == value.VersionClassRPM {
+			fixes[i].Vendor = vendor
 		}
 	}
 	return fixes
