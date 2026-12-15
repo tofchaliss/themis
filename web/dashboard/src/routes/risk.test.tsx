@@ -16,8 +16,8 @@ const estate: Routes = {
   "GET /api/governance/releases/r1/posture": [
     200,
     [
-      { finding_id: "f1", cve: "CVE-2026-0001", band: "critical", residual_priority: 5, components: [{ name: "openssl" }] },
-      { finding_id: "f2", cve: "CVE-2026-0002", band: "high", components: [{ name: "zlib" }] },
+      { finding_id: "f1", cve: "CVE-2026-0001", band: "critical", expert_severity: "critical", residual_priority: 5, components: [{ name: "openssl" }] },
+      { finding_id: "f2", cve: "CVE-2026-0002", band: "high", expert_severity: "medium", owner_severity: { level: "critical" }, components: [{ name: "zlib" }] },
       { finding_id: "f4", cve: "CVE-2026-0004", components: [{ name: "bash" }] },
     ],
   ],
@@ -94,6 +94,24 @@ describe("Risk", () => {
     });
     renderWithQuery(<Risk band="high" />);
     expect(await screen.findByRole("link", { name: "unknown release" })).toBeInTheDocument();
+  });
+
+  it("lists the findings of one severity, the owner-set one counting first", async () => {
+    mockFetch({ ...estate });
+    renderWithQuery(<Risk band="" severity="critical" />);
+    expect(await screen.findByText("2 critical findings")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Estate severity" })).toBeInTheDocument();
+    expect(screen.getByText("CVE-2026-0002")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Severity" });
+    expect(within(nav).getByRole("link", { name: "critical (2)" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "not assessed (2)" })).toHaveAttribute("href", "#/risk?sev=unrated");
+  });
+
+  it("lists the findings with no severity as not assessed", async () => {
+    mockFetch({ ...estate });
+    renderWithQuery(<Risk band="" severity="unrated" />);
+    expect(await screen.findByText("2 not assessed findings")).toBeInTheDocument();
+    expect(screen.getByText("CVE-2026-0004")).toBeInTheDocument();
   });
 
   it("names the node that did not answer", async () => {

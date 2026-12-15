@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 export type Route =
   | { view: "overview" }
   | { view: "estate" }
-  | { view: "risk"; band: string }
+  | { view: "risk"; band: string; severity: string }
   | { view: "group"; product: string; by: string; group: string; severity: string }
   | { view: "release"; id: string; version: string }
   | { view: "decide"; findingId: string; releaseId: string; version: string }
@@ -34,7 +34,10 @@ export function parseHash(hash: string): Route {
   const path = h.split("?")[0] ?? "/";
   if (path === "/" || path === "") return { view: "overview" };
   if (path === "/estate") return { view: "estate" };
-  if (path === "/risk") return { view: "risk", band: new URLSearchParams(h.split("?")[1] ?? "").get("band") ?? "" };
+  if (path === "/risk") {
+    const q = new URLSearchParams(h.split("?")[1] ?? "");
+    return { view: "risk", band: q.get("band") ?? "", severity: q.get("sev") ?? "" };
+  }
   if (path === "/group") {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
     return { view: "group", product: q.get("product") ?? "", by: q.get("by") ?? "", group: q.get("g") ?? "", severity: q.get("sev") ?? "" };
@@ -102,6 +105,11 @@ export function releaseHash(id: string, version?: string): string {
 /** Every finding of one exploitability band across the estate (the Overview's chart links here). */
 export function riskHash(band: string): string {
   return `#/risk?band=${encodeURIComponent(band)}`;
+}
+
+/** Every finding of one severity across the estate (the Overview's severity chart links here). */
+export function severityRiskHash(severity: string): string {
+  return `#/risk?sev=${encodeURIComponent(severity)}`;
 }
 
 /** One project group's findings at one severity (EDR-GUI-02 D17; the Estate group pies link here). */
