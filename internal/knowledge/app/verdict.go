@@ -54,7 +54,7 @@ func judgeOccurrence(view domain.EnterpriseView, comp InventoryComponent, bridge
 	// source's fix for THIS package and excludes unattributed ones (KN-FIX-1), so the verdict
 	// rests on evidence about this component and nothing else. The per-fix loop exists so the
 	// clearance can NAME the bound it rests on — a premise is part of the verdict (D2).
-	for _, fix := range view.FixesFor(pkg, comp.Ecosystem) {
+	for _, fix := range view.FixesForInstall(pkg, comp.Ecosystem, value.RPMVendor(comp.PURL)) {
 		if value.RPMFixedByStream(comp.Ecosystem, comp.Version, []string{fix}) {
 			return domain.ClearedVendorFix(domain.VerdictGradeObserved,
 				fmt.Sprintf("vendor fix %s present: installed %s is at/above the same-stream bound for %s", fix, comp.Version, pkg))
@@ -120,7 +120,7 @@ func behindBounds(view domain.EnterpriseView, comp InventoryComponent, pkg strin
 		if major == "" {
 			return nil
 		}
-		for _, fix := range view.FixesFor(pkg, comp.Ecosystem) {
+		for _, fix := range view.FixesForInstall(pkg, comp.Ecosystem, value.RPMVendor(comp.PURL)) {
 			if value.RPMReleaseMajor(fix) == major {
 				bounds = append(bounds, fix)
 			}
@@ -194,8 +194,14 @@ func openReason(view domain.EnterpriseView, comp InventoryComponent, pkg string)
 	if value.ClassifyEcosystem(comp.Ecosystem) != value.VersionClassRPM || pkg == "" {
 		return ""
 	}
-	fixes := view.FixesFor(pkg, comp.Ecosystem)
+	vendor := value.RPMVendor(comp.PURL)
+	fixes := view.FixesForInstall(pkg, comp.Ecosystem, vendor)
 	if len(fixes) == 0 {
+		// Bounds exist, and every one is another vendor's module build (EDR-VERDICT-01 D12):
+		// say so, or the row reads as if the vendor had published nothing at all.
+		if foreign := len(view.FixesFor(pkg, comp.Ecosystem)); foreign > 0 {
+			return fmt.Sprintf("no %s fix on record for %s (%d module build bound(s) of another vendor are not comparable)", vendor, pkg, foreign)
+		}
 		return fmt.Sprintf("no vendor fix on record for %s", pkg)
 	}
 	major := value.RPMReleaseMajor(comp.Version)
@@ -336,7 +342,7 @@ func bridgeObserved(view domain.EnterpriseView, comp InventoryComponent, bridge 
 		}
 		owner.Version = value.RPMInstalledVersion(owner.Ecosystem, owner.Version, owner.PURL)
 		ownerPkg := componentPackage(owner)
-		for _, fix := range view.FixesFor(ownerPkg, owner.Ecosystem) {
+		for _, fix := range view.FixesForInstall(ownerPkg, owner.Ecosystem, value.RPMVendor(owner.PURL)) {
 			if value.RPMFixedByStream(owner.Ecosystem, owner.Version, []string{fix}) {
 				return domain.ClearedVendorFix(domain.VerdictGradeObserved, fmt.Sprintf(
 					"owned by %s %s (SBOM ownership): vendor fix %s present for %s",
@@ -379,7 +385,7 @@ func bridgeInferred(view domain.EnterpriseView, comp InventoryComponent, bridge 
 		if rpmUpstreamVersion(sib.Version) != strings.TrimSpace(comp.Version) {
 			continue
 		}
-		for _, fix := range view.FixesFor(sibPkg, sib.Ecosystem) {
+		for _, fix := range view.FixesForInstall(sibPkg, sib.Ecosystem, value.RPMVendor(sib.PURL)) {
 			if value.RPMFixedByStream(sib.Ecosystem, sib.Version, []string{fix}) {
 				return domain.ClearedVendorFix(domain.VerdictGradeInferred, fmt.Sprintf(
 					"matched to %s %s at the distro version (inferred, no ownership edge): vendor fix %s present for %s",
@@ -434,7 +440,7 @@ func bridgeModuleBuild(view domain.EnterpriseView, comp InventoryComponent, pkg 
 			continue
 		}
 		sibPkg := componentPackage(sib)
-		sibFixes := view.FixesFor(sibPkg, sib.Ecosystem)
+		sibFixes := view.FixesForInstall(sibPkg, sib.Ecosystem, value.RPMVendor(sib.PURL))
 		if !boundsBuiltWith(behind, sibFixes) {
 			continue
 		}

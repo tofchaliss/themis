@@ -487,6 +487,24 @@ func equalApplicabilities(a, b []Applicability) bool {
 // ecosystem is unknown still answers everything, the same fail-open direction as
 // ClaimUnknown → carrier: only positive evidence of mismatch excludes.
 func (v EnterpriseView) FixesFor(pkg, ecosystem string) []string {
+	return v.FixesForInstall(pkg, ecosystem, "")
+}
+
+// FixesForInstall is FixesFor for a component whose rpm vendor is known (EDR-VERDICT-01 D12):
+// a MODULE-build bound published by a different, known vendor is left out, because its build
+// number comes from another build service and cannot be ordered against the install's.
+//
+// Three things keep the exclusion narrow, and each is deliberate:
+//
+//   - only module builds. A plain build's version reads the same on a 1:1 rebuild
+//     (`1.1.1k-19.el8_10`), and the rebuild's own feed skips the advisories it merely cloned —
+//     so a rebuild's plain packages are judged by the upstream vendor's bounds, correctly;
+//   - only a KNOWN mismatch. An unknown vendor on either side excludes nothing, the same
+//     fail-open direction as the ecosystem filter below;
+//   - a module NEVRA (`name:stream-context`) names no build and is never excluded.
+//
+// vendor "" is FixesFor exactly.
+func (v EnterpriseView) FixesForInstall(pkg, ecosystem, vendor string) []string {
 	pkg = strings.TrimSpace(pkg)
 	if pkg == "" {
 		return nil
@@ -525,6 +543,9 @@ func (v EnterpriseView) FixesFor(pkg, ecosystem string) []string {
 		// rather than cosmetic.
 		if f.Ecosystem != "" && compEco != "" && f.Ecosystem != compEco {
 			continue
+		}
+		if vendor != "" && f.Vendor != "" && f.Vendor != vendor && value.RPMModuleBuild(f.Version) != "" {
+			continue // another vendor's module build: not comparable (D12)
 		}
 		if value.IsRPMModuleStream(f.Version) {
 			module = append(module, f.Version)
@@ -574,10 +595,15 @@ func (v EnterpriseView) StrictFixesFor(pkg, ecosystem string) []string {
 //     (merge(merge(rpm,apk),apk) ≠ merge(rpm,merge(apk,apk))); the set is not.
 type fixFold struct {
 	ecos map[FixedVersion]map[string]struct{} // keyed with Ecosystem zeroed; value = contributed ecosystems
+	// vendors collects the rpm vendors contributed for one key, resolved like ecos: exactly one
+	// known vendor → that one; none or several → "" (EDR-VERDICT-01 D12). Several is the plain
+	// build a rebuild republished under the same version — comparable by both, so unknown is
+	// the honest answer and it excludes nothing.
+	vendors map[FixedVersion]map[string]struct{}
 }
 
 func newFixFold() *fixFold {
-	return &fixFold{ecos: map[FixedVersion]map[string]struct{}{}}
+	return &fixFold{ecos: map[FixedVersion]map[string]struct{}{}, vendors: map[FixedVersion]map[string]struct{}{}}
 }
 
 func (ff *fixFold) add(f FixedVersion) {
@@ -594,6 +620,51 @@ func (ff *fixFold) add(f FixedVersion) {
 	if eco != "" {
 		ff.ecos[key][eco] = struct{}{}
 	}
+	if f.Vendor != "" {
+		if ff.vendors[key] == nil {
+			ff.vendors[key] = map[string]struct{}{}
+		}
+		ff.vendors[key][f.Vendor] = struct{}{}
+	}
+}
+
+// vendorOf resolves the vendor of one folded key: the single known one, else "".
+func (ff *fixFold) vendorOf(key FixedVersion) string {
+	vendor := ""
+	for v := range ff.vendors[key] {
+		if vendor != "" {
+			return "" // several vendors published this build under one version
+		}
+		vendor = v
+	}
+	return vendor
+}
+
+// StampFixVendors fills the EMPTY vendor of each reconciled fix from the card's own Proposals
+// (EDR-VERDICT-01 D12). A view is materialized at fold time, so one written before the vendor
+// existed carries none — and a card whose sources only restate themselves is never folded again.
+// The Proposals were always kept, so the answer is derivable at load: interpretation at the
+// boundary, the stored bytes untouched. A vendor the view already states is never overwritten.
+func StampFixVendors(fixes []FixedVersion, proposals []Proposal) []FixedVersion {
+	if len(fixes) == 0 {
+		return fixes
+	}
+	fold := newFixFold()
+	for _, p := range proposals {
+		if p.kind != KindVulnFacts {
+			continue
+		}
+		for _, fx := range p.vulnFacts.Fixes {
+			fold.add(fx)
+		}
+	}
+	out := append([]FixedVersion(nil), fixes...)
+	for i := range out {
+		if out[i].Vendor == "" {
+			out[i].Vendor = fold.vendorOf(FixedVersion{Package: out[i].Package, Version: out[i].Version})
+		}
+	}
+	return out
 }
 
 // sorted resolves each entry's ecosystem set and orders the result deterministically (package,
@@ -610,6 +681,7 @@ func (ff *fixFold) sorted() []FixedVersion {
 				f.Ecosystem = eco
 			}
 		}
+		f.Vendor = ff.vendorOf(key)
 		out = append(out, f)
 	}
 	// (package, version) is the fold key, so no two entries tie on both — an ecosystem tiebreak

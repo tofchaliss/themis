@@ -565,3 +565,100 @@ func TestReconcile_KEVDetail(t *testing.T) {
 		t.Errorf("an unstated KEV detail must be omitted from the event: %+v", empty)
 	}
 }
+
+// EDR-VERDICT-01 D12 at the fold: the vendor of a bound is the single known one that published
+// it, in any order; no vendor or several resolve to unknown.
+func TestReconcile_FixVendorFoldIsOrderIndependent(t *testing.T) {
+	const build = "0:1.15.7-10.module+el8.10.0+1775+6b057638"
+	rocky := fixesProposal(t, "rocky", domain.FixedVersion{Package: "mod", Version: build, Ecosystem: "rpm", Vendor: value.RPMVendorRocky})
+	relay := fixesProposal(t, "osv", domain.FixedVersion{Package: "mod", Version: build, Ecosystem: "rpm"})
+	redhat := fixesProposal(t, "redhat", domain.FixedVersion{Package: "mod", Version: build, Ecosystem: "rpm", Vendor: value.RPMVendorRedHat})
+	prec, trust := domain.NewPrecedence("redhat"), domain.NewTrustPolicy(nil)
+
+	for _, order := range [][]domain.Proposal{{rocky, relay}, {relay, rocky}} {
+		if v := domain.Reconcile(order, prec, trust); len(v.Fixes) != 1 || v.Fixes[0].Vendor != value.RPMVendorRocky {
+			t.Errorf("known+unknown → %+v, want one fix carrying rocky", v.Fixes)
+		}
+	}
+	for _, order := range [][]domain.Proposal{{rocky, redhat}, {redhat, rocky}} {
+		if v := domain.Reconcile(order, prec, trust); len(v.Fixes) != 1 || v.Fixes[0].Vendor != "" {
+			t.Errorf("two vendors → %+v, want one fix resolved to unknown", v.Fixes)
+		}
+	}
+	if v := domain.Reconcile([]domain.Proposal{relay}, prec, trust); v.Fixes[0].Vendor != "" {
+		t.Errorf("no vendor stated → %+v, want unknown", v.Fixes)
+	}
+}
+
+// A view written before the vendor existed is healed from the card's own Proposals at load:
+// only an empty vendor is filled, only vuln-facts speak, and a view with no fixes is left alone.
+func TestStampFixVendors(t *testing.T) {
+	rocky := fixesProposal(t, "rocky",
+		domain.FixedVersion{Package: "mod", Version: "mod-0:1.15.7-10.module+el8.10.0+1775+6b057638.src", Ecosystem: "rpm", Vendor: value.RPMVendorRocky})
+	signal := exploit(t, "epsskev", time.Unix(1_700_000_000, 0), 0.2, false, false)
+	stored := []domain.FixedVersion{
+		{Package: "mod", Version: "0:1.15.7-10.module+el8.10.0+1775+6b057638", Ecosystem: "rpm"},
+		{Package: "mod", Version: "0:1.15.7-10.module+el8.10.0+24521+219dcfc5.7", Ecosystem: "rpm", Vendor: value.RPMVendorRedHat},
+		{Package: "other", Version: "0:1.0-1.el8", Ecosystem: "rpm"},
+	}
+
+	got := domain.StampFixVendors(stored, []domain.Proposal{signal, rocky})
+	if got[0].Vendor != value.RPMVendorRocky {
+		t.Errorf("the bound rocky published reads %q, want rocky (keyed by the normalized build)", got[0].Vendor)
+	}
+	if got[1].Vendor != value.RPMVendorRedHat {
+		t.Errorf("a vendor the view states was overwritten: %q", got[1].Vendor)
+	}
+	if got[2].Vendor != "" {
+		t.Errorf("a bound no Proposal names got a vendor: %q", got[2].Vendor)
+	}
+	if stored[0].Vendor != "" {
+		t.Error("the stored slice was edited in place")
+	}
+	if out := domain.StampFixVendors(nil, []domain.Proposal{rocky}); out != nil {
+		t.Errorf("no fixes → %v, want nil", out)
+	}
+}
+
+// The measured D12 case at the lookup: a Red Hat install is not offered Rocky's module build,
+// a Rocky install is not offered Red Hat's, and nothing else is left out.
+func TestFixesForInstall_LeavesOutAnotherVendorsModuleBuild(t *testing.T) {
+	const (
+		rockyBuild  = "0:1.15.7-10.module+el8.10.0+1775+6b057638"
+		redhatBuild = "0:1.15.7-10.module+el8.10.0+24521+219dcfc5.7"
+		relayBuild  = "0:1.15.7-10.module+el8.10.0+40204+716978aa.6"
+		plainBuild  = "0:1.15.7-12.el8_10"
+		moduleNEVRA = "mod:2.4-8100020260714175253.489197e6"
+	)
+	view := domain.EnterpriseView{Fixes: []domain.FixedVersion{
+		{Package: "mod", Version: rockyBuild, Ecosystem: "rpm", Vendor: value.RPMVendorRocky},
+		{Package: "mod", Version: redhatBuild, Ecosystem: "rpm", Vendor: value.RPMVendorRedHat},
+		{Package: "mod", Version: relayBuild, Ecosystem: "rpm"},
+		{Package: "mod", Version: plainBuild, Ecosystem: "rpm", Vendor: value.RPMVendorRocky},
+		{Package: "mod", Version: moduleNEVRA, Ecosystem: "rpm", Vendor: value.RPMVendorRocky},
+	}}
+	has := func(list []string, want string) bool {
+		for _, v := range list {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	redhat := view.FixesForInstall("mod", "rpm", value.RPMVendorRedHat)
+	if has(redhat, rockyBuild) {
+		t.Errorf("a Red Hat install was offered Rocky's module build: %v", redhat)
+	}
+	for _, keep := range []string{redhatBuild, relayBuild, plainBuild, moduleNEVRA} {
+		if !has(redhat, keep) {
+			t.Errorf("a Red Hat install lost %s: %v", keep, redhat)
+		}
+	}
+	if rocky := view.FixesForInstall("mod", "rpm", value.RPMVendorRocky); has(rocky, redhatBuild) || !has(rocky, rockyBuild) {
+		t.Errorf("a Rocky install got %v, want its own module build and not Red Hat's", rocky)
+	}
+	if all := view.FixesFor("mod", "rpm"); len(all) != 5 {
+		t.Errorf("an install of unknown vendor got %d bounds, want all 5", len(all))
+	}
+}

@@ -260,6 +260,39 @@ func RPMModuleBuild(version string) string {
 	return parts[0] + "+" + parts[1] + "+" + context
 }
 
+// The rpm vendors a module build number can belong to (EDR-VERDICT-01 D12). Each runs its own
+// module build service, so a build number is only ordered against one from the same vendor.
+const (
+	RPMVendorRedHat = "redhat"
+	RPMVendorRocky  = "rocky"
+	RPMVendorAlma   = "almalinux"
+)
+
+// RPMVendor names the vendor that built an rpm component, read from its purl namespace
+// ("pkg:rpm/redhat/…" -> "redhat", "pkg:rpm/rocky/…" -> "rocky"). Returns "" for anything that
+// is not an rpm purl and for a namespace this table does not know: an unknown vendor is a valid
+// state, and the caller must treat it as "cannot tell", never as a mismatch.
+func RPMVendor(purl string) string {
+	rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(purl)), "pkg:rpm/")
+	if !ok {
+		return ""
+	}
+	namespace, _, found := strings.Cut(rest, "/")
+	if !found {
+		return ""
+	}
+	switch namespace {
+	case "redhat", "rhel":
+		return RPMVendorRedHat
+	case "rocky", "rocky-linux", "rockylinux":
+		return RPMVendorRocky
+	case "almalinux", "alma":
+		return RPMVendorAlma
+	default:
+		return ""
+	}
+}
+
 // RPMInstalledVersion is the version an rpm-class component is COMPARED as: its version field
 // with the epoch restored from the purl's `epoch=` qualifier when the field omits it. Returns
 // the version unchanged for any other ecosystem, for a version that already carries a numeric

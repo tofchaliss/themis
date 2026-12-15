@@ -30,12 +30,16 @@ import "github.com/themis-project/themis/internal/kernel/value"
 // 7 = a modular rpm is cleared through another rpm of the same module build that the vendor fix
 // clears (2026-12-15, EDR-VERDICT-01 D11 / KN-MODULE-BUILD-1) — state moves, open to cleared at
 // the Inferred grade, and only for rows whose own bounds all belong to builds the sibling's
-// package also has a bound from.
+// package also has a bound from ·
+// 8 = a modular rpm is compared only with module-build bounds its own vendor published
+// (2026-12-15, EDR-VERDICT-01 D12 / KN-STREAM-1) — state moves both ways: a row cleared by
+// another vendor's build number is re-judged against its own vendor's bounds, and clears again
+// only where it meets one.
 //
 // Since step I4 this constant is the generation this binary IMPLEMENTS — a claim. The generation
 // that is authoritative for the estate is the fence row (Fence, below in fence.go), and an
 // assessment commits only while the two are equal.
-const VerdictGeneration = 7
+const VerdictGeneration = 8
 
 // BehindRecordedFrom is the first generation whose judgements record the bounds an open
 // occurrence is behind (generation 5, above). A fix bound is NEWS only against a judgement

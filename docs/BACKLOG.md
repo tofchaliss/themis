@@ -435,6 +435,30 @@ three angles, and two of them proposed fixes that would not have worked.
   `VerdictGeneration` 7. **VM check PASSED 2026-12-15** (`phase3-pending-tests` section 3c): 390
   rows cleared at the Inferred grade, open modular rows 1,434 to 1,044.
 
+- [x] **A Red Hat module package was cleared by a clone vendor's build of the same fix** (id
+  `KN-VENDOR-BUILD-1`, found 2026-12-15 reading one `httpd` CVE, defect; the first measured
+  case of `KN-STREAM-1`). The build number in a module build marker comes from each vendor's
+  own build service, so a Red Hat install (`+21653+…`) read as "above" a Rocky bound
+  (`+1775+…`) for the same release and was cleared at the Observed grade, while Red Hat's own
+  bound (`+24521+…`) was newer than the install. About 337 of 647 cleared modular Red Hat rows
+  on the checked estate rest on a bound the Rocky feed published. **Built 2026-12-15**
+  (EDR-VERDICT-01 D12): a fix bound carries its vendor; a module build bound of another known
+  vendor is left out of the verdict; plain bounds and unknown vendors are judged as before;
+  `VerdictGeneration` 8. VM check: `phase3-pending-tests` section 3d.
+
+- [ ] **Discovery-feed bounds stored before the vendor field stay un-narrowed until restated**
+  (id `KN-VENDOR-BUILD-2`, from EDR-VERDICT-01 D12, 2026-12-15, follow-up). A Proposal of the
+  discovery feed written before D12 names no vendor, and that feed relays several vendors, so
+  nothing can be read from its source name. It heals when the feed observes the record again.
+  Measure after the D12 VM check how many cleared modular rows still rest on a bound of unknown
+  vendor (82 before), and decide whether a one-time re-read of those cards is worth building.
+
+- [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
+  from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl
+  namespace. A document that writes `pkg:rpm/<name>@…` with no namespace, or a namespace that
+  is not a vendor, is judged against every bound as before. The `distro=` qualifier and the
+  release's sibling components could supply the vendor; count such rows first.
+
 - [ ] **Two modular rows stayed open beside a cleared row of the same build** (id
   `KN-MODULE-BUILD-2`, from the VM check of `KN-MODULE-BUILD-1`, 2026-12-15, check). After the
   generation 7 sweep two open rows still share a module build with a cleared row of the same
@@ -5126,6 +5150,9 @@ under the 2026-08-07 re-derivation standard.
   `2.4.37-80…+1100` (not). The install carries the fix that shipped in `2.4.37-1…+1000`; a later
   release also carrying it does not make the install vulnerable. Highest-match would UNDER-clear.
   Pinned by `TestRPMFixedByStreamHighestMatchWouldUnderClear`.
+  **2026-12-15: a real over-clear was measured, in a shape this entry did not list** — two
+  VENDORS' builds of one fix on one card (`KN-VENDOR-BUILD-1`, EDR-VERDICT-01 D12, built). The
+  question below, parallel contexts within one vendor, stays open.
   **The actual open question.** Any-match over-clears in exactly one shape: two same-major bounds
   representing PARALLEL module contexts, where the estate sits on a branch that never received the
   lower-numbered fix. That cannot be detected by comparing bounds to each other — it needs module

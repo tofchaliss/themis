@@ -50,7 +50,7 @@ func (a rockyACL) Translate(raw []byte) ([]Translated, error) {
 		// the severity headline (EDR-VEX-01 D11, mirroring `alpine`).
 		p, perr := domain.NewVulnFactsProposal(a.Source(), at, domain.VulnFacts{
 			Severity: value.SeverityUnknown,
-			Fixes:    []domain.FixedVersion{{Package: pkg, Version: fixVersion, Ecosystem: "rpm"}},
+			Fixes:    []domain.FixedVersion{{Package: pkg, Version: fixVersion, Ecosystem: "rpm", Vendor: value.RPMVendorRocky}},
 		})
 		if perr != nil {
 			return nil, perr

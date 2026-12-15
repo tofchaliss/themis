@@ -28,8 +28,8 @@ func TestRockyACL_Translate(t *testing.T) {
 			t.Fatalf("%s: fixes = %+v, want one bound", tr.CVE, facts.Fixes)
 		}
 		f := facts.Fixes[0]
-		if f.Package != "kernel" || f.Version != "0:5.14.0-687.36.1.el9_8.cloud.1.0" || f.Ecosystem != "rpm" {
-			t.Errorf("%s: fix = %+v, want the rpm-stamped kernel bound", tr.CVE, f)
+		if f.Package != "kernel" || f.Version != "0:5.14.0-687.36.1.el9_8.cloud.1.0" || f.Ecosystem != "rpm" || f.Vendor != "rocky" {
+			t.Errorf("%s: fix = %+v, want the rpm-stamped kernel bound of vendor rocky", tr.CVE, f)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,61 @@ func TestCodec_RoundTripsKEVDetail(t *testing.T) {
 	}
 	if dateOut(time.Time{}) != "" || !dateIn("garbage").IsZero() {
 		t.Error("zero writes nothing; garbage reads as not stated")
+	}
+}
+
+// EDR-VERDICT-01 D12: the vendor of an rpm fix bound survives the proposal round trip, and a
+// Proposal stored before the field existed is read with the vendor its single-vendor source
+// implies. The stored bytes are never edited.
+func TestProposalCodec_FixVendor(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0)
+	legacy := []byte(`{"severity":"high","fixes":[{"package":"httpd","version":"0:2.4.37-65.module+el8.10.0+1775+6b057638","ecosystem":"rpm"},{"package":"perl","version":"5.30.3-r0","ecosystem":"apk"}]}`)
+
+	for source, want := range map[string]string{"redhat": value.RPMVendorRedHat, "rocky": value.RPMVendorRocky, "osv": ""} {
+		p, err := unmarshalProposal(source, at, string(domain.KindVulnFacts), legacy)
+		if err != nil {
+			t.Fatalf("unmarshal %s: %v", source, err)
+		}
+		f, _ := p.VulnFacts()
+		if f.Fixes[0].Vendor != want {
+			t.Errorf("%s rpm fix vendor = %q, want %q", source, f.Fixes[0].Vendor, want)
+		}
+		if f.Fixes[1].Vendor != "" {
+			t.Errorf("%s: a fix of another ecosystem gets no rpm vendor, got %q", source, f.Fixes[1].Vendor)
+		}
+	}
+
+	// A stated vendor round-trips and is never overwritten by what the source implies.
+	stated := vulnFactsProposal(t, "osv",
+		domain.FixedVersion{Package: "httpd", Version: "0:2.4.37-65.module+el8.10.0+1775+6b057638", Ecosystem: "rpm", Vendor: value.RPMVendorRocky})
+	raw, err := marshalProposalPayload(stated)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(raw), `"vendor":"rocky"`) {
+		t.Fatalf("stored payload %s does not carry the vendor", raw)
+	}
+	back, err := unmarshalProposal("redhat", at, string(domain.KindVulnFacts), raw)
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if f, _ := back.VulnFacts(); f.Fixes[0].Vendor != value.RPMVendorRocky {
+		t.Errorf("stated vendor = %q, want it kept", f.Fixes[0].Vendor)
+	}
+
+	// The materialized view keeps it as well, so a reload judges with what the fold decided.
+	view := domain.EnterpriseView{Fixes: []domain.FixedVersion{
+		{Package: "httpd", Version: "0:2.4.37-65.module+el8.10.0+1775+6b057638", Ecosystem: "rpm", Vendor: value.RPMVendorRocky},
+	}}
+	rawView, err := marshalView(view)
+	if err != nil {
+		t.Fatalf("marshal view: %v", err)
+	}
+	got, err := unmarshalView(rawView)
+	if err != nil {
+		t.Fatalf("unmarshal view: %v", err)
+	}
+	if len(got.Fixes) != 1 || got.Fixes[0].Vendor != value.RPMVendorRocky {
+		t.Errorf("view fixes = %v, want the vendor preserved", got.Fixes)
 	}
 }

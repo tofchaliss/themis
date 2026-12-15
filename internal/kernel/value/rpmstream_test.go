@@ -357,3 +357,25 @@ func TestRPMModuleBuild(t *testing.T) {
 		}
 	}
 }
+
+// The vendor is read from the purl namespace only; anything else is "cannot tell".
+func TestRPMVendor(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"pkg:rpm/redhat/httpd@2.4.37-65.el8", value.RPMVendorRedHat},
+		{"pkg:rpm/rhel/httpd@2.4.37-65.el8", value.RPMVendorRedHat},
+		{" PKG:RPM/Rocky/httpd@2.4.37-65.el8?distro=rocky-8.10 ", value.RPMVendorRocky},
+		{"pkg:rpm/rocky-linux/httpd@2.4.37", value.RPMVendorRocky},
+		{"pkg:rpm/rockylinux/httpd@2.4.37", value.RPMVendorRocky},
+		{"pkg:rpm/almalinux/httpd@2.4.37", value.RPMVendorAlma},
+		{"pkg:rpm/alma/httpd@2.4.37", value.RPMVendorAlma},
+		{"pkg:rpm/fedora/httpd@2.4.37", ""},
+		{"pkg:rpm/httpd@2.4.37", ""},
+		{"pkg:deb/debian/openssl@3.0.11", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := value.RPMVendor(tc.in); got != tc.want {
+			t.Errorf("RPMVendor(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

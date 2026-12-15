@@ -276,6 +276,23 @@ yet read one by one).
   Observed count was not recorded before the sweep, so this rests on the rule's own first
   precondition for those).
 
+## Section 3d — a module build bound speaks only for its own vendor (EDR-VERDICT-01 D12, KN-VENDOR-BUILD-1)
+
+Before the build (2026-12-15): 647 cleared modular rows of Red Hat packages; by who published
+the bound they rest on: Rocky feed only 241, discovery feed and Rocky 96, Red Hat 208, discovery
+feed only 82, others 20.
+
+- [ ] V.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
+  to generation 8 and the process assesses.
+- [ ] V.2 VM: after the catch-up sweep, the measured `mod_http2` rows of the `httpd` CVE are
+  `open`, and the reason names Red Hat's own bound, not the Rocky one.
+- [ ] V.3 VM: no cleared modular row of a Red Hat package rests on a bound that only the Rocky
+  feed published (241 and 96 before; expected 0 for both).
+- [ ] V.4 VM: cleared rows of plain (non-modular) rpms are the same count before and after the
+  sweep; rows of Rocky packages cleared by Rocky bounds stay cleared (135 before).
+- [ ] V.5 VM: record how many cleared modular rows still rest on a bound of unknown vendor
+  (`KN-VENDOR-BUILD-2`).
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

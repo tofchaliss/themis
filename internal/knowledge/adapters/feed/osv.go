@@ -141,6 +141,7 @@ func (a osvACL) Translate(raw []byte) ([]Translated, error) {
 					fixes = append(fixes, domain.FixedVersion{
 						Package: pkg, Version: ev.Fixed,
 						Ecosystem: value.CanonicalEcosystem(aff.Package.Ecosystem),
+						Vendor:    osvRPMVendor(aff.Package.Ecosystem),
 					})
 				}
 			}
@@ -241,4 +242,22 @@ func pairedRanges(events []osvEvent) []string {
 		flush("")
 	}
 	return out
+}
+
+// osvRPMVendor names the rpm vendor an OSV affected-entry speaks for, from its ecosystem string
+// ("Red Hat:enterprise_linux:8::appstream", "Rocky Linux:8", "AlmaLinux:8"), or "" for any
+// other ecosystem (EDR-VERDICT-01 D12). OSV relays every vendor's advisories under one source
+// name, so the entry's own ecosystem is the only place the vendor is stated.
+func osvRPMVendor(ecosystem string) string {
+	name, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(ecosystem)), ":")
+	switch strings.TrimSpace(name) {
+	case "red hat":
+		return value.RPMVendorRedHat
+	case "rocky linux":
+		return value.RPMVendorRocky
+	case "almalinux":
+		return value.RPMVendorAlma
+	default:
+		return ""
+	}
 }

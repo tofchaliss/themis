@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/themis-project/themis/internal/kernel/value"
 	"github.com/themis-project/themis/internal/knowledge/domain"
 )
 
@@ -502,5 +503,92 @@ func TestSameComponent(t *testing.T) {
 	}
 	if sameComponent(a, InventoryComponent{PURL: "pkg:rpm/redhat/interp@1-1.el8", Name: "interp", Version: "1-1.el8"}) {
 		t.Error("a row with a purl and one without are not shown to be one component")
+	}
+}
+
+// EDR-VERDICT-01 D12 (KN-STREAM-1, measured 2026-12-15): the build number inside a module build
+// marker is issued by the vendor's own build service, so a small number from one vendor and a
+// large one from another say nothing about each other. The fixture is the measured shape: one
+// package, one bound from each vendor, and the installed build between the two.
+func TestJudgeOccurrence_AnotherVendorsModuleBuildIsNotComparable(t *testing.T) {
+	const (
+		rockyBound  = "0:1.15.7-10.module+el8.10.0+1775+6b057638"
+		redhatBound = "0:1.15.7-10.module+el8.10.0+24521+219dcfc5.7"
+		installed   = "1.15.7-10.module+el8.10.0+21653+eaff63f0"
+	)
+	view := domain.EnterpriseView{Fixes: []domain.FixedVersion{
+		{Package: "mod_http2", Version: rockyBound, Ecosystem: "rpm", Vendor: value.RPMVendorRocky},
+		{Package: "mod_http2", Version: redhatBound, Ecosystem: "rpm", Vendor: value.RPMVendorRedHat},
+	}}
+	on := func(namespace, version string) InventoryComponent {
+		return InventoryComponent{PURL: "pkg:rpm/" + namespace + "/mod_http2@" + version, Name: "mod_http2", Version: version, Ecosystem: "rpm"}
+	}
+
+	// The Red Hat install is judged against Red Hat's bound alone: open, and the premise names it.
+	v := judgeOccurrence(view, on("redhat", installed), BridgeContext{})
+	if !v.State.IsOpen() || !strings.Contains(v.Reason, redhatBound) || strings.Contains(v.Reason, rockyBound) {
+		t.Fatalf("a Red Hat module build must not be judged by a Rocky bound, got %q / %q", v.State, v.Reason)
+	}
+	if strings.Join(v.Behind, "|") != redhatBound {
+		t.Errorf("Behind = %v, want only the install's own vendor's bound", v.Behind)
+	}
+
+	// The Rocky install of the Rocky fix build is cleared by the Rocky bound, as before.
+	if v := judgeOccurrence(view, on("rocky", "1.15.7-10.module+el8.10.0+1775+6b057638"), BridgeContext{}); v.State.IsOpen() || !strings.Contains(v.Reason, rockyBound) {
+		t.Errorf("a Rocky module build at its own vendor's bound must clear, got %q / %q", v.State, v.Reason)
+	}
+
+	// An install whose vendor the purl does not state keeps every bound: unknown never excludes.
+	if v := judgeOccurrence(view, on("example", installed), BridgeContext{}); v.State.IsOpen() {
+		t.Errorf("an install of unknown vendor is compared as before, got %q / %q", v.State, v.Reason)
+	}
+
+	// A bound whose vendor was never recorded is compared as before, too.
+	unknown := domain.EnterpriseView{Fixes: []domain.FixedVersion{{Package: "mod_http2", Version: rockyBound, Ecosystem: "rpm"}}}
+	if v := judgeOccurrence(unknown, on("redhat", installed), BridgeContext{}); v.State.IsOpen() {
+		t.Errorf("a bound of unknown vendor is compared as before, got %q / %q", v.State, v.Reason)
+	}
+
+	// Only another vendor's module builds on record: the row says so instead of "no vendor fix".
+	foreign := domain.EnterpriseView{Fixes: []domain.FixedVersion{{Package: "mod_http2", Version: rockyBound, Ecosystem: "rpm", Vendor: value.RPMVendorRocky}}}
+	v = judgeOccurrence(foreign, on("redhat", installed), BridgeContext{})
+	if !v.State.IsOpen() || !strings.Contains(v.Reason, "no redhat fix on record for mod_http2") ||
+		!strings.Contains(v.Reason, "1 module build bound(s) of another vendor are not comparable") {
+		t.Errorf("want the not-comparable premise, got %q / %q", v.State, v.Reason)
+	}
+	if v.Behind != nil {
+		t.Errorf("Behind = %v, want nothing: the install is not known to be behind any comparable bound", v.Behind)
+	}
+}
+
+// A PLAIN build carries no build-service number, and the clone vendors rebuild Red Hat's plain
+// builds under the same version — which is why their feeds skip those advisories and their
+// hosts rest on Red Hat's bounds. So a plain bound stays comparable across vendors (D12).
+func TestJudgeOccurrence_PlainBoundStaysComparableAcrossVendors(t *testing.T) {
+	view := domain.EnterpriseView{Fixes: []domain.FixedVersion{
+		{Package: "openssl", Version: "1:1.1.1k-14.el8_6", Ecosystem: "rpm", Vendor: value.RPMVendorRedHat},
+	}}
+	rocky := InventoryComponent{PURL: "pkg:rpm/rocky/openssl@1.1.1k-14.el8_6?epoch=1", Name: "openssl", Version: "1.1.1k-14.el8_6", Ecosystem: "rpm"}
+	if v := judgeOccurrence(view, rocky, BridgeContext{}); v.State.IsOpen() {
+		t.Errorf("a Rocky plain build at Red Hat's plain bound must clear, got %q / %q", v.State, v.Reason)
+	}
+}
+
+// The bridges read the SIBLING's bounds with the sibling's vendor, so no bridge can carry a
+// foreign module bound in through another package.
+func TestBridges_ReadTheSiblingsBoundsWithItsVendor(t *testing.T) {
+	stamp := func(vendor string) domain.EnterpriseView {
+		fixes := append([]domain.FixedVersion(nil), moduleCard.Fixes...)
+		for i := range fixes {
+			fixes[i].Vendor = vendor
+		}
+		return domain.EnterpriseView{Fixes: fixes}
+	}
+	bridge := BridgeContext{Siblings: []InventoryComponent{moduleBundled, moduleInterp}, InferredBridge: true}
+	if v := judgeOccurrence(stamp(value.RPMVendorRedHat), moduleBundled, bridge); v.State.IsOpen() {
+		t.Errorf("same vendor: the same-build bridge still clears, got %q / %q", v.State, v.Reason)
+	}
+	if v := judgeOccurrence(stamp(value.RPMVendorRocky), moduleBundled, bridge); !v.State.IsOpen() {
+		t.Errorf("another vendor's module bounds must clear nothing through a sibling, got %q / %q", v.State, v.Reason)
 	}
 }
