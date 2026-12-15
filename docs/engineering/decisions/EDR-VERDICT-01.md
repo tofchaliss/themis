@@ -262,6 +262,15 @@ would become N fix claims, hundreds of bounds per card, and each one a new way f
 stream's build to clear a row); a name rule tying `rubygem-*` to `ruby` (true for the bundled
 gems, false for the gems with their own source, and no version evidence either way).
 
+**As measured after the build (VM round, 2026-12-15).** The sweep re-judged all 37,143 live
+rows under generation 7 in about 20 minutes. 390 rows moved from open to cleared at the Inferred
+grade, each naming its build sibling and the bound (the three measured rows read "same module
+build as ruby 2.5.9-119.module+el8.10.0+25387+b232f1b4 ... vendor fix 0:2.5.9-111... present").
+Open modular rows fell from 1,434 to 1,044. The 390 is above the 376 estimated beforehand; the
+likely reason is that the estimate could only see a sibling with a match row of its own for
+the CVE, while the rule reads the whole inventory (not verified row by row). Two open rows still sit beside a cleared row of the same build and CVE;
+they are not yet read one by one (`KN-MODULE-BUILD-2`).
+
 **Not done here:** an open row of this shape whose sibling is NOT cleared still reads "below the
 vendor fix" where "fix only in another stream" would be truer (`KN-BEHIND-MODULE-2`).
 

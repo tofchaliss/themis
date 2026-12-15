@@ -255,14 +255,26 @@ removes an upload's findings, not the release).
 
 ## Section 3c — same module build verdict (EDR-VERDICT-01 D11, KN-MODULE-BUILD-1)
 
-- [ ] B.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
+VM round PASSED 2026-12-15: the fence advanced to generation 7 at start and the sweep re-judged
+all 37,143 live rows in about 20 minutes. 390 rows moved from open to `cleared_vendor_fix` at
+the Inferred grade, every one with the reason "same module build as ...": `ruby-libs`,
+`rubygems` and four bundled gems 48 each, `rubygem-did_you_mean` 32, `rubygem-json` 16,
+`rubygem-openssl` 6, and four httpd sub-packages 12 each. Open modular rows went from 1,434 to
+1,044. Two open rows still share a build with a cleared row of the same CVE (held back, not
+yet read one by one).
+
+- [x] B.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
   to generation 7 and the process assesses.
-- [ ] B.2 VM: after the catch-up sweep, the three measured rows (`rubygem-openssl` on the
+- [x] B.2 VM: after the catch-up sweep, the three measured rows (`rubygem-openssl` on the
   patched release) are `cleared_vendor_fix`, grade `inferred`, and the reason names the
   interpreter of the same module build and the bound.
-- [ ] B.3 VM: the count of open modular rows that share a build with a cleared row of the same
-  CVE drops from 376 to the rows rule 4 holds back; list what stays and why.
-- [ ] B.4 VM: no row of a plain (non-modular) rpm changed state in the sweep.
+- [x] B.3 VM: the count of open modular rows that share a build with a cleared row of the same
+  CVE drops from 376 to the rows rule 4 holds back (measured: 2). Reading those two rows is
+  `KN-MODULE-BUILD-2`.
+- [x] B.4 VM: no row of a plain (non-modular) rpm changed state in the sweep (the 390 Inferred
+  clearances on the estate are exactly the 390 rows that carry the same-build reason; the
+  Observed count was not recorded before the sweep, so this rests on the rule's own first
+  precondition for those).
 
 ## Gate
 

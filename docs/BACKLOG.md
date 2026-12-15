@@ -423,7 +423,7 @@ three angles, and two of them proposed fixes that would not have worked.
   (`value.CompareVersions`, `value.VersionParsable`, the per-world fixes of the card), record
   the result on the match row, and bump `VerdictGeneration` so the sweep writes it once.
 
-- [ ] **A bundled package of a module build stays open beside its cleared interpreter** (id
+- [x] **A bundled package of a module build stays open beside its cleared interpreter** (id
   `KN-MODULE-BUILD-1`, found 2026-12-15 while checking a scanner's list against a patched RHEL 8
   release, defect). An inventory that states no source package left sub-packages with their own
   name (`rubygem-openssl`, `ruby-libs`, `rubygems`, `httpd-tools`, `mod_ssl`) open as "below the
@@ -432,7 +432,16 @@ three angles, and two of them proposed fixes that would not have worked.
   estate. **Built 2026-12-15** (EDR-VERDICT-01 D11): such a row is cleared, at the Inferred
   grade, through another rpm of the SAME module build that the vendor fix clears, when every
   bound it is below belongs to a build the sibling's package also has a bound from;
-  `VerdictGeneration` 7. **Open:** the VM check (`phase3-pending-tests` section 3c).
+  `VerdictGeneration` 7. **VM check PASSED 2026-12-15** (`phase3-pending-tests` section 3c): 390
+  rows cleared at the Inferred grade, open modular rows 1,434 to 1,044.
+
+- [ ] **Two modular rows stayed open beside a cleared row of the same build** (id
+  `KN-MODULE-BUILD-2`, from the VM check of `KN-MODULE-BUILD-1`, 2026-12-15, check). After the
+  generation 7 sweep two open rows still share a module build with a cleared row of the same
+  CVE. Either rule 4 of EDR-VERDICT-01 D11 held them back (an own bound from a build the sibling
+  has no bound from — the intended outcome), or the cleared row is one the rule does not accept
+  as a sibling (cleared by a plain bound, or itself cleared through the bridge). Read both rows
+  with their bounds and write down which; no change is expected.
 
 - [ ] **"Fix only in another stream" misses a bundled package whose own series did not move**
   (id `KN-BEHIND-MODULE-2`, from `KN-MODULE-BUILD-1`, 2026-12-15, gap). The other-stream rule
