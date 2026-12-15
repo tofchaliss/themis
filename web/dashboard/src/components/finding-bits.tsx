@@ -35,6 +35,20 @@ export const SEVERITY_TONE: Record<string, Tone> = {
   none: "good",
 };
 
+/** The order a list of CVEs is shown in by the source's own severity: critical, high, medium,
+ * low, then everything else (none, unknown, not rated). Smaller sorts first. */
+const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+export function severityOrder(severity: string | undefined): number {
+  return SEVERITY_ORDER[(severity ?? "").toLowerCase()] ?? 4;
+}
+
+/** The rpm vendor that built a fix, as a reader's word (EDR-VERDICT-01 D12). Empty when the
+ * source did not say: nothing is guessed. */
+const FIX_VENDOR: Record<string, string> = { redhat: "Red Hat", rocky: "Rocky", almalinux: "AlmaLinux" };
+export function fixVendorLabel(vendor: string | undefined): string {
+  return vendor ? (FIX_VENDOR[vendor] ?? vendor) : "";
+}
+
 /** A severity word as a badge (Knowledge's reconciled severity, a scanner's claim). */
 export function SeverityBadge({ severity }: { severity?: string }) {
   const k = (severity ?? "").toLowerCase();

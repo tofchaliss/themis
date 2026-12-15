@@ -289,6 +289,16 @@ asked for two changes to the release page:
    small card: the five counts in a row (CVEs, Open, Suppressed, Cleared, SLA breached) and two
    small donuts, Exploitability (band) and Expert severity, each with its legend and counts.
 
+**Amendment 2026-12-15 (owner): the list order, and whose build a fix is.** The release list
+came in priority order, which mixed the severity levels and read as jumbled. It is now sorted by
+**original severity** — critical, high, medium, low, then everything else (none, unknown, not
+rated) — and by priority inside a level. Priority stays on hover and in the drawer. The drawer's
+"Fixes" row names the vendor that built each fix build ("Red Hat", "Rocky", "AlmaLinux") when
+Knowledge states one (EDR-VERDICT-01 D12): a card keeps every vendor's builds, and without the
+name a reader cannot tell the build their package is compared with from one it is not. A fix
+with no stated vendor gets no label. The vendor rides as an optional `vendor` field on a fix in
+Knowledge's card read and in Governance's assessment and posture reads; it is display only there.
+
 ### D14 — Decisions on a full page; a severity change warns first (owner, 2026-11-23)
 
 The owner decided (2026-11-23) that **changing a CVE's details, such as disposition and

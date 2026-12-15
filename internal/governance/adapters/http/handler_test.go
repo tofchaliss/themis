@@ -547,7 +547,7 @@ func TestGetFindingAssessment(t *testing.T) {
 		t.Helper()
 		repo := newRepo()
 		f := identified(t, "fnd-1", "rel-1", "fl-1", "CVE-2024-1")
-		_, _ = f.AbsorbComponent(domain.MatchedComponent{PURL: "pkg:golang/x@1.0.0"})
+		_, _ = f.AbsorbComponent(domain.MatchedComponent{PURL: "pkg:golang/x@1.0.0", Name: "x"})
 		repo.seed(f)
 		write := app.NewFindingService(repo, &seqIDs{}, fixedClock{})
 		read := app.NewReadService(repo, fakeProjection{}, nil, 0)
@@ -563,6 +563,10 @@ func TestGetFindingAssessment(t *testing.T) {
 		srv := newSrv(t, stubKnowledgeReader{k: app.FaultlineKnowledge{
 			FaultlineID: "fl-1", CVE: "CVE-2024-1", Severity: "high", KEV: true,
 			AffectedRanges: []string{"<2.0"}, RangeTrust: value.TrustObserved,
+			Fixes: []app.FixedVersion{
+				{Package: "x", Version: "1.2.0", Vendor: "redhat"},
+				{Package: "x", Version: "1.3.0"},
+			},
 		}})
 		status, body := do(t, http.MethodGet, srv.URL+"/findings/fnd-1/assessment", nil)
 		if status != http.StatusOK {
@@ -580,6 +584,17 @@ func TestGetFindingAssessment(t *testing.T) {
 		}
 		if v.Knowledge["severity"] != "high" || v.Knowledge["range_trust"] != "observed" {
 			t.Errorf("knowledge half = %v", v.Knowledge)
+		}
+		// The vendor that built a fix rides beside it (EDR-VERDICT-01 D12); none is invented.
+		fixes, _ := v.Knowledge["fixes"].([]any)
+		if len(fixes) != 2 {
+			t.Fatalf("fixes = %v, want 2", v.Knowledge["fixes"])
+		}
+		if got := fixes[0].(map[string]any)["vendor"]; got != "redhat" {
+			t.Errorf("stated vendor = %v, want redhat", got)
+		}
+		if _, present := fixes[1].(map[string]any)["vendor"]; present {
+			t.Error("a fix with no stated vendor must serialize with none")
 		}
 	})
 
@@ -684,8 +699,8 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 			PURL: "pkg:generic/old@1.0", Name: "old", VerdictState: "open",
 		}},
 		Fixes: []app.FixedVersion{
-			{Package: "httpd", Version: "0:2.4.37-64.el8", Ecosystem: "rpm"},
-			{Package: "httpd", Version: "2.4.58"}, // unstamped: ecosystem omitted, not invented
+			{Package: "httpd", Version: "0:2.4.37-64.el8", Ecosystem: "rpm", Vendor: "redhat"},
+			{Package: "httpd", Version: "2.4.58"}, // unstamped: ecosystem and vendor omitted, not invented
 		},
 	}}}
 	srv := server(t, newRepo(), proj)
@@ -718,6 +733,13 @@ func TestPostureEntrySerializesEveryOptionalField(t *testing.T) {
 	}
 	if _, present := fixes[1].(map[string]any)["ecosystem"]; present {
 		t.Error("an unstamped fix must serialize with no ecosystem, never a guessed one")
+	}
+	// The vendor that built a bound is shown beside it (EDR-VERDICT-01 D12), and never guessed.
+	if vendor := fixes[0].(map[string]any)["vendor"]; vendor != "redhat" {
+		t.Errorf("stated fix vendor = %v, want redhat", vendor)
+	}
+	if _, present := fixes[1].(map[string]any)["vendor"]; present {
+		t.Error("a fix with no stated vendor must serialize with none")
 	}
 
 	// The mirrored verdict reaches the wire; absent would read as open, the fail-safe default.

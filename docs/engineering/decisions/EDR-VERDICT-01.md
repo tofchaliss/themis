@@ -324,6 +324,11 @@ heals with no migration and no re-fold. A discovery-feed Proposal stored earlier
 unknown vendor until the feed observes the record again and appends one that states it (one
 more Proposal on such a card; by rule 5 nothing is wrong meanwhile, only not yet narrowed).
 
+Amended the same day: the read APIs (Knowledge's card, Governance's assessment and posture)
+carry the vendor as an optional field so the GUI can name whose build a bound is
+(EDR-GUI-02 D13 amendment). Governance stores none: a fix it mirrored from an event has no
+vendor, and shows without a label.
+
 When two vendors publish one package at one identical version, the folded bound has no single
 vendor and stays unknown.
 
