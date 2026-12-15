@@ -444,7 +444,9 @@ three angles, and two of them proposed fixes that would not have worked.
   on the checked estate rest on a bound the Rocky feed published. **Built 2026-12-15**
   (EDR-VERDICT-01 D12): a fix bound carries its vendor; a module build bound of another known
   vendor is left out of the verdict; plain bounds and unknown vendors are judged as before;
-  `VerdictGeneration` 8. VM check: `phase3-pending-tests` section 3d.
+  `VerdictGeneration` 8. **VM check PASSED 2026-12-15** (`phase3-pending-tests` section 3d):
+  cleared modular Red Hat rows 647 to 478, none left on a Rocky-only bound, 169 reopened
+  (all 125 `mod_http2` rows open), plain rows and Rocky rows unchanged.
 
 - [ ] **Discovery-feed bounds stored before the vendor field stay un-narrowed until restated**
   (id `KN-VENDOR-BUILD-2`, from EDR-VERDICT-01 D12, 2026-12-15, follow-up). A Proposal of the
@@ -452,6 +454,9 @@ three angles, and two of them proposed fixes that would not have worked.
   nothing can be read from its source name. It heals when the feed observes the record again.
   Measure after the D12 VM check how many cleared modular rows still rest on a bound of unknown
   vendor (82 before), and decide whether a one-time re-read of those cards is worth building.
+  **Measured 2026-12-15 after the D12 sweep: 84 cleared modular rows** of Red Hat packages rest
+  on a bound only the discovery feed published. Still to decide: read those cards again once,
+  or wait for the feed to restate them.
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl

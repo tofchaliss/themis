@@ -335,6 +335,16 @@ it. On the measured estate the bound of about 337 rows is no longer read; a row 
 reopens unless a bound of its own vendor (or of unknown vendor) also clears it. About 111
 `mod_http2` rows are expected to reopen as "below" Red Hat's bound.
 
+**As measured after the build (VM check, 2026-12-15).** The generation 8 sweep re-judged all
+37,143 live rows. Cleared modular rows of Red Hat packages went from 647 to 478, and none of the
+478 rests on a bound that only the Rocky feed published (241 and 96 before, 0 and 0 after). Rows
+resting on a Red Hat bound rose from 208 to 374: most rows that had named a Rocky bound are
+also satisfied by Red Hat's own, and now say so. 169 rows reopened; all 125 live `mod_http2`
+rows are open, 114 of them as "below" a Red Hat bound. Cleared plain rows did not move in any
+group (Red Hat 252, Rocky 95), and the 135 cleared modular rows of Rocky packages stayed. No
+row carries the rule-6 reason on this estate: every package that lost a foreign bound has a
+Red Hat bound on record. Which packages make up the 169 beyond `mod_http2` was not listed.
+
 **Honest limits.** (a) The 82 rows resting on a discovery-feed bound alone are not narrowed
 until that feed restates the record. (b) The parallel-context question of `KN-STREAM-1` within
 ONE vendor is untouched. (c) An inventory whose purls name no vendor namespace gets no
