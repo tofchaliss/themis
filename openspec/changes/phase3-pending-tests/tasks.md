@@ -253,6 +253,17 @@ removes an upload's findings, not the release).
 - [x] W.4 VM: upload the correct SBOM; components it lists again are restored; posture matches
   the new inventory.
 
+## Section 3c — same module build verdict (EDR-VERDICT-01 D11, KN-MODULE-BUILD-1)
+
+- [ ] B.1 VM: pull, build, restart `themis@knowledge`; its log says the verdict fence advanced
+  to generation 7 and the process assesses.
+- [ ] B.2 VM: after the catch-up sweep, the three measured rows (`rubygem-openssl` on the
+  patched release) are `cleared_vendor_fix`, grade `inferred`, and the reason names the
+  interpreter of the same module build and the bound.
+- [ ] B.3 VM: the count of open modular rows that share a build with a cleared row of the same
+  CVE drops from 376 to the rows rule 4 holds back; list what stays and why.
+- [ ] B.4 VM: no row of a plain (non-modular) rpm changed state in the sweep.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

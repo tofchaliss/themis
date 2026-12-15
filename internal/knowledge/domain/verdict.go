@@ -26,12 +26,16 @@ import "github.com/themis-project/themis/internal/kernel/value"
 // 6 = an occurrence states its closed reason code, and is assessed under the commit protocol of
 // EDR-PSIRT-02 D9 (2026-12-04, step I4) — no state moves; the first judgement under this
 // generation writes the reason code, the inventory stamp and the first assessment generation
-// onto every row, which only the sweep can do for history.
+// onto every row, which only the sweep can do for history ·
+// 7 = a modular rpm is cleared through another rpm of the same module build that the vendor fix
+// clears (2026-12-15, EDR-VERDICT-01 D11 / KN-MODULE-BUILD-1) — state moves, open to cleared at
+// the Inferred grade, and only for rows whose own bounds all belong to builds the sibling's
+// package also has a bound from.
 //
 // Since step I4 this constant is the generation this binary IMPLEMENTS — a claim. The generation
 // that is authoritative for the estate is the fence row (Fence, below in fence.go), and an
 // assessment commits only while the two are equal.
-const VerdictGeneration = 6
+const VerdictGeneration = 7
 
 // BehindRecordedFrom is the first generation whose judgements record the bounds an open
 // occurrence is behind (generation 5, above). A fix bound is NEWS only against a judgement

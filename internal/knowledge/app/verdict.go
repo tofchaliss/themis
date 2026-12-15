@@ -83,6 +83,9 @@ func judgeOccurrence(view domain.EnterpriseView, comp InventoryComponent, bridge
 		if v, ok := bridgeInferred(view, comp, bridge); ok {
 			return v
 		}
+		if v, ok := bridgeModuleBuild(view, comp, pkg, bridge); ok {
+			return v
+		}
 	}
 
 	// An open verdict states its premise too (EDR-VERDICT-01 D10, KN-OPEN-REASON-1). Until
@@ -385,6 +388,97 @@ func bridgeInferred(view domain.EnterpriseView, comp InventoryComponent, bridge 
 		}
 	}
 	return domain.OccurrenceVerdict{}, false
+}
+
+// bridgeModuleBuild is the same-build verdict (EDR-VERDICT-01 D11, KN-MODULE-BUILD-1): a
+// modular rpm is cleared through ANOTHER rpm of the same module build that the vendor fix
+// already clears.
+//
+// It exists because a modular advisory is recorded lopsidedly. The vendor's own record names a
+// fixed stream by its SOURCE packages (`ruby 2.5.9-111`), while the discovery feed names binary
+// packages only for the streams the install is still BELOW. So a bundled sub-package that
+// carries its own name and version (`rubygem-openssl 2.1.2-119`, built from the ruby source)
+// holds the other streams' builds as its only bounds, and stays open beside a `ruby` the same
+// card clears. Measured 2026-12-15 on a patched RHEL 8 estate: 376 of 1,434 open modular rows.
+//
+// Every precondition is affirmative, and any gap keeps the occurrence open:
+//
+//   - the component is an rpm whose version names its module build (value.RPMModuleBuild);
+//   - the SAME inventory holds another rpm of that exact build;
+//   - that sibling is at/above a MODULE-build vendor bound for its own package;
+//   - every bound the component itself is below was produced by a build that also produced a
+//     bound for the sibling's package (boundsBuiltWith). That is what tells "the other streams'
+//     builds" from a fix to the component's OWN source: a module build reuses the packages it
+//     did not change, so an advisory that fixed only the component lists a new build for it and
+//     the old one for everything else — no sibling bound shares the new build, and the row stays
+//     open.
+//
+// The clearance is as sound as the sibling's and no sounder: it inherits the any-match limit
+// stated on value.RPMFixedByStream (KN-STREAM-1) and adds no new one. It is a conclusion Themis
+// worked out, so it is graded Inferred and rides the D4 switch.
+func bridgeModuleBuild(view domain.EnterpriseView, comp InventoryComponent, pkg string, bridge BridgeContext) (domain.OccurrenceVerdict, bool) {
+	if value.ClassifyEcosystem(comp.Ecosystem) != value.VersionClassRPM || pkg == "" {
+		return domain.OccurrenceVerdict{}, false
+	}
+	build := value.RPMModuleBuild(comp.Version)
+	if build == "" {
+		return domain.OccurrenceVerdict{}, false
+	}
+	behind := behindBounds(view, comp, pkg)
+	for _, sib := range bridge.Siblings {
+		if value.ClassifyEcosystem(sib.Ecosystem) != value.VersionClassRPM || sameComponent(sib, comp) {
+			continue
+		}
+		sib.Version = value.RPMInstalledVersion(sib.Ecosystem, sib.Version, sib.PURL)
+		if value.RPMModuleBuild(sib.Version) != build {
+			continue
+		}
+		sibPkg := componentPackage(sib)
+		sibFixes := view.FixesFor(sibPkg, sib.Ecosystem)
+		if !boundsBuiltWith(behind, sibFixes) {
+			continue
+		}
+		for _, fix := range sibFixes {
+			if value.RPMModuleBuild(fix) != "" && value.RPMFixedByStream(sib.Ecosystem, sib.Version, []string{fix}) {
+				return domain.ClearedVendorFix(domain.VerdictGradeInferred, fmt.Sprintf(
+					"same module build as %s %s (inferred, build %s): vendor fix %s present for %s",
+					sib.Name, sib.Version, build, fix, sibPkg)), true
+			}
+		}
+	}
+	return domain.OccurrenceVerdict{}, false
+}
+
+// sameComponent reports whether two inventory rows are one component: the same purl, or — for
+// a producer that states none — the same name and version.
+func sameComponent(a, b InventoryComponent) bool {
+	if a.PURL != "" || b.PURL != "" {
+		return a.PURL == b.PURL
+	}
+	return a.Name == b.Name && a.Version == b.Version
+}
+
+// boundsBuiltWith reports whether every bound was produced by a module build that also produced
+// one of the sibling's bounds. True for no bounds at all: a component the card states nothing
+// comparable about has nothing of its own to be below. False as soon as one bound names no
+// module build, or names one the sibling's package has no bound from.
+func boundsBuiltWith(bounds, siblingFixes []string) bool {
+	builds := map[string]struct{}{}
+	for _, f := range siblingFixes {
+		if b := value.RPMModuleBuild(f); b != "" {
+			builds[b] = struct{}{}
+		}
+	}
+	for _, bound := range bounds {
+		b := value.RPMModuleBuild(bound)
+		if b == "" {
+			return false
+		}
+		if _, ok := builds[b]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // rpmUpstreamVersion reduces an rpm build version to its upstream segment — the number a

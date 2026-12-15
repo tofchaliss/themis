@@ -210,6 +210,61 @@ columns verbatim, and the drawer reads Governance. A one-time burst of one small
 row follows the upgrade (~30k on the measured estate), after which an unchanged premise is a plain
 dedup. (c) The drawer renders the reason under open rows as it already did under cleared ones.
 
+### D11 — A modular rpm is as fixed as its module build (amendment 2026-12-15, KN-MODULE-BUILD-1)
+
+**The defect.** A modular advisory reaches a card lopsidedly. The vendor's own record names a
+fixed stream by its SOURCE packages only (`ruby 2.5.9-111`), by design (EDR-CORRELATION-01: the
+binary list is rebuild scope). The discovery feed names binary packages, and returns an advisory
+only while the install is still below it — so for a patched install it brings the builds of the
+OTHER streams and never the install's own. A sub-package that carries its own name and version
+therefore holds only foreign builds as bounds, and stays open beside a `ruby` the same card
+clears. An SBOM that states the source package hides this (the source name wins in the lookup);
+an inventory that states none does not.
+
+Measured 2026-12-15 on a patched RHEL 8 estate whose inventory states no source package:
+`rubygem-openssl 2.1.2-119.module+el8.10.0+25387+b232f1b4` open on three CVEs as "below
+`2.1.4-139.module+el8.8.0+18745+f1bef313`" (the 2.7 stream), while the vendor's advisory for the
+2.5 stream fixes all three in `2.1.2-111` and `ruby` of the same build was cleared against
+`2.5.9-111`. The shape counted 376 of 1,434 open modular rows: the bundled gems, `ruby-libs`,
+`rubygems`, and four httpd sub-packages.
+
+**The decision.** The unit a modular fix ships in is the module build, and its number is on
+every rpm it produced (`.module+el8.10.0+25387+b232f1b4`). So an occurrence is cleared when ALL
+of these hold, and stays open on any gap:
+
+1. it is an rpm whose version names its module build;
+2. the same inventory holds another rpm of that exact build;
+3. that sibling is at/above a module-build vendor bound for its own package (the unchanged
+   EL-stream comparator);
+4. every bound the occurrence itself is below was produced by a build that also produced a
+   bound for the sibling's package.
+
+Rule 4 is the guard. A module build reuses the packages it did not change, and a reused package
+keeps the build number it was made under. An advisory that fixes only the occurrence's own
+source therefore lists a new build for it and the old build for everything else: no sibling
+bound shares the new build, and the row stays open. Bounds of another stream always pass rule 4,
+because that stream's build produced the sibling's package too.
+
+**The grade is Inferred**, and the rule rides the D4 switch: nothing in the scan document states
+the connection, Themis reads it off two version strings. The reason names the sibling, the
+build and the bound, so the drawer shows whom the clearance rests on.
+
+**What it does not change.** No fix bound is added to a card, no name rule widens, and a row
+with no build sibling on record is judged exactly as before. `VerdictGeneration` moves to 7, so
+the catch-up sweep re-judges the estate once after the upgrade.
+
+**Honest limit.** The clearance is as sound as the sibling's and no sounder: it inherits the
+any-match limit of the stream comparator (`KN-STREAM-1`, parallel module contexts) and adds none
+of its own.
+
+**Rejected:** recording the binary builds of every modular advisory on the card (the scope list
+would become N fix claims, hundreds of bounds per card, and each one a new way for another
+stream's build to clear a row); a name rule tying `rubygem-*` to `ruby` (true for the bundled
+gems, false for the gems with their own source, and no version evidence either way).
+
+**Not done here:** an open row of this shape whose sibling is NOT cleared still reads "below the
+vendor fix" where "fix only in another stream" would be truer (`KN-BEHIND-MODULE-2`).
+
 ## Validation criterion (from the measured case — binding on every phase)
 
 The fix is validated on CVE-2025-47273 / P1 only when: the 39.2.0 occurrence is **cleared with its
