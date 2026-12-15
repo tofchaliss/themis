@@ -333,3 +333,27 @@ func TestRPMInstalledVersion(t *testing.T) {
 		}
 	}
 }
+
+// The module build is read for equality only: the minor stream, build number and context, and
+// nothing after them. A plain build, a module NEVRA and a malformed marker name no build.
+func TestRPMModuleBuild(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"2.1.2-119.module+el8.10.0+25387+b232f1b4", "el8.10.0+25387+b232f1b4"},
+		{"0:2.5.9-111.module+el8.9.0+19193+435404ae", "el8.9.0+19193+435404ae"},
+		{"2.4.37-65.module+el8.10.0+40257+286895ef.9", "el8.10.0+40257+286895ef"},
+		{"ruby-0:2.5.9-111.module+el8.9.0+19193+435404ae.src", "el8.9.0+19193+435404ae"},
+		{" 2.1.2-119.module+el8.10.0+25387+b232f1b4?distro=rhel-8.10 ", "el8.10.0+25387+b232f1b4"},
+		{"1.1.1k-19.el8_10", ""},
+		{"ruby:2.5-8090020230627084142.b46abd14", ""},
+		{"2.1.2-119.module+el8.10.0+25387", ""},
+		{"2.1.2-119.module+el8.10.0++b232f1b4", ""},
+		{"2.1.2-119.module+el8.10.0+25x87+b232f1b4", ""},
+		{"2.1.2-119.module+el8.10.0+25387+.9", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := value.RPMModuleBuild(tc.in); got != tc.want {
+			t.Errorf("RPMModuleBuild(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

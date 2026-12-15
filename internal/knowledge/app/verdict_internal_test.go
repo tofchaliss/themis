@@ -371,3 +371,136 @@ func TestBehindBounds(t *testing.T) {
 		t.Errorf("apk: Behind = %v, want [3.1.4-r5] (state %q)", v.Behind, v.State)
 	}
 }
+
+// The fixtures are the measured KN-MODULE-BUILD-1 shape (2026-12-15): a card that states the
+// installed stream's fix under the SOURCE package only, and another stream's build under the
+// bundled sub-package, beside an inventory that holds both rpms of one module build.
+var (
+	moduleCard = domain.EnterpriseView{Fixes: []domain.FixedVersion{
+		{Package: "interp", Version: "0:2.5.9-111.module+el8.9.0+19193+435404ae", Ecosystem: "rpm"},
+		{Package: "interp", Version: "0:2.7.8-139.module+el8.8.0+18745+f1bef313", Ecosystem: "rpm"},
+		{Package: "interp", Version: "interp:2.5-8090020230627084142.b46abd14", Ecosystem: "rpm"},
+		{Package: "interp-bundled", Version: "0:2.1.4-139.module+el8.8.0+18745+f1bef313", Ecosystem: "rpm"},
+	}}
+	moduleInterp = InventoryComponent{
+		PURL: "pkg:rpm/redhat/interp@2.5.9-119.module+el8.10.0+25387+b232f1b4", Name: "interp",
+		Version: "2.5.9-119.module+el8.10.0+25387+b232f1b4", Ecosystem: "rpm",
+	}
+	moduleBundled = InventoryComponent{
+		PURL: "pkg:rpm/redhat/interp-bundled@2.1.2-119.module+el8.10.0+25387+b232f1b4", Name: "interp-bundled",
+		Version: "2.1.2-119.module+el8.10.0+25387+b232f1b4", Ecosystem: "rpm",
+	}
+)
+
+// The measured case: the bundled package is below the only bound it has, that bound belongs to
+// a build the interpreter also has a bound from, and the interpreter of the SAME module build
+// carries the vendor fix — so the bundled package carries it too, and says through whom.
+func TestBridgeModuleBuild_TheMeasuredCase(t *testing.T) {
+	bridge := BridgeContext{Siblings: []InventoryComponent{moduleBundled, moduleInterp}, InferredBridge: true}
+
+	v := judgeOccurrence(moduleCard, moduleBundled, bridge)
+	if v.State != domain.VerdictClearedVendorFix || v.Grade != domain.VerdictGradeInferred {
+		t.Fatalf("verdict = %+v, want an inferred clearance", v)
+	}
+	for _, want := range []string{"same module build as interp", "el8.10.0+25387+b232f1b4",
+		"0:2.5.9-111.module+el8.9.0+19193+435404ae", "inferred"} {
+		if !strings.Contains(v.Reason, want) {
+			t.Errorf("reason %q does not name %q", v.Reason, want)
+		}
+	}
+
+	// The interpreter itself is cleared directly, at the Observed grade — the bridge is not
+	// what clears a package that has its own satisfied bound.
+	if own := judgeOccurrence(moduleCard, moduleInterp, bridge); own.Grade != domain.VerdictGradeObserved {
+		t.Errorf("the sibling's own verdict = %+v, want an observed clearance", own)
+	}
+
+	// Strict estates switch the guess grade off, and with it this conclusion.
+	bridge.InferredBridge = false
+	if strict := judgeOccurrence(moduleCard, moduleBundled, bridge); !strict.State.IsOpen() {
+		t.Errorf("strict mode cleared through the same-build bridge: %+v", strict)
+	}
+}
+
+// Every precondition is affirmative: each case below removes exactly one, and each must stay open.
+func TestBridgeModuleBuild_Guards(t *testing.T) {
+	with := func(c InventoryComponent, version string) InventoryComponent {
+		c.Version = version
+		c.PURL = "pkg:rpm/redhat/" + c.Name + "@" + version
+		return c
+	}
+	card := func(fixes ...domain.FixedVersion) domain.EnterpriseView {
+		return domain.EnterpriseView{Fixes: fixes}
+	}
+	ownFix := domain.FixedVersion{Package: "interp-bundled", Ecosystem: "rpm"}
+	interpFix := domain.FixedVersion{Package: "interp", Ecosystem: "rpm"}
+	fix := func(f domain.FixedVersion, version string) domain.FixedVersion {
+		f.Version = version
+		return f
+	}
+
+	cases := []struct {
+		name     string
+		view     domain.EnterpriseView
+		comp     InventoryComponent
+		siblings []InventoryComponent
+	}{
+		{"no sibling of the same module build on record", moduleCard, moduleBundled,
+			[]InventoryComponent{with(moduleInterp, "2.5.9-119.module+el8.10.0+25388+b232f1b4")}},
+		{"only the component itself is on record", moduleCard, moduleBundled,
+			[]InventoryComponent{moduleBundled}},
+		{"the sibling is below its own bound", moduleCard,
+			with(moduleBundled, "2.1.2-105.module+el8.6.0+15956+aa803fc1"),
+			[]InventoryComponent{with(moduleInterp, "2.5.9-105.module+el8.6.0+15956+aa803fc1")}},
+		{"the component is a plain build", moduleCard, with(moduleBundled, "2.1.2-119.el8_10"),
+			[]InventoryComponent{with(moduleInterp, "2.5.9-119.el8_10")}},
+		{"the sibling is not an rpm", moduleCard, moduleBundled,
+			[]InventoryComponent{{PURL: "pkg:gem/interp@2.5.9", Name: "interp",
+				Version: moduleInterp.Version, Ecosystem: "gem"}}},
+		// The component's OWN source was fixed: the advisory lists a new build for it and the
+		// reused, older build for everything else, so no sibling bound shares the new build.
+		{"the component is below a bound of a build the sibling has no bound from",
+			card(fix(interpFix, "0:2.5.9-111.module+el8.9.0+19193+435404ae"),
+				fix(ownFix, "0:2.1.2-125.module+el8.10.0+26001+b232f1b4")),
+			moduleBundled, []InventoryComponent{moduleInterp}},
+		{"the component is below a plain build of its own package",
+			card(fix(interpFix, "0:2.5.9-111.module+el8.9.0+19193+435404ae"),
+				fix(ownFix, "0:2.1.2-125.el8_10")),
+			moduleBundled, []InventoryComponent{moduleInterp}},
+		// The sibling is cleared by a plain bound: that says nothing about a module build.
+		{"the sibling's satisfied bound is not a module build",
+			card(fix(interpFix, "0:2.5.9-111.el8_9")), moduleBundled, []InventoryComponent{moduleInterp}},
+	}
+	for _, tc := range cases {
+		v := judgeOccurrence(tc.view, tc.comp, BridgeContext{Siblings: tc.siblings, InferredBridge: true})
+		if !v.State.IsOpen() {
+			t.Errorf("%s: cleared (%+v), want open", tc.name, v)
+		}
+	}
+
+	// A component the card states no bound for at all is cleared through its build sibling:
+	// it has nothing of its own to be below (the httpd-filesystem shape).
+	noOwn := card(fix(interpFix, "0:2.5.9-111.module+el8.9.0+19193+435404ae"))
+	v := judgeOccurrence(noOwn, moduleBundled, BridgeContext{Siblings: []InventoryComponent{moduleInterp}, InferredBridge: true})
+	if v.State != domain.VerdictClearedVendorFix || v.Grade != domain.VerdictGradeInferred {
+		t.Errorf("no own bound: verdict = %+v, want an inferred clearance", v)
+	}
+
+	// A component with no package name cannot be judged at all.
+	if _, ok := bridgeModuleBuild(moduleCard, moduleBundled, "", BridgeContext{Siblings: []InventoryComponent{moduleInterp}}); ok {
+		t.Error("an unnamed package was bridged")
+	}
+}
+
+func TestSameComponent(t *testing.T) {
+	a := InventoryComponent{Name: "interp", Version: "1-1.el8"}
+	if !sameComponent(a, a) {
+		t.Error("two purl-less rows with one name and version are one component")
+	}
+	if sameComponent(a, InventoryComponent{Name: "interp", Version: "1-2.el8"}) {
+		t.Error("another version is another component")
+	}
+	if sameComponent(a, InventoryComponent{PURL: "pkg:rpm/redhat/interp@1-1.el8", Name: "interp", Version: "1-1.el8"}) {
+		t.Error("a row with a purl and one without are not shown to be one component")
+	}
+}

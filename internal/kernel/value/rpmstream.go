@@ -229,6 +229,37 @@ func IsRPMModuleStream(version string) bool {
 	return ok
 }
 
+// RPMModuleBuild names the MODULE BUILD an rpm was produced by: the part of a modular release
+// that follows ".module+" up to the build context, minor stream included
+// ("2.1.2-119.module+el8.10.0+25387+b232f1b4" -> "el8.10.0+25387+b232f1b4"). Returns "" for a
+// plain build, for a module NEVRA (`name:stream-context`, which names a module and no build),
+// and for anything that does not spell the three parts.
+//
+// The build number is issued once by the module build service, so two rpms that carry the same
+// value were produced by ONE build of one module stream — a package the build reused from an
+// earlier one keeps the earlier value. That is the fact the same-build verdict leans on
+// (EDR-VERDICT-01 D11): the value is compared for equality and never ordered. A rebuild suffix
+// after the context (httpd's "+40257+286895ef.9") and a trailing arch are not part of it.
+func RPMModuleBuild(version string) string {
+	v := StripVersionQualifiers(strings.TrimSpace(version))
+	i := strings.Index(v, ".module+el")
+	if i < 0 {
+		return ""
+	}
+	parts := strings.SplitN(v[i+len(".module+"):], "+", 3)
+	if len(parts) != 3 {
+		return ""
+	}
+	context := parts[2]
+	if j := strings.IndexByte(context, '.'); j >= 0 {
+		context = context[:j]
+	}
+	if parts[1] == "" || strings.TrimLeft(parts[1], "0123456789") != "" || context == "" {
+		return ""
+	}
+	return parts[0] + "+" + parts[1] + "+" + context
+}
+
 // RPMInstalledVersion is the version an rpm-class component is COMPARED as: its version field
 // with the epoch restored from the purl's `epoch=` qualifier when the field omits it. Returns
 // the version unchanged for any other ecosystem, for a version that already carries a numeric
