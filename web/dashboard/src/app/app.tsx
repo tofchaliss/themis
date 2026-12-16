@@ -130,7 +130,7 @@ export function App() {
             {route.view === "faq" && <Faq />}
             {route.view === "overview" && <Overview />}
             {route.view === "estate" && <Estate />}
-            {route.view === "risk" && <Risk band={route.band} />}
+            {route.view === "risk" && <Risk band={route.band} severity={route.severity} />}
             {route.view === "group" && <GroupRisk product={route.product} by={route.by} group={route.group} severity={route.severity} />}
             {route.view === "decide" && <Decide key={route.findingId} findingId={route.findingId} releaseId={route.releaseId} version={route.version} />}
             {route.view === "release" && <Release key={route.id} id={route.id} version={route.version} />}

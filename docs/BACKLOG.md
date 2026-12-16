@@ -466,6 +466,9 @@ three angles, and two of them proposed fixes that would not have worked.
   (EDR-VERDICT-01 D8 amendment): the Finding stores every fix that applies to any component it
   holds, and the posture read selects those of installed, open components. The one-time pass
   restamps undecided Faultlines (`fixes_restamped`). VM check: `phase3-pending-tests` section 3e.
+  **VM check passed 2026-12-15** (F.1-F.4; F.3/F.4 close `GOV-FIX-VENDOR-1` and
+  `AI-MENTION-PURL-1` on the VM too): 10,752 fix lists rewritten over 2,287 undecided
+  Faultlines in 21 minutes; the measured row shows its open package's own-vendor fix only.
 
 - [x] **The fix list of a Red Hat package offered another vendor's module builds** (id
   `GOV-FIX-VENDOR-1`, found 2026-12-15 in the drawer and in an AI explanation, defect). D12

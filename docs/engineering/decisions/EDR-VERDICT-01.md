@@ -179,6 +179,11 @@ band keeps the stored band.
 card's next enrichment. The stored list is as old as the last match or enrichment: a fix the
 card learned and announced reaches it by that announcement, not by the read.
 
+**As measured after the build (2026-12-15, test VM).** The one-time pass ran 21 minutes over
+2,287 undecided Faultlines and rewrote 10,752 fix lists (`fixes_restamped`), with no error. The
+measured Finding's release row now shows the open module package with the module build of its
+own vendor and stream, and none of the withdrawn packages' fixes.
+
 ### D9 — GUI: the card is the headline; the drawer tells the per-occurrence story
 
 The Faultline/Finding card stays the list row. The drawer lists occurrences with state, evidence-grade

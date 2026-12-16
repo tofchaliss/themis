@@ -385,6 +385,17 @@ the chart counts Findings, so the list shows Findings. The old GUI's chart is no
 **VM check (owner, 2026-12-03): passed.** On the test VM a click on a band opens the list, and
 the count on the chart matches the number of rows.
 
+**Amendment 2026-12-15 (owner): a severity pie beside the band pie.** Read as severity, the band
+chart looked wrong ("critical 5" over thousands of findings, nearly all `informational`). The
+owner chose to keep it and add a second pie in the same card, over the same Findings: **By
+severity**, counting the severity that counts (owner-set, else Themis's expert severity, as the
+Estate group pies of D17 do; none = `not assessed`). The two pies are titled **By exploit risk**
+and **By severity**; the card spans two columns of the top row. A severity slice links to
+`#/risk?sev=<id>` (`unrated` = not assessed), the same Estate risk page filtered by severity
+with severity buttons. Still no backend change: the same sweep feeds both pies. VM check:
+pull, build, restart `themis@dashboard`; the severity counts on the Overview add up to the
+same total as the band pie, and a slice opens that many rows.
+
 ### D17 — Estate can fold a product's projects into groups, each with a severity pie (owner, 2026-12-07)
 
 **Ask.** A product's projects are listed flat on the Estate page. When project names share a

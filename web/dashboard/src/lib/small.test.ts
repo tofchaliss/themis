@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyTheme, isTheme, loadTheme } from "./theme";
-import { classicHref, decideHash, groupHash, parseHash, releaseHash, riskHash, scanHash } from "./router";
+import { classicHref, decideHash, groupHash, parseHash, releaseHash, riskHash, scanHash, severityRiskHash } from "./router";
 import { asArray, initials } from "./utils";
 import { bandSlices } from "@/components/bands";
 
@@ -45,9 +45,11 @@ describe("router", () => {
     expect(parseHash("")).toEqual({ view: "overview" });
     expect(parseHash("#/")).toEqual({ view: "overview" });
     expect(parseHash("#/estate")).toEqual({ view: "estate" });
-    expect(parseHash("#/risk?band=high%2B")).toEqual({ view: "risk", band: "high+" });
-    expect(parseHash("#/risk")).toEqual({ view: "risk", band: "" });
+    expect(parseHash("#/risk?band=high%2B")).toEqual({ view: "risk", band: "high+", severity: "" });
+    expect(parseHash("#/risk?sev=critical")).toEqual({ view: "risk", band: "", severity: "critical" });
+    expect(parseHash("#/risk")).toEqual({ view: "risk", band: "", severity: "" });
     expect(riskHash("high+")).toBe("#/risk?band=high%2B");
+    expect(severityRiskHash("critical")).toBe("#/risk?sev=critical");
     expect(groupHash("p1", "tag:customer", "group a", "high")).toBe("#/group?product=p1&by=tag%3Acustomer&g=group+a&sev=high");
     expect(parseHash(groupHash("p1", "tag:customer", "group a", "high"))).toEqual({ view: "group", product: "p1", by: "tag:customer", group: "group a", severity: "high" });
     expect(parseHash("#/group")).toEqual({ view: "group", product: "", by: "", group: "", severity: "" });

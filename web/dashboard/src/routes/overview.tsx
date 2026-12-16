@@ -5,11 +5,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Donut } from "@/components/donut";
-import { bandSlices } from "@/components/bands";
+import { bandSlices, severitySlices } from "@/components/bands";
+import { countingSeverity } from "@/components/finding-bits";
 import { Empty, ErrorPanel } from "@/components/states";
 import { PSIRTCard } from "@/components/psirt-card";
 import { useEstateSweep, useFeeds, useProducts } from "@/lib/queries";
-import { riskHash } from "@/lib/router";
+import { riskHash, severityRiskHash } from "@/lib/router";
 import { asArray } from "@/lib/utils";
 
 const CVE_RE = /^CVE-\d{4}-\d{4,}$/;
@@ -85,7 +86,7 @@ export function Overview() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
         <Card>
           <CardHeader className="px-3 pt-3">
             <CardTitle>Find a CVE</CardTitle>
@@ -117,7 +118,7 @@ export function Overview() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="xl:col-span-2">
           <CardHeader className="px-3 pt-3">
             <CardTitle>Estate risk</CardTitle>
           </CardHeader>
@@ -131,7 +132,29 @@ export function Overview() {
             ) : sweep.data.findings.length === 0 ? (
               <Empty title="No findings anywhere yet">Upload an SBOM to fill this in.</Empty>
             ) : (
-              <Donut compact slices={bandSlices(sweep.data.findings.map((f) => f.band))} total={sweep.data.findings.length} hrefFor={(s) => riskHash(s.id)} />
+              // Two readings of the same findings (owner, 2026-12-15): how likely an attack is
+              // (Knowledge's exploitability band, critical = CVSS 9+ and KEV) and how bad the
+              // flaw is (the severity that counts: owner-set, else Themis's expert severity).
+              <div className="grid gap-3 sm:grid-cols-2">
+                <section aria-label="By exploit risk" className="flex flex-col gap-1">
+                  <h4 className="text-xs font-medium text-ink-2" title="Critical means CVSS 9 or more and on the known-exploited list">
+                    By exploit risk
+                  </h4>
+                  <Donut compact slices={bandSlices(sweep.data.findings.map((f) => f.band))} total={sweep.data.findings.length} hrefFor={(s) => riskHash(s.id)} />
+                </section>
+                <section aria-label="By severity" className="flex flex-col gap-1">
+                  <h4 className="text-xs font-medium text-ink-2" title="Set by an owner, else Themis's expert severity">
+                    By severity
+                  </h4>
+                  <Donut
+                    compact
+                    label="findings by severity"
+                    slices={severitySlices(sweep.data.findings.map(countingSeverity))}
+                    total={sweep.data.findings.length}
+                    hrefFor={(s) => severityRiskHash(s.id)}
+                  />
+                </section>
+              </div>
             )}
           </CardContent>
         </Card>
