@@ -1230,7 +1230,18 @@ totals) and the promotion. Communication: the comparison reads the buildback. GU
 It touches the API and the domain model of three contexts, so it is built only on the
 owner's go, in steps.
 
-### D49 — The connector starts the scan job after the image job passes (owner, 2026-12-14; PROPOSED)
+### D49 — The connector starts the scan job after the image job passes (owner, 2026-12-14; WITHDRAWN)
+
+**Withdrawn the same day (owner, 2026-12-14).** Part 1 and part 2 become one Jenkins job
+chain with one trigger from Themis. The connector starts the image job as today (one job per
+request); Jenkins itself starts the SBOM and scan job when the image is built, and that job
+uploads the SBOM back (D7). Nothing below is built. What follows from it: the image job
+declares the seven `THEMIS_` parameters and passes `THEMIS_RELEASE_ID`, `THEMIS_PRIOR_SBOM_ID`
+and `THEMIS_INTENT_ID` on to the scan job, so the upload can name its release and later be
+tagged as a buildback (D48 item 1). The open points on `IMAGES` and `THEMIS_CREDENTIAL_ID`
+apply only if Themis sets those on the image job. The text is kept as the record of the
+choice.
+
 
 **Why.** The buildback has two Jenkins jobs: part 1 builds the image, part 2 makes the SBOM,
 runs the scans and uploads the SBOM back (D48). Today a Product's build connection (D47)
@@ -1295,7 +1306,7 @@ the two notes on the status call. Built on the owner's go, in steps, before or a
 | 10 | A tag changed in the instant of an approval | accept the limit of D46 item 9; no second check | **answered 2026-11-27** |
 | 11 | Where the build settings are changed (D47) | in the GUI, per Product; the connector reads them and keeps only the token | **answered 2026-11-30** |
 | 12 | Which SBOM counts once a rebuilt image ships (D48) | a person promotes the buildback | **answered 2026-12-10** |
-| 13 | Who starts the scan job after the image job passes (D49) | the connector, set per Product in the GUI | **answered 2026-12-14** |
+| 13 | Who starts the scan job after the image job passes (D49) | Jenkins chains them; one trigger from Themis (first pick, the connector, withdrawn the same day) | **answered 2026-12-14** |
 
 ## Order of work (proposed; each step alone, on the owner's go)
 
