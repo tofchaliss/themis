@@ -457,6 +457,13 @@ func (v registryReader) UpsertRelease(ctx context.Context, projectID, version st
 	return v.store.UpsertRelease(ctx, projectID, version)
 }
 
+// UpsertProject is the seam's second write (EDR-INTAKE-01 B8, owner 2026-12-16): the
+// registry's own find-or-create of a Project under a Product, reached only by a routing
+// build_id (`project:image:tag`) at the same late step as the version.
+func (v registryReader) UpsertProject(ctx context.Context, productID, name string) (string, bool, error) {
+	return v.store.UpsertProject(ctx, productID, name)
+}
+
 // translateAmbiguous restates the registry's abstention in Evidence's vocabulary. An error
 // value is part of a package's surface, so handing the registry's sentinel to a subjectref
 // consumer would make Evidence's read seam depend on the registry to say what "ambiguous"

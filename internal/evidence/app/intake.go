@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -50,10 +51,20 @@ type IntakeCommand struct {
 	// with {product, project, version} and never beside ReleaseID — see
 	// [IntakeCommand.ParameterRefusal].
 	CreateRelease bool
+	// CreateProject lets resolution answer "to be created" for an absent PROJECT under a
+	// Product that resolved (B8). It is set only by a routing `build_id`, never by a
+	// caller directly: the Product stays human-owned and is never created.
+	CreateProject bool
 	// BuildID is which pipeline run produced this document (B5): artifact
-	// provenance, at most 256 Unicode CODE POINTS, and deliberately inert —
-	// nothing reads it for dedup, correlation or current-SBOM selection.
+	// provenance, at most 256 Unicode CODE POINTS. Without a `:` it is inert, as
+	// before; written `project:image:tag` it also names where the upload is filed
+	// (B8, see [IntakeCommand.ParameterRefusal]).
 	BuildID string
+	// MetadataJSON is the caller's `metadata` parameter as sent: one JSON object of
+	// string values (B9). Metadata is what it parses to; both are labelling only and
+	// are kept apart from the document, beside the upload they came with.
+	MetadataJSON string
+	Metadata     map[string]string
 	// Authorize is the caller's product confinement, supplied by the edge that
 	// authenticated the request; nil means none applies (an `admin` key, or an
 	// auth-disabled node). See [ProductAuthorizer].
@@ -105,7 +116,29 @@ const buildIDMaxCodePoints = 256
 //   - `build_id` over the bound or not valid UTF-8 — refused by name and NEVER
 //     truncated (B5): a provenance value we silently altered is not the value the
 //     caller recorded, and provenance is the worst place to discover that later.
-func (c IntakeCommand) ParameterRefusal() *domain.RejectError {
+//
+// B8 (2026-12-16) adds the routing `build_id`: written `project:image:tag`, it names the
+// Project `project/image` and the Release `tag` under the request's `product`, and both
+// are found or created. It is applied HERE, so every check below sees the triple it
+// implies, and applying it twice is harmless (the second pass finds the same names).
+// A `release_id` beside it, or a `project` / `version` naming a different place, is
+// `build_id_conflict`. B9's `metadata` is parsed here too.
+//
+// The receiver is a pointer because the routing `build_id` and the metadata are
+// APPLIED, not only checked.
+func (c *IntakeCommand) ParameterRefusal() *domain.RejectError {
+	if refusal := c.buildIDRefusal(); refusal != nil {
+		return refusal
+	}
+	if refusal := c.applyBuildTarget(); refusal != nil {
+		return refusal
+	}
+	md, err := domain.ParseUploadMetadata(c.MetadataJSON)
+	if err != nil {
+		re, _ := domain.AsReject(err)
+		return re
+	}
+	c.Metadata = md
 	if c.CreateRelease && c.ReleaseID != "" {
 		return &domain.RejectError{
 			Reason: domain.ReasonCreateReleaseConflict,
@@ -120,6 +153,11 @@ func (c IntakeCommand) ParameterRefusal() *domain.RejectError {
 				"(intake creates the version only, under a Product and Project a human already registered)", c.Product, c.Project, c.Version),
 		}
 	}
+	return nil
+}
+
+// buildIDRefusal is B5's bound on `build_id`.
+func (c *IntakeCommand) buildIDRefusal() *domain.RejectError {
 	if c.BuildID != "" {
 		if !utf8.ValidString(c.BuildID) {
 			return &domain.RejectError{
@@ -135,6 +173,52 @@ func (c IntakeCommand) ParameterRefusal() *domain.RejectError {
 			}
 		}
 	}
+	return nil
+}
+
+// applyBuildTarget is B8: a routing `build_id` fills in the project and version, and
+// turns on the find-or-create of both. The product is not in the build_id and must come
+// with the request, as it does today.
+func (c *IntakeCommand) applyBuildTarget() *domain.RejectError {
+	target, ok, err := domain.ParseBuildTarget(c.BuildID)
+	if err != nil {
+		re, _ := domain.AsReject(err)
+		return re
+	}
+	if !ok {
+		return nil
+	}
+	project, version := target.ProjectName(), target.Tag
+	if c.ReleaseID != "" {
+		return &domain.RejectError{
+			Reason: domain.ReasonBuildIDConflict,
+			Detail: fmt.Sprintf("build_id %q names where to file the upload, and release_id=%q names it again; send one of the two", c.BuildID, c.ReleaseID),
+		}
+	}
+	if c.Project != "" && !strings.EqualFold(c.Project, project) {
+		return &domain.RejectError{
+			Reason: domain.ReasonBuildIDConflict,
+			Detail: fmt.Sprintf("build_id %q names project %q, but project=%q; send one of the two, or make them agree", c.BuildID, project, c.Project),
+		}
+	}
+	if c.Version != "" && c.Version != version {
+		return &domain.RejectError{
+			Reason: domain.ReasonBuildIDConflict,
+			Detail: fmt.Sprintf("build_id %q names version %q, but version=%q; send one of the two, or make them agree", c.BuildID, version, c.Version),
+		}
+	}
+	if c.Product == "" {
+		return &domain.RejectError{
+			Reason: domain.ReasonIncompleteReleaseTriple,
+			Detail: fmt.Sprintf("build_id %q names the project and the version; the product must come with the request (product=...)", c.BuildID),
+		}
+	}
+	if c.Project == "" {
+		c.Project = project
+	}
+	c.Version = version
+	c.CreateRelease = true
+	c.CreateProject = true
 	return nil
 }
 
@@ -182,6 +266,11 @@ type unprovisioned struct{}
 func (unprovisioned) FindOrCreateRelease(context.Context, string, string) (string, bool, error) {
 	return "", false, errors.New("this node wires no registry write seam, so intake cannot create a version; " +
 		"register the release first, or run the node against the registry")
+}
+
+func (unprovisioned) FindOrCreateProject(context.Context, string, string) (string, bool, error) {
+	return "", false, errors.New("this node wires no registry write seam, so intake cannot create a project; " +
+		"register the project first, or run the node against the registry")
 }
 
 // Intake runs the door's steps, in this order, and the order is the decision
@@ -280,6 +369,7 @@ func (s *IntakeService) Intake(ctx context.Context, cmd IntakeCommand) (*domain.
 		Version:       cmd.Version,
 		ReleaseID:     cmd.ReleaseID,
 		CreateRelease: cmd.CreateRelease,
+		CreateProject: cmd.CreateProject,
 		Authorize:     cmd.Authorize,
 	})
 	if err != nil {
@@ -359,6 +449,16 @@ func (s *IntakeService) Intake(ctx context.Context, cmd IntakeCommand) (*domain.
 	// exist yet. The first write of the request, and it is Registry's own idempotent
 	// upsert, so two bots building the same version at the same moment get one row.
 	releaseID := res.ReleaseID
+	// B8: a routing build_id may name a project that is not registered yet. It is created
+	// here, at the same late step as the version and for the same reason: a refused
+	// upload must leave no empty Project behind.
+	if res.ProjectToCreate() {
+		pid, _, perr := s.provision.FindOrCreateProject(ctx, res.ProductID, res.ProjectName)
+		if perr != nil {
+			return failed(r, fmt.Sprintf("could not create project %q: %v", res.ProjectName, perr), perr)
+		}
+		res.ProjectID = pid
+	}
 	if res.ToCreate() {
 		// `created` is Registry's answer about the ROW and there is nothing on a
 		// receipt it answers — a receipt's `created` is about the EVIDENCE (D9) — so

@@ -1196,6 +1196,10 @@ func (s botRegistrySeam) UpsertRelease(ctx context.Context, projectID, version s
 	return s.store.UpsertRelease(ctx, projectID, version)
 }
 
+func (s botRegistrySeam) UpsertProject(ctx context.Context, productID, name string) (string, bool, error) {
+	return s.store.UpsertProject(ctx, productID, name)
+}
+
 func botTranslateAmbiguous(err error) error {
 	if errors.Is(err, registryapp.ErrAmbiguousName) {
 		return subjectref.ErrAmbiguousName
