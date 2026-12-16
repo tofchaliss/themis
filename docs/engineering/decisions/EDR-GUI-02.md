@@ -395,6 +395,8 @@ and **By severity**; the card spans two columns of the top row. A severity slice
 with severity buttons. Still no backend change: the same sweep feeds both pies. VM check:
 pull, build, restart `themis@dashboard`; the severity counts on the Overview add up to the
 same total as the band pie, and a slice opens that many rows.
+**VM check (owner, 2026-12-16): passed.** Both pies show on the Overview with the same total,
+and a severity slice opens its list.
 
 ### D17 — Estate can fold a product's projects into groups, each with a severity pie (owner, 2026-12-07)
 
