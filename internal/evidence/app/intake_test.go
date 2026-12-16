@@ -21,18 +21,27 @@ type fakeResolver struct {
 	// answers are exclusive.
 	toCreate           bool
 	projectID, version string
-	err                error
+	// projectToCreate is B8's answer: the project does not exist yet either, under
+	// productID, named projectName.
+	projectToCreate        bool
+	productID, projectName string
+	err                    error
 
 	calls                                            int
 	gotProduct, gotProject, gotVersion, gotReleaseID string
 	gotCreateRelease                                 bool
 	gotConfined                                      bool
+	gotCreateProject                                 bool
 }
 
 func (f *fakeResolver) Resolve(_ context.Context, req app.ResolveRequest) (app.Resolution, error) {
 	f.calls++
 	f.gotProduct, f.gotProject, f.gotVersion, f.gotReleaseID = req.Product, req.Project, req.Version, req.ReleaseID
 	f.gotCreateRelease, f.gotConfined = req.CreateRelease, req.Confined()
+	f.gotCreateProject = req.CreateProject
+	if f.projectToCreate {
+		return app.Resolution{ProductID: f.productID, ProjectName: f.projectName, Version: f.version}, f.err
+	}
 	if f.toCreate {
 		return app.Resolution{ProjectID: f.projectID, Version: f.version}, f.err
 	}
@@ -53,6 +62,29 @@ type fakeProvisioner struct {
 	answers                  []bool
 	ids                      []string
 	gotProjectID, gotVersion string
+	// projects is the B8 half: project find-or-create calls, keyed by product/name.
+	projectErr   error
+	projectCalls int
+	projects     map[string]string
+	gotProductID string
+	gotProject   string
+}
+
+func (f *fakeProvisioner) FindOrCreateProject(_ context.Context, productID, name string) (string, bool, error) {
+	f.projectCalls++
+	f.gotProductID, f.gotProject = productID, name
+	if f.projectErr != nil {
+		return "", false, f.projectErr
+	}
+	if f.projects == nil {
+		f.projects = map[string]string{}
+	}
+	key := productID + "/" + name
+	if id, ok := f.projects[key]; ok {
+		return id, false, nil
+	}
+	f.projects[key] = "proj-new-" + name
+	return f.projects[key], true, nil
 }
 
 func (f *fakeProvisioner) FindOrCreateRelease(_ context.Context, projectID, version string) (string, bool, error) {

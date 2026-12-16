@@ -361,3 +361,49 @@ func TestStub_KnowsIDsAndNoNames(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveProjectToCreateForARoutingBuildID — B8: with CreateProject (set only by a
+// routing build_id) an absent project under a product that resolved is an answer, not
+// a refusal; the product is still never created, and a confined key is still refused
+// before anything about the project is read.
+func TestResolveProjectToCreateForARoutingBuildID(t *testing.T) {
+	ctx := context.Background()
+	req := app.ResolveRequest{Product: "ALPHA", Project: "new/image", Version: "1.0", CreateRelease: true, CreateProject: true}
+
+	got, err := subjectref.NewResolver(estate()).Resolve(ctx, req)
+	if err != nil {
+		t.Fatalf("error = %v", err)
+	}
+	if !got.ProjectToCreate() || !got.ToCreate() || got.ProductID != "prod-1" || got.ProjectName != "new/image" || got.Version != "1.0" {
+		t.Fatalf("resolved %+v, want the project and version still to be created under prod-1", got)
+	}
+
+	t.Run("an existing project is used, not re-created", func(t *testing.T) {
+		r := req
+		r.Project = "alpha-core"
+		got, err := subjectref.NewResolver(estate()).Resolve(ctx, r)
+		if err != nil || got.ProjectToCreate() || got.ProjectID != "proj-1" {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("the product is never created", func(t *testing.T) {
+		r := req
+		r.Product = "NOPE"
+		_, err := subjectref.NewResolver(estate()).Resolve(ctx, r)
+		if re, ok := domain.AsReject(err); !ok || re.Reason != domain.ReasonUnknownRelease {
+			t.Fatalf("error = %v, want unknown_release", err)
+		}
+	})
+	t.Run("another product's key is refused before the project hop", func(t *testing.T) {
+		reg := estate()
+		r := req
+		r.Authorize = scopedTo("prod-other")
+		_, err := subjectref.NewResolver(reg).Resolve(ctx, r)
+		if re, ok := domain.AsReject(err); !ok || re.Reason != domain.ReasonUnauthorized {
+			t.Fatalf("error = %v, want unauthorized", err)
+		}
+		if reg.projectLookups != 0 {
+			t.Error("the project was looked up for a key that may not see the product")
+		}
+	})
+}

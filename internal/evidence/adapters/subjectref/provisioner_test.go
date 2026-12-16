@@ -23,6 +23,13 @@ type fakeWriter struct {
 	err                      error
 	calls                    int
 	gotProjectID, gotVersion string
+	gotProductID, gotName    string
+}
+
+func (f *fakeWriter) UpsertProject(_ context.Context, productID, name string) (string, bool, error) {
+	f.calls++
+	f.gotProductID, f.gotName = productID, name
+	return f.id, f.created, f.err
 }
 
 func (f *fakeWriter) UpsertRelease(_ context.Context, projectID, version string) (string, bool, error) {
@@ -76,5 +83,18 @@ func TestProvisionerPassesAStoreFailureThrough(t *testing.T) {
 	}
 	if id != "" || created {
 		t.Errorf("got (%q, %v), want nothing named on a failure", id, created)
+	}
+}
+
+// TestProvisionerDelegatesUpsertProject — B8's second write translates a verb and
+// decides nothing, exactly like the first.
+func TestProvisionerDelegatesUpsertProject(t *testing.T) {
+	w := &fakeWriter{id: "proj-9", created: true}
+	id, created, err := subjectref.NewProvisioner(w).FindOrCreateProject(context.Background(), "prod-1", "proj-a/image-b")
+	if err != nil || id != "proj-9" || !created {
+		t.Fatalf("got (%q, %v, %v)", id, created, err)
+	}
+	if w.gotProductID != "prod-1" || w.gotName != "proj-a/image-b" || w.calls != 1 {
+		t.Errorf("wrote %q/%q in %d call(s)", w.gotProductID, w.gotName, w.calls)
 	}
 }

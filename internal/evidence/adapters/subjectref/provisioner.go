@@ -23,6 +23,10 @@ import "context"
 // value that satisfies it.
 type releaseWriter interface {
 	UpsertRelease(ctx context.Context, projectID, version string) (id string, created bool, err error)
+	// UpsertProject is the registry's find-or-create of a Project under a Product
+	// (EDR-INTAKE-01 B8, owner 2026-12-16): the second and last write, reached only by a
+	// routing build_id. There is still no product verb.
+	UpsertProject(ctx context.Context, productID, name string) (id string, created bool, err error)
 }
 
 // Provisioner satisfies the app's ReleaseProvisioner port over that one write. It is
@@ -47,4 +51,11 @@ func NewProvisioner(reg releaseWriter) *Provisioner { return &Provisioner{reg: r
 // check, immediately before filing — so a refused submission creates nothing.
 func (p *Provisioner) FindOrCreateRelease(ctx context.Context, projectID, version string) (string, bool, error) {
 	return p.reg.UpsertRelease(ctx, projectID, version)
+}
+
+// FindOrCreateProject returns the canonical project id for name under productID,
+// creating it only if it is not there (EDR-INTAKE-01 B8). It is the package's second
+// exported write, and like the first it runs only after every border check.
+func (p *Provisioner) FindOrCreateProject(ctx context.Context, productID, name string) (string, bool, error) {
+	return p.reg.UpsertProject(ctx, productID, name)
 }

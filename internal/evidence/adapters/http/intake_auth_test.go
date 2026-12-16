@@ -132,6 +132,11 @@ type countingProvisioner struct {
 	gotProjectID, gotVersion string
 }
 
+func (c *countingProvisioner) FindOrCreateProject(context.Context, string, string) (string, bool, error) {
+	c.calls++
+	return "proj-new", true, nil
+}
+
 func (c *countingProvisioner) FindOrCreateRelease(_ context.Context, projectID, version string) (string, bool, error) {
 	c.calls++
 	c.gotProjectID, c.gotVersion = projectID, version

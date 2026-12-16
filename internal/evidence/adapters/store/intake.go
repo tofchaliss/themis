@@ -59,7 +59,11 @@ type IntakeReceipt struct {
 	// retry dedups and the evidence row keeps the FIRST upload's build id, so this
 	// value and the filed document's can differ: a receipt records an attempt, the
 	// evidence row records what was filed.
-	BuildID   string
+	BuildID string
+	// Metadata is the labels this attempt sent (B9). It is NOT a receipt column: the
+	// labels live in `intake_metadata`, written once the attempt is filed, and are read
+	// back from there.
+	Metadata  map[string]string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
