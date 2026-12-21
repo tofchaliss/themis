@@ -312,3 +312,61 @@ func TestGetFindingAssessment_NoFixesToChooseFromIsNotAnEmptySelection(t *testin
 			a2.Knowledge.UnattributedFixes)
 	}
 }
+
+// AI-FIX-DATA-2, measured 2026-12-21: an el9 Finding's projection carried the el8 module
+// NEVRA as a fix and four el8 module ranges, and the AI was grounded on both. The module
+// NEVRA has no ".elN" marker, and the ranges were the card's flat union.
+func TestGetFindingAssessment_AnotherELMajorsModuleAndRangesAreLeftOut(t *testing.T) {
+	const (
+		el8Module = "httpd:2.4-8100020261209200150.489197e6"
+		el8Range  = ">=0,<0:2.4.37-65.module+el8.10.0+25535+bfebd4b2.14"
+		el9Fix    = "0:2.4.62-13.el9_9.10"
+		el9Range  = ">=0,<0:2.4.62-13.el9_9.10"
+		anyRange  = ">=2.4.17,<2.4.72"
+	)
+	knowledge := app.FaultlineKnowledge{
+		FaultlineID: "fl-1", CVE: "CVE-2026-33006",
+		AffectedRanges: []string{el8Range, el9Range, anyRange},
+		Fixes: []app.FixedVersion{
+			{Package: "httpd", Version: el8Module, Ecosystem: "rpm"},
+			{Package: "httpd", Version: el9Fix, Ecosystem: "rpm"},
+		},
+	}
+	assess := func(t *testing.T, comp domain.MatchedComponent) app.FindingAssessment {
+		t.Helper()
+		repo := newRepo()
+		f := identified(t, "fnd-1", "rel-1", "fl-1", "CVE-2026-33006")
+		if _, err := f.AbsorbComponent(comp); err != nil {
+			t.Fatalf("absorb: %v", err)
+		}
+		repo.seed(f)
+		read := app.NewReadService(repo, fakeProjection{}, nil, 0).WithKnowledge(stubKnowledge{k: knowledge})
+		a, err := read.GetFindingAssessment(context.Background(), "fnd-1")
+		if err != nil {
+			t.Fatalf("assessment: %v", err)
+		}
+		return a
+	}
+
+	el9 := assess(t, domain.MatchedComponent{PURL: "pkg:rpm/redhat/httpd@2.4.62-13.el9_8.9", Name: "httpd", Version: "2.4.62-13.el9_8.9", Ecosystem: "rpm"})
+	if len(el9.Knowledge.Fixes) != 1 || el9.Knowledge.Fixes[0].Version != el9Fix {
+		t.Errorf("el9 fixes = %+v, want only %s", el9.Knowledge.Fixes, el9Fix)
+	}
+	if got := el9.Knowledge.AffectedRanges; len(got) != 2 || got[0] != el9Range || got[1] != anyRange {
+		t.Errorf("el9 ranges = %v, want the el9 range and the unplaced one", got)
+	}
+
+	el8 := assess(t, domain.MatchedComponent{PURL: "pkg:rpm/redhat/httpd@2.4.37-65.module+el8.10.0+24755+06195b95.10", Name: "httpd", Version: "2.4.37-65.module+el8.10.0+24755+06195b95.10", Ecosystem: "rpm"})
+	if len(el8.Knowledge.Fixes) != 1 || el8.Knowledge.Fixes[0].Version != el8Module {
+		t.Errorf("el8 fixes = %+v, want only the el8 module", el8.Knowledge.Fixes)
+	}
+	if got := el8.Knowledge.AffectedRanges; len(got) != 2 || got[0] != el8Range || got[1] != anyRange {
+		t.Errorf("el8 ranges = %v", got)
+	}
+
+	// A component whose major cannot be read excludes nothing.
+	plain := assess(t, domain.MatchedComponent{PURL: "pkg:generic/httpd@2.4.50", Name: "httpd", Version: "2.4.50"})
+	if len(plain.Knowledge.AffectedRanges) != 3 {
+		t.Errorf("unplaced component ranges = %v, want all three", plain.Knowledge.AffectedRanges)
+	}
+}

@@ -375,7 +375,13 @@ func fixAppliesTo(f FixedVersion, c domain.MatchedComponent) bool {
 	// label before believing the first discards evidence we already hold. A declared NON-rpm
 	// ecosystem still opts out: an npm version is not an EL stream.
 	if fixEco == "" || fixEco == "rpm" {
+		// A module NEVRA ("httpd:2.4-8100020261209200150…") carries no ".elN" and used to
+		// pass this check unplaced: an el9 Finding was offered the el8 module as its fix
+		// (AI-FIX-DATA-2, measured 2026-12-21). Its platform digits state the major.
 		fixMajor, instMajor := value.RPMReleaseMajor(f.Version), value.RPMReleaseMajor(c.Version)
+		if fixMajor == "" {
+			fixMajor = value.RPMModuleNEVRAMajor(f.Version)
+		}
 		if fixMajor != "" && instMajor != "" && fixMajor != instMajor {
 			return false
 		}
@@ -392,7 +398,34 @@ func fixAppliesTo(f FixedVersion, c domain.MatchedComponent) bool {
 	return true
 }
 
+// rangesFor drops, from the ranges a projection SHOWS, every range that positively belongs to
+// another EL major than anything installed here. The flat list is the card's union across
+// worlds; an el9 Finding was shown — and its AI recommendation grounded on — four el8 module
+// ranges (AI-FIX-DATA-2, measured 2026-12-21). Same direction as fixAppliesTo: a range or a
+// component whose major cannot be read excludes nothing. Display and grounding only — every
+// VERDICT reads RangeStatements through value.SelectRanges and is untouched.
+func rangesFor(ranges []string, comps []domain.MatchedComponent) []string {
+	installed := map[string]bool{}
+	for _, c := range comps {
+		if m := value.RPMReleaseMajor(c.Version); m != "" {
+			installed[m] = true
+		}
+	}
+	if len(installed) == 0 {
+		return ranges
+	}
+	out := make([]string, 0, len(ranges))
+	for _, r := range ranges {
+		if m := value.RPMReleaseMajor(r); m != "" && !installed[m] {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 func selectFixes(k FaultlineKnowledge, comps []domain.MatchedComponent) FaultlineKnowledge {
+	k.AffectedRanges = rangesFor(k.AffectedRanges, comps)
 	if len(k.Fixes) == 0 {
 		// The card carries no attributed fixes at all (an older card, or sources that cannot
 		// attribute — NVD keys on CPE, scanners report bare versions). Report the union's size

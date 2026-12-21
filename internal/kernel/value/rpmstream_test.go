@@ -379,3 +379,25 @@ func TestRPMVendor(t *testing.T) {
 		}
 	}
 }
+
+// AI-FIX-DATA-2 (2026-12-21): a module NEVRA has no ".elN" marker, so the EL-major checks failed
+// open on it and an el9 Finding was offered an el8 module as its fix.
+func TestRPMModuleNEVRAMajor(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"httpd:2.4-8100020261209200150.489197e6", "8"},
+		{" nodejs:20-9040020260101120000.abcdef12 ", "9"},
+		{"mod:1-10010020260101120000.abcdef12", "10"},
+		{"httpd:2.4-8100020261209200150", "8"},
+		{"0:2.4.62-13.el9_9.10", ""},                        // an epoch, not a module name
+		{"httpd-0:2.4.62-13.el9_9.10", ""},                  // a plain NEVRA
+		{"2.4.37-65.module+el8.10.0+25535+bfebd4b2.14", ""}, // an installed modular build
+		{"httpd:2.4", ""},                                   // no version part
+		{"httpd:2.4-81000.489197e6", ""},                    // too short to hold a platform and a stamp
+		{"httpd:2.4-81000202612092001xx.489197e6", ""},      // not a number
+		{"", ""},
+	} {
+		if got := value.RPMModuleNEVRAMajor(tc.in); got != tc.want {
+			t.Errorf("RPMModuleNEVRAMajor(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

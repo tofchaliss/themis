@@ -1326,6 +1326,27 @@ three angles, and two of them proposed fixes that would not have worked.
     assessment sweep starts before Knowledge answers; on the VM 16 of 1,058 Findings failed with
     "connection refused" and were assessed on the next run (nothing wrong written). Fix: let the
     first sweep wait (bounded) until Knowledge's read API answers, or retry failed Findings once.
+  - [x] **AI-FIX-DATA-1** (owner report 2026-12-21, defect): the model was given the fix data
+    as a bare list of version strings. No package beside a version, no advisory id, no vendor
+    status, and fixes for other OS versions were left out without a word. Governance's
+    assessment projection already carried `fixes` (package, vendor, version) and
+    `vendor_statements` (status, advisory, fixed build, applicability); the Gateway's read
+    client decoded neither. Fixed: the client decodes both, and `recommend_position` and
+    `explain_vulnerability` print one `package → fix build` line per fix, the vendor statements
+    that apply to the release's own components, and a count of what was left out and why.
+  - [x] **AI-FIX-DATA-2** (from AI-FIX-DATA-1, measured on the estate 2026-12-21, defect): one
+    CVE, four Findings, three on el8.10 modular builds and one on el9. Knowledge held the right
+    builds and advisories for both majors. The el9 Finding's projection still carried (a) the el8
+    module NEVRA `httpd:2.4-81000…` as a fix, because a module NEVRA has no `.elN` marker and the
+    EL-major check failed open on it, and (b) four el8 module ranges and no el9 one, because
+    `affected_ranges` was the card's flat union. Fixed in the Governance projection:
+    `value.RPMModuleNEVRAMajor` places a module NEVRA, and ranges of another EL major than
+    anything installed are left out. Display and grounding only; no verdict reads either.
+  - [ ] **AI-FIX-DATA-3** (from AI-FIX-DATA-2, open, low): the el8 `fixed` vendor statement
+    names the module NEVRA as its build, not the rpm build the advisory shipped; and el9 fix
+    bounds for a Red Hat package carry vendor `rocky` (the discovery feed stated them). Both
+    are true to their source and read oddly beside each other. Decide whether the statement
+    should also carry the rpm build.
   - [ ] **AI-EXPLAIN-BAND-1** (low): `explain_vulnerability` text called CVSS 7.0 "medium"; in
     CVSS 3.1, 7.0 to 8.9 is "high". Seen on the VM 2026-11-23 (CVE-2023-47038). Ground the band
     word on the stored score band instead of letting the model name it.

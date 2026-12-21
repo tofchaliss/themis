@@ -203,6 +203,37 @@ func moduleNEVRAName(s string) (string, bool) {
 	return name, true
 }
 
+// RPMModuleNEVRAMajor reads the RHEL major out of a Red Hat MODULE NEVRA
+// ("httpd:2.4-8100020261209200150.489197e6" → "8"). The module version is the platform
+// (major, two-digit minor, two-digit patch) followed by a 14-digit build timestamp, so the
+// major is whatever leads those eighteen digits. Returns "" for anything that is not a module
+// NEVRA or does not spell that shape.
+//
+// It exists because a module NEVRA carries no ".elN" marker, so RPMReleaseMajor cannot place
+// it and every "same EL major" check failed open on it: measured 2026-12-21, an el9 Finding
+// was offered the el8 module `httpd:2.4-8100020261209200150…` as its fix (AI-FIX-DATA-2). It is
+// deliberately a separate reader — RPMReleaseMajor decides vendor-fix VERDICTS, and a module
+// identifier names no build an installed rpm can be ordered against.
+func RPMModuleNEVRAMajor(version string) string {
+	v := strings.TrimSpace(version)
+	if _, ok := moduleNEVRAName(v); !ok {
+		return ""
+	}
+	dash := strings.LastIndex(v, "-")
+	if dash < 0 {
+		return ""
+	}
+	digits := v[dash+1:]
+	if dot := strings.Index(digits, "."); dot >= 0 {
+		digits = digits[:dot]
+	}
+	const platformMinorPatchAndStamp = 18
+	if len(digits) <= platformMinorPatchAndStamp || strings.TrimLeft(digits, "0123456789") != "" {
+		return ""
+	}
+	return digits[:len(digits)-platformMinorPatchAndStamp]
+}
+
 // IsRPMModuleStream reports whether a fix version is a MODULE-STREAM rebuild rather than a fix to
 // the package itself — RHEL/Rocky modular builds carry a `.module+elN` marker.
 //
