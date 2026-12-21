@@ -388,3 +388,9 @@ the token's SHA-256. The token is not kept. What is unchanged, and is the point:
 
 Stored keys, their hashes, scopes and the per-node enforcement are untouched. What changed is
 the cost of asking the same question again.
+
+**Measured on the estate after the change (2026-12-21).** The first call with a key took
+0.295 s (one bcrypt scan), the next four 0.003 s each. With Governance's score sweep running
+after a full restart, the local model wrote 16.3 tokens/s and a `recommend_position` call
+answered in 88 s. Knowledge still ran above one core during the sweep, so the sweep's own cost
+is now what remains of it (backlog AUTH-PERF-2).

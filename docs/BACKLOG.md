@@ -1342,11 +1342,16 @@ three angles, and two of them proposed fixes that would not have worked.
     `affected_ranges` was the card's flat union. Fixed in the Governance projection:
     `value.RPMModuleNEVRAMajor` places a module NEVRA, and ranges of another EL major than
     anything installed are left out. Display and grounding only; no verdict reads either.
+    **Estate check 2026-12-21: PASS.** The el9 Finding lists five el9 fixes, no module NEVRA
+    and no range; the el8 Finding keeps its el8 fixes and four el8 ranges.
   - [x] **AUTH-PERF-1** (measured 2026-12-21, defect): every request ran bcrypt against every
     active key and remembered nothing: 0.45 s of CPU per inter-node call. A score sweep kept
     one node at 160% CPU for most of an hour after a restart and starved the local model
     (0.3 tokens/s, every AI call `unreachable` at 300 s). Fixed: a verified token is not
     compared again while its key is active, unexpired and unchanged (EDR-SECURITY-01 note).
+    **Estate check 2026-12-21, after the fix: PASS.** First call with a key 0.295 s, the next
+    four 0.003 s each (0.45 s each before). With the score sweep running, the local model
+    wrote 16.3 tokens/s (0.3 before) and `recommend_position` answered in 88 s.
   - [ ] **AUTH-PERF-2** (from AUTH-PERF-1, open, low): the active-key list is still one database
     read per request. Cheap beside bcrypt; measure after AUTH-PERF-1 before touching it, since
     it is what keeps revocation immediate.
@@ -1355,6 +1360,9 @@ three angles, and two of them proposed fixes that would not have worked.
     keeps the advisory that shipped it, and the projection shows the installed vendor's own
     first, Red Hat's as the fallback (EDR-VEX-02 D25). Existing cards get the id when the Rocky
     sweep next reads them.
+    **Estate check 2026-12-21: PASS for the fallback.** Every fix of the Rocky 9 Finding carries
+    an advisory (the Red Hat one, from the applicable `fixed` statement); the Rocky id is still
+    to be seen once the Rocky sweep has read the CVE again.
   - [ ] **AI-FIX-DATA-5** (from AI-FIX-DATA-4, open): the discovery feed's Rocky and AlmaLinux
     records carry their advisory id as the record id and are not read for it. Reading it changes
     every such Proposal's payload, so the next sweep would re-propose them all at once (the
