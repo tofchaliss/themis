@@ -499,8 +499,10 @@ func RenderOpsDeadLetterEmail(in app.Intent) (string, []byte) {
 		{"Last error", in.Snapshot["dead_letter_error"]},
 		{"Event", eventFact(in)},
 	})
-	b.WriteString("\nOperator: `deliveryctl list-deadletters` to see it, `deliveryctl retry <id>` to try\n")
-	b.WriteString("again once the cause is fixed, `deliveryctl cancel <id>` to drop it.\n")
+	// The command takes the id as a flag; the mail once said `retry <id>`, which deliveryctl
+	// refuses with "--id is required" (found on the VM 2026-12-21).
+	b.WriteString("\nOperator: `deliveryctl list-deadletters` to see it, `deliveryctl retry --id <id>` to try\n")
+	b.WriteString("again once the cause is fixed, `deliveryctl cancel --id <id>` to drop it.\n")
 	return subject, []byte(b.String())
 }
 

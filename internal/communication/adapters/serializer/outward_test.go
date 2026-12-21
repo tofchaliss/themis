@@ -240,7 +240,7 @@ func TestRenderOpsDeadLetterEmail(t *testing.T) {
 	for _, want := range []string{
 		"dead-lettered", "No Themis state changed", "Intent:      int-1",
 		"Channel:     jira_issue", "Destination: themis-remediation", "status 503",
-		"deliveryctl retry",
+		"deliveryctl retry --id ", "deliveryctl cancel --id ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("body is missing %q:\n%s", want, got)
