@@ -225,17 +225,21 @@ offer landed with unit, handler, proxy-gate and store integration tests. The VM 
 Before it, one merge was done by hand on the VM (2026-12-07, by SQL after a backup), which is
 the same write the API makes, without the audit row.
 
-- [ ] M.1 VM: pull, build, restart `themis@registry` (migration 8 runs) and `themis@dashboard`.
+- [x] M.1 VM: pull, build, restart `themis@registry` (migration 8 runs) and `themis@dashboard`.
+  PASSED 2026-12-21 (with migration 9).
 - [ ] M.2 VM: in Estate, rename a test project to the name of another project of the same
   product; the page offers the merge and lists the releases that move; confirm; the target
   shows all releases, the source is gone, and a moved release's posture still shows its
   findings and decisions.
-- [ ] M.3 VM: a pair with the same release version in both: the preview lists it as
+- [x] M.3 VM: a pair with the same release version in both: the preview lists it as
   `v<version> (as v<version>-merged)` and the button is on; the merge keeps both builds (the
   moved release under `<version>-merged`, same release id, its findings with it); Registry
   migration 9 adds `moved_new_versions` to the audit row (D6 C1b, owner 2026-12-21).
-- [ ] M.4 VM: `registry_project_merges` has one row for M.2 with the source's id and name, the
-  moved versions and the person.
+  PASSED 2026-12-21: a GUI merge of `<group>-typo/<image>` into `<group>/<image>`, both holding
+  the same version, moved the source's release as `<version>-merged`; the audit row reads
+  `moved_versions {<version>}`, `moved_new_versions {<version>-merged}`, actor `admin`.
+- [x] M.4 VM: `registry_project_merges` has one row for M.2 with the source's id and name, the
+  moved versions and the person. PASSED 2026-12-21 (the M.3 row).
 
 ## Section 3b — withdraw a wrong SBOM upload (EDR-EVIDENCE-01 D11)
 
