@@ -183,7 +183,35 @@ instead?" with the dry run (releases that move, with `v1.0 (as v1.0-merged)` for
 stop applying, a note on clashes) and a confirm button.
 
 Undo is by hand from the audit row: re-create the source project with its id and name, then
-move the listed release ids back, and give a renamed one its old version again. Positions that spread by project scope after the merge are
+move the listed release ids back, and give a renamed one its old version again. The source's
+own CR/IR/AR and build profile rows were never deleted, so they apply again once its id is back;
+its tags come back from `dropped_tags`. As one transaction (`:seq` = the merge's audit row):
+
+```sql
+BEGIN;
+CREATE TEMP TABLE m AS SELECT * FROM registry_project_merges WHERE seq = :seq;
+-- refuse if a later merge moved one of these releases again (undo newest first)
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM (SELECT m.target_project_id tgt, unnest(m.moved_release_ids) id FROM m) x
+             LEFT JOIN releases r ON r.id = x.id WHERE r.project_id IS DISTINCT FROM x.tgt) THEN
+    RAISE EXCEPTION 'a release of this merge was moved again later: undo the later merge first';
+  END IF;
+END $$;
+INSERT INTO projects (id, product_id, name) SELECT source_project_id, product_id, source_name FROM m;
+UPDATE releases r SET project_id = x.src, version = x.old
+FROM (SELECT m.source_project_id src, unnest(m.moved_release_ids) id, unnest(m.moved_versions) old FROM m) x
+WHERE r.id = x.id;
+INSERT INTO registry_tags (entity_kind, entity_id, tag) SELECT 'project', source_project_id, unnest(dropped_tags) FROM m;
+COMMIT;
+```
+
+The insert of the project stops the whole undo if the old name was registered again meanwhile
+(the unique name index). Take `pg_dump -t projects -t releases -t registry_tags
+-t registry_project_merges` before a merge for a full fallback.
+
+**VM check 2026-12-21 (C1b):** a merge of two projects that both held the same version kept
+both builds; the moved one reads `<version>-merged` and the audit row carries both names
+(`phase3-pending-tests` M.1, M.3, M.4). Positions that spread by project scope after the merge are
 recorded decisions and are not taken back. No undo endpoint: not asked for; add it when a merge
 is undone more than once.
 
