@@ -1843,7 +1843,7 @@ components:
             The advisory that shipped this build, when the source that stated the bound is itself
             an advisory (EDR-VEX-02 D25): `RLSA-…`, `ALSA-…`, `RHSA-…`. Several ids are joined by
             ",", sorted — a plain build republished by a rebuild has one per vendor. Absent when
-            no source named one. A label; nothing decides on it.
+            no source named one. Shown only; decides nothing.
     FixVerdict:
       type: object
       required: [faultline_id, cve, purl, version, ecosystem, state, fix, behind]

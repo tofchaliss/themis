@@ -3177,8 +3177,7 @@ components:
                 description: >-
                   The ONE advisory shown beside this fix, chosen by what is installed
                   (EDR-VEX-02 D25): the installed vendor's own series first (a Rocky package
-                  gets its RLSA), else the Red Hat advisory. Absent when no source named one.
-                  Shown only.
+                  gets its RLSA), else the Red Hat advisory. Absent when no source named one. It decides nothing.
               package: { type: string }
               version: { type: string }
               vendor:
