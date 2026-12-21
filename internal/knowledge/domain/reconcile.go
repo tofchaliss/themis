@@ -600,10 +600,17 @@ type fixFold struct {
 	// build a rebuild republished under the same version — comparable by both, so unknown is
 	// the honest answer and it excludes nothing.
 	vendors map[FixedVersion]map[string]struct{}
+	// advisories collects the advisory ids contributed for one key (EDR-VEX-02 D25). Unlike a
+	// vendor they do not conflict — each names a document that shipped the build — so all are
+	// kept, sorted.
+	advisories map[FixedVersion]map[string]struct{}
 }
 
 func newFixFold() *fixFold {
-	return &fixFold{ecos: map[FixedVersion]map[string]struct{}{}, vendors: map[FixedVersion]map[string]struct{}{}}
+	return &fixFold{
+		ecos: map[FixedVersion]map[string]struct{}{}, vendors: map[FixedVersion]map[string]struct{}{},
+		advisories: map[FixedVersion]map[string]struct{}{},
+	}
 }
 
 func (ff *fixFold) add(f FixedVersion) {
@@ -626,6 +633,33 @@ func (ff *fixFold) add(f FixedVersion) {
 		}
 		ff.vendors[key][f.Vendor] = struct{}{}
 	}
+	for _, id := range SplitAdvisories(f.Advisory) {
+		if ff.advisories[key] == nil {
+			ff.advisories[key] = map[string]struct{}{}
+		}
+		ff.advisories[key][id] = struct{}{}
+	}
+}
+
+// SplitAdvisories reads the ids out of a fix's Advisory label: one id, or several joined by ",".
+func SplitAdvisories(label string) []string {
+	var out []string
+	for _, id := range strings.Split(label, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// advisoryOf resolves the advisory label of one folded key: every id given, sorted, joined.
+func (ff *fixFold) advisoryOf(key FixedVersion) string {
+	ids := make([]string, 0, len(ff.advisories[key]))
+	for id := range ff.advisories[key] {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return strings.Join(ids, ",")
 }
 
 // vendorOf resolves the vendor of one folded key: the single known one, else "".
@@ -660,8 +694,14 @@ func StampFixVendors(fixes []FixedVersion, proposals []Proposal) []FixedVersion 
 	}
 	out := append([]FixedVersion(nil), fixes...)
 	for i := range out {
+		key := FixedVersion{Package: out[i].Package, Version: out[i].Version}
 		if out[i].Vendor == "" {
-			out[i].Vendor = fold.vendorOf(FixedVersion{Package: out[i].Package, Version: out[i].Version})
+			out[i].Vendor = fold.vendorOf(key)
+		}
+		// The advisory label heals the same way (EDR-VEX-02 D25): a view folded before a source
+		// restated its fixes with the id carries none, and the Proposals already hold it.
+		if out[i].Advisory == "" {
+			out[i].Advisory = fold.advisoryOf(key)
 		}
 	}
 	return out
@@ -682,6 +722,7 @@ func (ff *fixFold) sorted() []FixedVersion {
 			}
 		}
 		f.Vendor = ff.vendorOf(key)
+		f.Advisory = ff.advisoryOf(key)
 		out = append(out, f)
 	}
 	// (package, version) is the fold key, so no two entries tie on both — an ecosystem tiebreak

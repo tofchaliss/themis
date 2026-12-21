@@ -135,6 +135,18 @@ type FixedVersion struct {
 	// field existed. Governance reads it to keep another vendor's module build out of the fix
 	// list it shows for a package.
 	Vendor string `json:"Vendor,omitempty"`
+	// Advisory is the id of the advisory that SHIPPED this build, when the source that stated
+	// the bound is itself an advisory ("RLSA-2026:1234", "ALSA-…", "RHSA-…"), else ""
+	// (EDR-VEX-02 D25, 2026-12-21). On a reconciled fix it is every such id the card's sources
+	// gave for the build, sorted and joined by ",": a plain build a rebuild republished has one
+	// id per vendor, and which one a reader is shown is the consumer's choice by what is
+	// installed — never Knowledge's.
+	//
+	// It exists because the Rocky sweep read the RLSA to learn the build and then dropped the
+	// RLSA's name, so a Rocky package could only ever be shown Red Hat's advisory. It is a
+	// label: nothing decides on it, and it is not on the events (`json:"-"`) — the read API
+	// carries it to the one consumer that shows it.
+	Advisory string `json:"-"`
 }
 
 // ExploitSignal is an exploit-signal payload: exploitation likelihood / known status.

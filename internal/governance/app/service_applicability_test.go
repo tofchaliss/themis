@@ -872,3 +872,29 @@ func TestGetFindingAssessment_VendorStatementCoversComponent(t *testing.T) {
 		}
 	}
 }
+
+// EDR-VEX-02 D25: when no source named an advisory for a build, the Red Hat advisory on an
+// applicable `fixed` statement that covers the Finding is the fallback — the earliest id when
+// there are several, and never one from a statement that does not apply here.
+func TestGetFindingAssessment_FixFallsBackToTheApplicableStatementsAdvisory(t *testing.T) {
+	repo := newRepo()
+	repo.seed(withComponent(t, "fnd-1", "rel-1", "fl-1", "CVE-2022-30632", "pkg:rpm/rocky/git-lfs@2.13.3-2.el8", "git-lfs"))
+	later := scopedStatement("git-lfs", "fixed", value.FamilyEnterpriseLinux, "8")
+	later.Advisory = "RHSA-2022:7129"
+	earlier := scopedStatement("git-lfs", "fixed", value.FamilyEnterpriseLinux, "8")
+	earlier.Advisory = "RHSA-2022:0001"
+	otherMajor := scopedStatement("git-lfs", "fixed", value.FamilyEnterpriseLinux, "9")
+	otherMajor.Advisory = "RHSA-2021:0000"
+	kn := stubKnowledge{k: app.FaultlineKnowledge{
+		FaultlineID: "fl-1", CVE: "CVE-2022-30632",
+		Fixes:           []app.FixedVersion{{Package: "git-lfs", Version: "0:2.13.3-3.el8_6", Ecosystem: "rpm"}},
+		Applicabilities: []app.Applicability{later, otherMajor, earlier},
+	}}
+	a, err := app.NewReadService(repo, fakeProjection{}, nil, 0).WithKnowledge(kn).GetFindingAssessment(context.Background(), "fnd-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Knowledge.Fixes) != 1 || a.Knowledge.Fixes[0].Advisory != "RHSA-2022:0001" {
+		t.Errorf("fixes = %+v, want the applicable statement's earliest advisory", a.Knowledge.Fixes)
+	}
+}

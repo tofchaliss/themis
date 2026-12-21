@@ -1342,6 +1342,20 @@ three angles, and two of them proposed fixes that would not have worked.
     `affected_ranges` was the card's flat union. Fixed in the Governance projection:
     `value.RPMModuleNEVRAMajor` places a module NEVRA, and ranges of another EL major than
     anything installed are left out. Display and grounding only; no verdict reads either.
+  - [x] **AI-FIX-DATA-4** (owner rule 2026-12-21): a Rocky package was shown a Red Hat advisory
+    id, because the Rocky sweep kept the fix build and dropped the advisory's name. A fix now
+    keeps the advisory that shipped it, and the projection shows the installed vendor's own
+    first, Red Hat's as the fallback (EDR-VEX-02 D25). Existing cards get the id when the Rocky
+    sweep next reads them.
+  - [ ] **AI-FIX-DATA-5** (from AI-FIX-DATA-4, open): the discovery feed's Rocky and AlmaLinux
+    records carry their advisory id as the record id and are not read for it. Reading it changes
+    every such Proposal's payload, so the next sweep would re-propose them all at once (the
+    one-time load seen when the vendor was added). Decide: accept the one-time load, or heal the
+    id at load from the record reference.
+  - [ ] **GUI-SBOM-DOWNLOAD-1** (owner question 2026-12-21, open): the stored SBOM is served by
+    `GET /evidence/{id}/document` and the GUI offers no way to fetch it. Add a download action
+    beside Withdraw. Editing in place stays out: evidence is immutable (EDR-EVIDENCE-01), the
+    correction path is download, fix, withdraw, upload.
   - [ ] **AI-FIX-DATA-3** (from AI-FIX-DATA-2, open, low): the el8 `fixed` vendor statement
     names the module NEVRA as its build, not the rpm build the advisory shipped; and el9 fix
     bounds for a Red Hat package carry vendor `rocky` (the discovery feed stated them). Both

@@ -24,7 +24,7 @@ func TestAssessmentClientHappy(t *testing.T) {
 			"knowledge":{"faultline_id":"FL1","cve":"CVE-2024-0001","severity":"high","cvss_score":7.5,
 			             "epss":0.42,"kev":true,"exploit_public":true,
 			             "affected_ranges":["< 2.0"],"fixed_versions":["2.0"],
-			             "fixes":[{"package":"x","version":"2.0","vendor":"redhat"}]},
+			             "fixes":[{"package":"x","version":"2.0","vendor":"redhat","advisory":"RLSA-2026:0002"}]},
 			"vendor_statements":[{"package":"x","status":"fixed","advisory":"RHSA-2026:0001",
 			                      "fixed_version":"2.0","scope_major":"8","applicability":"applicable",
 			                      "covers_component":true}]
@@ -38,7 +38,8 @@ func TestAssessmentClientHappy(t *testing.T) {
 	}
 	// AI-FIX-DATA-1: the package beside each fix and the vendor's advisory ride through.
 	if len(got.Knowledge.Fixes) != 1 || got.Knowledge.Fixes[0].Package != "x" ||
-		got.Knowledge.Fixes[0].Version != "2.0" || got.Knowledge.Fixes[0].Vendor != "redhat" {
+		got.Knowledge.Fixes[0].Version != "2.0" || got.Knowledge.Fixes[0].Vendor != "redhat" ||
+		got.Knowledge.Fixes[0].Advisory != "RLSA-2026:0002" {
 		t.Errorf("fixes = %+v", got.Knowledge.Fixes)
 	}
 	if len(got.VendorStatements) != 1 || got.VendorStatements[0].Advisory != "RHSA-2026:0001" ||

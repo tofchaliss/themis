@@ -370,3 +370,70 @@ func TestGetFindingAssessment_AnotherELMajorsModuleAndRangesAreLeftOut(t *testin
 		t.Errorf("unplaced component ranges = %v, want all three", plain.Knowledge.AffectedRanges)
 	}
 }
+
+// EDR-VEX-02 D25, owner rule 2026-12-21: a Rocky image is shown the Rocky advisory first and
+// Red Hat's only when Rocky's is not known; a Red Hat image is shown Red Hat's.
+func TestGetFindingAssessment_ChoosesTheInstalledVendorsAdvisoryFirst(t *testing.T) {
+	const build = "2.4.62-13.el9_9.10"
+	assess := func(t *testing.T, purlVendor string, fixes []app.FixedVersion, apps []app.Applicability) map[string]string {
+		t.Helper()
+		repo := newRepo()
+		f := identified(t, "fnd-1", "rel-1", "fl-1", "CVE-2026-33006")
+		for _, name := range []string{"httpd", "httpd-core", "mod_ssl", "mod_http2", "mod_md"} {
+			purl := "pkg:" + purlVendor + "/" + name + "@2.4.62-13.el9_8.9"
+			if _, err := f.AbsorbComponent(domain.MatchedComponent{PURL: purl, Name: name, Version: "2.4.62-13.el9_8.9"}); err != nil {
+				t.Fatalf("absorb: %v", err)
+			}
+		}
+		repo.seed(f)
+		read := app.NewReadService(repo, fakeProjection{}, nil, 0).WithKnowledge(stubKnowledge{k: app.FaultlineKnowledge{
+			FaultlineID: "fl-1", CVE: "CVE-2026-33006", Fixes: fixes, Applicabilities: apps,
+		}})
+		a, err := read.GetFindingAssessment(context.Background(), "fnd-1")
+		if err != nil {
+			t.Fatalf("assessment: %v", err)
+		}
+		out := map[string]string{}
+		for _, fx := range a.Knowledge.Fixes {
+			out[fx.Package] = fx.Advisory
+		}
+		return out
+	}
+	fixes := []app.FixedVersion{
+		{Package: "httpd", Version: "0:" + build, Advisory: "RHSA-2026:0001,RLSA-2026:0002"},
+		{Package: "httpd-core", Version: "0:" + build}, // no id of its own: same source build
+		{Package: "mod_ssl", Version: "1:" + build},    // same build under another epoch
+		{Package: "mod_http2", Version: "0:2.0.26-5.el9", Advisory: "RHSA-2026:0003"},
+		{Package: "mod_md", Version: "2.4.26-1.el9", Advisory: "XSA-1"}, // an id of no known series
+	}
+	stated := []app.Applicability{
+		{Package: "httpd", Status: "fixed", Advisory: "RHSA-2026:0009"}, // no scope: not applicable here
+	}
+
+	rocky := assess(t, "rpm/rocky", fixes, stated)
+	for pkg, want := range map[string]string{
+		"httpd": "RLSA-2026:0002", "httpd-core": "RLSA-2026:0002", "mod_ssl": "RLSA-2026:0002",
+		"mod_http2": "RHSA-2026:0003", // Rocky's is not known: Red Hat's is the fallback
+		"mod_md":    "XSA-1",          // nothing better: what the source gave is still shown
+	} {
+		if rocky[pkg] != want {
+			t.Errorf("rocky image: %s advisory = %q, want %q", pkg, rocky[pkg], want)
+		}
+	}
+
+	redhat := assess(t, "rpm/redhat", fixes, stated)
+	if redhat["httpd"] != "RHSA-2026:0001" || redhat["httpd-core"] != "RHSA-2026:0001" || redhat["mod_ssl"] != "RHSA-2026:0001" {
+		t.Errorf("red hat image: %v, want the Red Hat advisory on the build", redhat)
+	}
+
+	// A component of no rpm vendor still gets Red Hat's, then whatever was given.
+	generic := assess(t, "generic", fixes, nil)
+	if generic["httpd"] != "RHSA-2026:0001" || generic["httpd-core"] != "" || generic["mod_md"] != "XSA-1" {
+		t.Errorf("generic component: %v", generic)
+	}
+
+	// No fixes at all: nothing to label.
+	if none := assess(t, "rpm/rocky", nil, stated); len(none) != 0 {
+		t.Errorf("no fixes → %v", none)
+	}
+}

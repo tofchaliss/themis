@@ -405,7 +405,7 @@ func (f Finding) ActiveComponents() []MatchedComponent {
 // i.e. one of its matched components IS that package (EDR-VEX-01 D4). A VEX product id is
 // matched against a component's full PURL, its bare name, or the PURL without the `@version`
 // suffix (the common vendor form, e.g. "pkg:rpm/openssl" for "pkg:rpm/openssl@1.0.2"), and —
-// for an rpm component only — against its recorded SOURCE package name (EDR-VEX-02 D24: Red
+// for an rpm component only — against its recorded SOURCE package name (EDR-VEX-02 D25: Red
 // Hat states per SRPM, the inventory carries the binary sub-packages built from it). Empty
 // `pkg` never matches. The match is intentionally conservative: a broader/looser heuristic
 // could suppress the wrong Finding, and suppression is a governed, human-overridable step.

@@ -193,6 +193,8 @@ func (c *RockyClient) VulnsForCVE(ctx context.Context, cve value.CVEID) (app.CVE
 				if !ok {
 					continue
 				}
+				// The advisory that shipped the build keeps its name on it (EDR-VEX-02 D25).
+				f.Advisory = strings.ToUpper(strings.TrimSpace(adv.Name))
 				key := f.Package + "|" + f.Version
 				if _, dup := seen[key]; dup {
 					continue

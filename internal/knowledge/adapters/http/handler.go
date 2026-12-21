@@ -500,6 +500,11 @@ func fixesOut(fixes []domain.FixedVersion) *[]gen.FixedVersion {
 			vendor := f.Vendor
 			fv.Vendor = &vendor
 		}
+		// The advisory that shipped the build, when a source named one (EDR-VEX-02 D25).
+		if f.Advisory != "" {
+			advisory := f.Advisory
+			fv.Advisory = &advisory
+		}
 		out = append(out, fv)
 	}
 	return &out

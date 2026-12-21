@@ -195,11 +195,18 @@ func TestRockyClient_VulnsForCVEYieldsRealModularBounds(t *testing.T) {
 		t.Errorf("severity = %v, want unknown — rocky must not contend for the headline", vf.Severity)
 	}
 	got := map[string]bool{}
+	advisory := map[string]string{}
 	for _, f := range vf.Fixes {
 		if f.Package != "httpd" {
 			t.Errorf("fix attributed to %q, want httpd", f.Package)
 		}
 		got[f.Version] = true
+		advisory[f.Version] = f.Advisory
+	}
+	// The advisory that shipped each build keeps its name on it (EDR-VEX-02 D25).
+	if advisory["0:2.4.37-43.module+el8.5.0+714+5ec56ee8"] != "RLSA-2021:4537" ||
+		advisory["0:2.4.37-39.module+el8.4.0+571+fd70afb1"] != "RLSA-2021:3816" {
+		t.Errorf("advisories = %v, want each bound named by its own RLSA", advisory)
 	}
 	// Both RLSA bounds, and ONLY from .src.rpm — the binary rpm must not become a second claim.
 	for _, want := range []string{
