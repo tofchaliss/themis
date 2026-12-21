@@ -325,18 +325,25 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
 
 ## Section 3f — upload by routing build_id, with metadata (EV-INTAKE-BUILDID-1)
 
-- [ ] B.1 VM: pull, build, restart `themis@evidence`; evidence migration 8 applied
-  (`intake_metadata` exists).
-- [ ] B.2 VM: an SBOM upload with `product=<P>&build_id=<project>:<image>:<tag>` and a
+- [x] B.1 VM: pull, build, restart `themis@evidence`; evidence migration 8 applied
+  (`intake_metadata` exists). PASSED 2026-12-21: table with its key, two indexes and the
+  foreign key to `evidence`.
+- [x] B.2 VM: an SBOM upload with `product=<P>&build_id=<project>:<image>:<tag>` and a
   `metadata` object for a project that does not exist yet answers `201`; Registry now holds the
   project `<project>/<image>` with release `<tag>`; the receipt echoes the metadata and
-  `intake_metadata` holds one row for it.
+  `intake_metadata` holds one row for it. PASSED 2026-12-21: `filed`, project
+  `vmcheck/b8-image` with release `b8-test-1` created, receipt and table both hold
+  `{"job":"vm-check","run":"1"}`.
 - [ ] B.3 VM: the same upload again answers `200` (dedup), creates no second project or release,
   and saves its own metadata row.
 - [ ] B.4 VM: a scanner report with the same `build_id` files under the same release.
-- [ ] B.5 VM: refusals: `build_id=a:b` -> `400 build_id_invalid`; `metadata={"a":1}` ->
-  `400 metadata_invalid`; none creates anything. A routing build_id beside `release_id` files
-  under that release and keeps the build_id as a label only.
+- [x] B.5 VM: refusals: `build_id=a:b` -> `400 build_id_invalid`; `metadata={"a":1}` ->
+  `400 metadata_invalid`; none creates anything. PASSED 2026-12-21 (both refusals by name; the
+  metadata table kept its one row).
+- [ ] B.6 VM: a routing build_id beside `release_id` files under that release and keeps the
+  build_id as a label only (owner change 2026-12-21; covered by unit tests, not yet run on the VM).
+- [ ] B.7 VM: Estate shows what can be clicked (EDR-GUI-02 D19): column hints, bordered rows with
+  a chevron, the version link and the Settings button; no short ids in the rows.
 
 ## Gate
 
