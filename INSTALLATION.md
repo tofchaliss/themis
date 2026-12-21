@@ -924,6 +924,26 @@ Ollama's OpenAI-compatible endpoint uses `json_object` structured output by defa
 `THEMIS_LLM_API_KEY` / `THEMIS_LLM_RESPONSE_FORMAT=json_schema` (see [TESTING.md](TESTING.md) and
 `make e2e-llm`).
 
+**A CPU-only model must not run more threads than the cores it owns** (measured 2026-12-21,
+AI-CPU-1). Ollama starts one worker thread per core of the host. When any other process needs
+a core, the threads wait on each other and generation collapses: 0.3 tokens/s beside a busy
+Themis node, and 0.07 tokens/s when the model service was limited to 16 of 24 cores but still
+ran 24 threads. Give the model its own cores and the same thread count:
+
+```sh
+# cores 0-15 for the model, the rest for the Themis nodes (adjust to the host)
+printf '[Service]\nCPUAffinity=0-15\n'  | sudo tee /etc/systemd/system/ollama.service.d/cpus.conf
+printf '[Service]\nCPUAffinity=16-23\n' | sudo tee /etc/systemd/system/themis@.service.d/cpus.conf
+# a copy of the model with the thread count built in (shares the model files)
+printf 'FROM <ollama-model:tag>\nPARAMETER num_thread 16\n' > model-t16.Modelfile
+ollama create <model>-t16 -f model-t16.Modelfile
+# then set THEMIS_INTELLIGENCE_MODEL=<model>-t16, daemon-reload, restart ollama and every node
+```
+
+Create both `.service.d` directories first. Themis sends no thread count of its own, which is
+why the count lives in the model copy. With this in place the same host wrote a steady
+18 tokens/s while another node was busy.
+
 **The disable gate (D13)** is one wiring choice on the *Governance* service — no call-site flags:
 
 ```sh
