@@ -1352,6 +1352,18 @@ three angles, and two of them proposed fixes that would not have worked.
     **Estate check 2026-12-21, after the fix: PASS.** First call with a key 0.295 s, the next
     four 0.003 s each (0.45 s each before). With the score sweep running, the local model
     wrote 16.3 tokens/s (0.3 before) and `recommend_position` answered in 88 s.
+  - [x] **AI-CPU-1** (measured 2026-12-21, deployment, no code): a CPU-only local model runs
+    one thread per host core, so any busy neighbour makes generation collapse (the second half
+    of what AUTH-PERF-1 showed). Estate, 24 cores, another node busy during every run:
+    no split 16.3 tokens/s and `recommend_position` in 88 s; model limited to 16 cores but
+    still 24 threads 0.07 tokens/s; 16 cores with 16 threads 20.4 tokens/s (12 threads 18.6,
+    8 threads 14.5), then a steady 17.9 / 18.4 / 18.6 and `recommend_position` in 72 s.
+    Rule written into INSTALLATION.md (Intelligence Gateway step).
+  - [ ] **AI-CPU-2** (open, owner plan): measure the same benchmark with the model on its own
+    host and record it beside AI-CPU-1.
+  - [ ] **AI-CPU-3** (open, low): Themis cannot state a thread count to the provider, so the
+    count has to live in a model copy. A setting on the Intelligence node would remove that
+    step; needs a decision because it changes the provider request.
   - [ ] **AUTH-PERF-2** (from AUTH-PERF-1, open, low): the active-key list is still one database
     read per request. Cheap beside bcrypt; measure after AUTH-PERF-1 before touching it, since
     it is what keeps revocation immediate.
