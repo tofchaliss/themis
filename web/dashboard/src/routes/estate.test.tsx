@@ -50,6 +50,19 @@ describe("Estate", () => {
     expect(await screen.findByText(/team:sec\)/)).toBeInTheDocument();
   });
 
+  it("says what to click and keeps the ids out of sight", async () => {
+    mockFetch(estate);
+    renderWithQuery(<Estate />);
+    expect(screen.getByText("Click a product to see its projects.")).toBeInTheDocument();
+    const product = await screen.findByRole("button", { name: /example-product/ });
+    expect(product).toHaveAttribute("title", expect.stringMatching(/^Open · id /));
+    fireEvent.click(product);
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    await screen.findByRole("link", { name: /v1\.4\.0/ });
+    expect(screen.getByText("Settings")).toBeInTheDocument();
+    expect(screen.queryByText("r1-ccccc")).not.toBeInTheDocument();
+  });
+
   it("saves tags through the Registry and shows the answer", async () => {
     const calls = mockFetch({
       ...estate,
