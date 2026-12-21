@@ -123,10 +123,10 @@ func TestRequireWriteScope(t *testing.T) {
 
 func TestRequireScope(t *testing.T) {
 	tests := []struct {
-		name        string
-		principal   *Principal
-		required    string
-		wantStatus  int
+		name       string
+		principal  *Principal
+		required   string
+		wantStatus int
 	}{
 		{"no principal", nil, ScopeRead, http.StatusUnauthorized},
 		{"admin passes any", &Principal{KeyID: "k", Scopes: []string{ScopeAdmin}}, "whatever", http.StatusOK},
@@ -149,5 +149,102 @@ func TestRequireScope(t *testing.T) {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}
 		})
+	}
+}
+
+// mutableKeys is a KeyStore whose list a test can change between requests.
+type mutableKeys struct{ keys []APIKey }
+
+func (m *mutableKeys) ActiveKeys(context.Context) ([]APIKey, error) { return m.keys, nil }
+
+// AUTH-PERF-1: a verified token is not put through bcrypt again — and the memo never outlives
+// what it rests on. A key that is revoked, expires, or is re-issued under the same id is
+// refused or re-verified on the very next request.
+func TestRequireAPIKey_VerifiesOnceAndNeverOutlivesTheKey(t *testing.T) {
+	compares := 0
+	store := &mutableKeys{keys: []APIKey{
+		{ID: "other", KeyHash: "H:other"},
+		{ID: "k1", Name: "ci", KeyHash: "H:secret", Scopes: []string{ScopeAdmin}},
+	}}
+	clock := time.Unix(1000, 0)
+	a := Authenticator{
+		Keys: store,
+		Now:  func() time.Time { return clock },
+		Compare: func(hash, pw []byte) error {
+			compares++
+			return matchHash(hash, pw)
+		},
+	}
+	var seen Principal
+	h := a.RequireAPIKey(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen, _ = PrincipalFrom(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}))
+	call := func(token string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+		req.Header.Set(APIKeyHeader, token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if call("secret") != http.StatusOK || compares != 2 {
+		t.Fatalf("first call: compares = %d, want the full scan (2)", compares)
+	}
+	if call("secret") != http.StatusOK || compares != 2 || seen.KeyID != "k1" || seen.Name != "ci" {
+		t.Fatalf("second call: compares = %d principal = %+v, want no further comparison and the same principal", compares, seen)
+	}
+	// A wrong token is never remembered: it pays the scan every time and is refused.
+	first, second := call("nope"), call("nope")
+	if first != http.StatusUnauthorized || second != http.StatusUnauthorized || compares != 6 {
+		t.Fatalf("wrong token: compares = %d, want 6", compares)
+	}
+
+	// Expiry is read from the live list on every call.
+	store.keys[1].ExpiresAt = at(time.Unix(2000, 0))
+	if call("secret") != http.StatusOK {
+		t.Fatal("an unexpired key must still pass")
+	}
+	clock = time.Unix(3000, 0)
+	if call("secret") != http.StatusUnauthorized {
+		t.Fatal("an expired key passed on the memo")
+	}
+	clock = time.Unix(1000, 0)
+
+	// Re-issued under the same id with another hash: the old token no longer names it.
+	store.keys[1].KeyHash = "H:rotated"
+	if call("secret") != http.StatusUnauthorized {
+		t.Fatal("a token for a replaced hash passed on the memo")
+	}
+	if call("rotated") != http.StatusOK {
+		t.Fatal("the new token must verify")
+	}
+
+	// Revoked: gone from the active list, refused at once.
+	store.keys = store.keys[:1]
+	if call("rotated") != http.StatusUnauthorized {
+		t.Fatal("a revoked key passed on the memo")
+	}
+}
+
+// The memo is bounded: at the limit it is emptied, never grown.
+func TestVerifiedMemoIsBounded(t *testing.T) {
+	m := &verifiedMemo{}
+	var d [32]byte
+	for i := 0; i < verifiedLimit; i++ {
+		d[0], d[1] = byte(i), byte(i>>8)
+		m.put(d, verifiedKey{id: "k"})
+	}
+	if len(m.keys) != verifiedLimit {
+		t.Fatalf("len = %d, want %d", len(m.keys), verifiedLimit)
+	}
+	d[2] = 1
+	m.put(d, verifiedKey{id: "k"})
+	if len(m.keys) != 1 {
+		t.Errorf("len after the limit = %d, want 1", len(m.keys))
+	}
+	m.forget(d)
+	if _, ok := m.get(d); ok {
+		t.Error("forget left the entry")
 	}
 }

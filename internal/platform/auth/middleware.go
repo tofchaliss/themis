@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -37,7 +39,8 @@ type Authenticator struct {
 
 // RequireAPIKey is the authentication middleware: it rejects any request without a valid,
 // non-expired, non-revoked key (401), otherwise runs the next handler with the principal on
-// the context. Ported from the monolith's APIKeyAuth.Middleware.
+// the context. Ported from the monolith's APIKeyAuth.Middleware. A token it has verified once
+// is not compared again while its key stays active (see verifiedMemo).
 func (a Authenticator) RequireAPIKey(next http.Handler) http.Handler {
 	now := a.Now
 	if now == nil {
@@ -47,6 +50,7 @@ func (a Authenticator) RequireAPIKey(next http.Handler) http.Handler {
 	if compare == nil {
 		compare = bcrypt.CompareHashAndPassword
 	}
+	verified := &verifiedMemo{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(r.Header.Get(APIKeyHeader))
 		if raw == "" {
@@ -58,19 +62,88 @@ func (a Authenticator) RequireAPIKey(next http.Handler) http.Handler {
 			writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid API key")
 			return
 		}
+		accept := func(key APIKey) bool {
+			if key.ExpiresAt != nil && !key.ExpiresAt.After(now()) {
+				return false
+			}
+			principal := Principal{KeyID: key.ID, Name: key.Name, Scopes: key.Scopes}
+			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), principal)))
+			return true
+		}
+		// A token this process already verified names its key without a second bcrypt — but
+		// only while that key is still in the ACTIVE list just read, with the same stored hash,
+		// and unexpired. The list is read on every request, so a revoked or expired key is
+		// refused on the next call exactly as before; the memo only spares the comparison.
+		digest := sha256.Sum256([]byte(raw))
+		if known, ok := verified.get(digest); ok {
+			for _, key := range keys {
+				if key.ID == known.id && key.KeyHash == known.hash {
+					if accept(key) {
+						return
+					}
+					break
+				}
+			}
+			verified.forget(digest)
+		}
 		for _, key := range keys {
 			if compare([]byte(key.KeyHash), []byte(raw)) != nil {
 				continue
 			}
-			if key.ExpiresAt != nil && !key.ExpiresAt.After(now()) {
-				continue
+			if accept(key) {
+				verified.put(digest, verifiedKey{id: key.ID, hash: key.KeyHash})
+				return
 			}
-			principal := Principal{KeyID: key.ID, Name: key.Name, Scopes: key.Scopes}
-			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), principal)))
-			return
 		}
 		writeProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid API key")
 	})
+}
+
+// verifiedKey is what the memo keeps for a token that passed bcrypt: WHICH stored key it
+// matched. Never the token, and nothing that grants access by itself — the key must still be
+// in the active list, with this hash, on every request.
+type verifiedKey struct {
+	id   string
+	hash string
+}
+
+// verifiedLimit bounds the memo. An estate has a handful of keys; the bound only stops a
+// process from growing without limit, and a full memo is emptied rather than tuned.
+const verifiedLimit = 1024
+
+// verifiedMemo remembers, per middleware and in memory only, the tokens already verified
+// (EDR-SECURITY-01, AUTH-PERF-1). Keyed by the token's SHA-256 so the token itself is never
+// kept.
+//
+// It exists because bcrypt is deliberately slow and the middleware ran it against EVERY active
+// key on EVERY request. Measured 2026-12-21: each inter-node read cost a uniform 0.45 s of CPU,
+// a score sweep (two reads per Finding) held one node at 160% CPU for most of an hour, and the
+// local model sharing those cores fell to 0.3 tokens/s — every AI call timed out.
+type verifiedMemo struct {
+	mu   sync.Mutex
+	keys map[[sha256.Size]byte]verifiedKey
+}
+
+func (m *verifiedMemo) get(d [sha256.Size]byte) (verifiedKey, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k, ok := m.keys[d]
+	return k, ok
+}
+
+func (m *verifiedMemo) put(d [sha256.Size]byte, k verifiedKey) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keys == nil || len(m.keys) >= verifiedLimit {
+		m.keys = map[[sha256.Size]byte]verifiedKey{}
+	}
+	m.keys[d] = k
+}
+
+func (m *verifiedMemo) forget(d [sha256.Size]byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.keys, d)
 }
 
 // RequireScope is the authorization middleware: it must run *after* RequireAPIKey and rejects
