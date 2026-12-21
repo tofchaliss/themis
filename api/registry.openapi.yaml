@@ -491,9 +491,11 @@ paths:
         and the emptied source row is removed. One audit row records the source's id and name,
         the moved releases, the settings that stopped applying and the person. Findings,
         decisions and watches are keyed by release, so they follow with no other change.
-        Refused as a whole (`409`) when both projects have a release of the same version, or
-        when they belong to different products. `dry_run` answers the same body and writes
-        nothing; a dry run lists clashing versions instead of refusing. A CI job that sends the
+        When both projects have a release of the same version, the source's release moves under
+        a new version `<version>-merged` (then `-merged-2`, …) and both builds are kept (D6 C1b,
+        owner 2026-12-21); `clashes` lists those versions and each moved release names its
+        `new_version`. Refused (`409`) when the projects belong to different products. `dry_run`
+        answers the same body and writes nothing. A CI job that sends the
         source's name must be changed to the target's, or its next upload registers a new
         project under the old name.
       parameters:
@@ -526,7 +528,7 @@ paths:
         '404':
           $ref: '#/components/responses/Problem'
         '409':
-          description: Both projects have a release of the same version, or they belong to different products. Nothing changed.
+          description: They belong to different products. Nothing changed.
           content:
             application/json:
               schema:
@@ -1178,6 +1180,11 @@ components:
           type: string
         version:
           type: string
+        new_version:
+          type: string
+          description: >-
+            Set when the target already has `version`: the release moves under this name
+            (`<version>-merged`, then `-merged-2`, …) so both builds are kept (D6 C1b, 2026-12-21).
     ProjectMergeView:
       type: object
       required: [source, target, moved, clashes, dropped_tags, dropped_requirements, dropped_build_profile, actor, at, dry_run]
@@ -1193,7 +1200,7 @@ components:
             $ref: '#/components/schemas/MergeRelease'
         clashes:
           type: array
-          description: Versions both projects have. Never set on a real merge, which is refused instead.
+          description: Versions both projects have. Each such source release moves under its `new_version`.
           items:
             type: string
         dropped_tags:

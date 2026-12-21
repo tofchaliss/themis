@@ -291,7 +291,7 @@ function MergeProject({
           <p>
             {plan.moved.length === 0
               ? `${source.name} has no releases.`
-              : `Releases that move: ${plan.moved.map((r) => `v${r.version}`).join(", ")}.`}{" "}
+              : `Releases that move: ${plan.moved.map((r) => (r.new_version ? `v${r.version} (as v${r.new_version})` : `v${r.version}`)).join(", ")}.`}{" "}
             Their findings and decisions move with them. {source.name} is then
             removed.
           </p>
@@ -302,10 +302,12 @@ function MergeProject({
             </p>
           )}
           {plan.clashes.length > 0 && (
-            <p className="text-crit" role="alert">
-              Cannot merge: both projects have{" "}
-              {plan.clashes.map((v) => `v${v}`).join(", ")}. Nothing will
-              change.
+            // EDR-KERNEL-01 D6 C1b (owner, 2026-12-21): a version both projects have is kept
+            // twice; the moved one gets a new name, so no build is lost or mixed.
+            <p className="text-warn" role="note">
+              Both projects have {plan.clashes.map((v) => `v${v}`).join(", ")}.
+              The release from {source.name} moves under a new name (shown
+              above), so both builds are kept.
             </p>
           )}
           <p className="text-ink-2">
@@ -315,9 +317,7 @@ function MergeProject({
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              disabled={
-                plan.clashes.length > 0 || merge.isPending || merge.isSuccess
-              }
+              disabled={merge.isPending || merge.isSuccess}
               onClick={() => merge.mutate()}
             >
               Merge into {into.name}

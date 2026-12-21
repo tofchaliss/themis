@@ -88,10 +88,33 @@ func TestMergeProjectDryRunReportsClashes(t *testing.T) {
 	}
 }
 
+// D6 C1b (owner, 2026-12-21): a version both projects have no longer refuses the merge. The
+// source's release moves as `<version>-merged`, or the next free `-merged-N`, and is written.
+func TestMergeProjectRenamesAClashingRelease(t *testing.T) {
+	st := mergeState()
+	st.SourceReleases = append(st.SourceReleases, app.MergeRelease{ID: "r3", Version: "1.0-merged-2"})
+	st.TargetReleases = append(st.TargetReleases,
+		app.MergeRelease{ID: "r8", Version: "1.0"}, app.MergeRelease{ID: "r9", Version: "1.0-merged"})
+	f := &fakeMerges{state: st}
+	m, err := mergeService(f).MergeProject(context.Background(), "src", "dst", "alice", "", false)
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	if f.written == nil {
+		t.Fatal("the merge was not written")
+	}
+	want := []app.MergeRelease{
+		{ID: "r1", Version: "1.0", NewVersion: "1.0-merged-3"},
+		{ID: "r3", Version: "1.0-merged-2"},
+		{ID: "r2", Version: "2.0"},
+	}
+	if !reflect.DeepEqual(m.Moved, want) || !reflect.DeepEqual(m.Clashes, []string{"1.0"}) {
+		t.Errorf("moved = %+v clashes = %v, want %+v [1.0]", m.Moved, m.Clashes, want)
+	}
+}
+
 func TestMergeProjectRefusals(t *testing.T) {
 	boom := errors.New("boom")
-	clash := mergeState()
-	clash.TargetReleases = []app.MergeRelease{{ID: "r9", Version: "1.0"}}
 	other := mergeState()
 	other.Target.ProductID = "prod-2"
 	for name, tc := range map[string]struct {
@@ -107,7 +130,6 @@ func TestMergeProjectRefusals(t *testing.T) {
 		"same project":  {f: &fakeMerges{state: mergeState()}, target: "src", wantIs: app.ErrMergeSameProject, wantNoCall: true},
 		"unknown":       {f: &fakeMerges{state: mergeState()}, target: "nope", wantIs: app.ErrUnknownProject},
 		"other product": {f: &fakeMerges{state: other}, wantIs: app.ErrMergeOtherProduct},
-		"version clash": {f: &fakeMerges{state: clash}, wantIs: app.ErrMergeVersionClash, wantText: "1.0"},
 		"store error":   {f: &fakeMerges{state: mergeState(), err: boom}, wantIs: boom},
 	} {
 		t.Run(name, func(t *testing.T) {

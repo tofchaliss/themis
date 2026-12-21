@@ -111,8 +111,19 @@ func mergeReleases(ctx context.Context, tx pgx.Tx, project string) ([]app.MergeR
 func writeMerge(ctx context.Context, tx pgx.Tx, m app.ProjectMerge) error {
 	ids := make([]string, len(m.Moved))
 	versions := make([]string, len(m.Moved))
+	newVersions := make([]string, len(m.Moved))
 	for i, r := range m.Moved {
-		ids[i], versions[i] = r.ID, r.Version
+		ids[i], versions[i], newVersions[i] = r.ID, r.Version, r.NewVersion
+	}
+	// D6 C1b: a release whose version the target already has takes its new name first, while
+	// it is still under the source, so the move below never meets the unique index.
+	for _, r := range m.Moved {
+		if r.NewVersion == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE releases SET version = $2 WHERE id = $1`, r.ID, r.NewVersion); err != nil {
+			return err
+		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE releases SET project_id = $2 WHERE project_id = $1`, m.Source.ID, m.Target.ID)
 	var pgErr *pgconn.PgError
@@ -132,9 +143,9 @@ func writeMerge(ctx context.Context, tx pgx.Tx, m app.ProjectMerge) error {
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO registry_project_merges (product_id, source_project_id, source_name, target_project_id, target_name,
-		  moved_release_ids, moved_versions, dropped_tags, had_requirements, had_build_profile, actor, via, merged_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		  moved_release_ids, moved_versions, moved_new_versions, dropped_tags, had_requirements, had_build_profile, actor, via, merged_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		m.Target.ProductID, m.Source.ID, m.Source.Name, m.Target.ID, m.Target.Name,
-		ids, versions, m.DroppedTags, m.DroppedRequirements, m.DroppedBuildProfile, m.Actor, m.Via, m.At)
+		ids, versions, newVersions, m.DroppedTags, m.DroppedRequirements, m.DroppedBuildProfile, m.Actor, m.Via, m.At)
 	return err
 }

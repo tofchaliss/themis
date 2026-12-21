@@ -1515,6 +1515,12 @@ SBOM and scanner-report uploads.
   struck that before merge, because a Jenkins job's own project name need not match the build id
   and the refusal would turn away good uploads. The reason was removed from the taxonomy (it never
   shipped).
+- **VM check (2026-12-21, after merge of PR 348).** Migration 8 applied; a routing build id for a
+  project that did not exist filed the SBOM, created `vmcheck/b8-image` with release `b8-test-1`,
+  and saved the metadata in `intake_metadata` and on the receipt; `build_id=a:b` and a
+  non-string metadata value were refused as `build_id_invalid` and `metadata_invalid`. Still to
+  run: the dedup re-upload, a scanner report under the same build id, and a routing build id
+  beside `release_id` (`phase3-pending-tests` 3f B.3, B.4, B.6).
 - **The seam widens by one named write.** D7/B2 bounded Evidence's write into Registry to one
   verb, find-or-create a version. B8 adds exactly one more, `FindOrCreateProject` (Registry's own
   `UpsertProject`), and `tests/architecture/evidence_subjectref_write_test.go` now pins both by

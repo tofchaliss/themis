@@ -92,9 +92,25 @@ func TestMergeProjectHTTP(t *testing.T) {
 	}
 }
 
-func TestMergeProjectHTTPRefusals(t *testing.T) {
+// D6 C1b: a version the target already has moves under its new name, and the answer says so.
+func TestMergeProjectHTTPNamesTheNewVersion(t *testing.T) {
+	admin := auth.Principal{KeyID: "k-a", Name: "ops", Scopes: []string{auth.ScopeAdmin}}
 	clash := mergeState()
 	clash.TargetReleases = []app.MergeRelease{{ID: "r9", Version: "1.0"}}
+	status, raw := post(t, mergeServer(t, &memMerges{state: clash}, &admin).URL+"/projects/src/merge", `{"into":"dst","actor_id":"alice"}`)
+	if status != http.StatusOK {
+		t.Fatalf("merge = %d: %s", status, raw)
+	}
+	var got gen.ProjectMergeView
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Moved) != 1 || got.Moved[0].NewVersion == nil || *got.Moved[0].NewVersion != "1.0-merged" || len(got.Clashes) != 1 {
+		t.Errorf("merge = %s", raw)
+	}
+}
+
+func TestMergeProjectHTTPRefusals(t *testing.T) {
 	other := mergeState()
 	other.Target.ProductID = "prod-2"
 	for name, tc := range map[string]struct {
@@ -107,7 +123,7 @@ func TestMergeProjectHTTPRefusals(t *testing.T) {
 		"no actor":       {store: &memMerges{state: mergeState()}, body: `{"into":"dst","actor_id":" "}`, want: http.StatusBadRequest},
 		"into itself":    {store: &memMerges{state: mergeState()}, body: `{"into":"src","actor_id":"alice"}`, want: http.StatusBadRequest},
 		"unknown target": {store: &memMerges{state: mergeState()}, body: `{"into":"nope","actor_id":"alice"}`, want: http.StatusNotFound},
-		"version clash":  {store: &memMerges{state: clash}, body: `{"into":"dst","actor_id":"alice"}`, want: http.StatusConflict},
+		"version clash":  {store: &memMerges{state: mergeState(), err: app.ErrMergeVersionClash}, body: `{"into":"dst","actor_id":"alice"}`, want: http.StatusConflict},
 		"other product":  {store: &memMerges{state: other}, body: `{"into":"dst","actor_id":"alice"}`, want: http.StatusConflict},
 		"store error":    {store: &memMerges{state: mergeState(), err: errors.New("db down")}, body: `{"into":"dst","actor_id":"alice"}`, want: http.StatusInternalServerError},
 		"not wired":      {body: `{"into":"dst","actor_id":"alice"}`, want: http.StatusServiceUnavailable},
