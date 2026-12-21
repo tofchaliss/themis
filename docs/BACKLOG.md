@@ -1359,8 +1359,16 @@ three angles, and two of them proposed fixes that would not have worked.
     still 24 threads 0.07 tokens/s; 16 cores with 16 threads 20.4 tokens/s (12 threads 18.6,
     8 threads 14.5), then a steady 17.9 / 18.4 / 18.6 and `recommend_position` in 72 s.
     Rule written into INSTALLATION.md (Intelligence Gateway step).
-  - [ ] **AI-CPU-2** (open, owner plan): measure the same benchmark with the model on its own
-    host and record it beside AI-CPU-1.
+  - [x] **AI-CPU-2** (measured 2026-12-21, deployment, no code): the model on its own host of
+    the same size (24 cores, no GPU), nothing else running there. Thread test alone: 24 threads
+    38.1 tokens/s, 22 = 36.0, 20 = 36.2, 16 = 33.3. Chosen: 22 threads. From the Themis host:
+    32.2 / 31.6 / 31.6 tokens/s and `recommend_position` in 42 s (88 s with no split, 72 s with
+    split cores on one host). Steps written into INSTALLATION.md.
+  - [ ] **AI-REASON-1** (found 2026-12-21, open, defect): with the model server unreachable
+    (connection timed out) the Gateway logged `reason: insufficient` with an empty provider and
+    model, and Governance returned 204 after 60 s. `insufficient` means the model declined; a
+    server that cannot be reached must read `provider_error` or `unreachable`, or the operator
+    looks at the prompt instead of the network.
   - [ ] **AI-CPU-3** (open, low): Themis cannot state a thread count to the provider, so the
     count has to live in a model copy. A setting on the Intelligence node would remove that
     step; needs a decision because it changes the provider request.
