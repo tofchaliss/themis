@@ -117,7 +117,7 @@ func TestCoversPackage(t *testing.T) {
 	}
 }
 
-// EDR-VEX-02 D24 (VEX-SRC-1): an rpm component is covered by a statement about its SOURCE
+// EDR-VEX-02 D25 (VEX-SRC-1): an rpm component is covered by a statement about its SOURCE
 // package — Red Hat speaks per SRPM, the inventory carries the binaries — but only through the
 // recorded Source, never a name prefix (compat-libtiff3 is its own SRPM and `libtiff` must not
 // cover it), and never for a non-rpm ecosystem.

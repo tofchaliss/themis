@@ -1326,6 +1326,69 @@ three angles, and two of them proposed fixes that would not have worked.
     assessment sweep starts before Knowledge answers; on the VM 16 of 1,058 Findings failed with
     "connection refused" and were assessed on the next run (nothing wrong written). Fix: let the
     first sweep wait (bounded) until Knowledge's read API answers, or retry failed Findings once.
+  - [x] **AI-FIX-DATA-1** (owner report 2026-12-21, defect): the model was given the fix data
+    as a bare list of version strings. No package beside a version, no advisory id, no vendor
+    status, and fixes for other OS versions were left out without a word. Governance's
+    assessment projection already carried `fixes` (package, vendor, version) and
+    `vendor_statements` (status, advisory, fixed build, applicability); the Gateway's read
+    client decoded neither. Fixed: the client decodes both, and `recommend_position` and
+    `explain_vulnerability` print one `package → fix build` line per fix, the vendor statements
+    that apply to the release's own components, and a count of what was left out and why.
+  - [x] **AI-FIX-DATA-2** (from AI-FIX-DATA-1, measured on the estate 2026-12-21, defect): one
+    CVE, four Findings, three on el8.10 modular builds and one on el9. Knowledge held the right
+    builds and advisories for both majors. The el9 Finding's projection still carried (a) the el8
+    module NEVRA `httpd:2.4-81000…` as a fix, because a module NEVRA has no `.elN` marker and the
+    EL-major check failed open on it, and (b) four el8 module ranges and no el9 one, because
+    `affected_ranges` was the card's flat union. Fixed in the Governance projection:
+    `value.RPMModuleNEVRAMajor` places a module NEVRA, and ranges of another EL major than
+    anything installed are left out. Display and grounding only; no verdict reads either.
+    **Estate check 2026-12-21: PASS.** The el9 Finding lists five el9 fixes, no module NEVRA
+    and no range; the el8 Finding keeps its el8 fixes and four el8 ranges.
+  - [x] **AUTH-PERF-1** (measured 2026-12-21, defect): every request ran bcrypt against every
+    active key and remembered nothing: 0.45 s of CPU per inter-node call. A score sweep kept
+    one node at 160% CPU for most of an hour after a restart and starved the local model
+    (0.3 tokens/s, every AI call `unreachable` at 300 s). Fixed: a verified token is not
+    compared again while its key is active, unexpired and unchanged (EDR-SECURITY-01 note).
+    **Estate check 2026-12-21, after the fix: PASS.** First call with a key 0.295 s, the next
+    four 0.003 s each (0.45 s each before). With the score sweep running, the local model
+    wrote 16.3 tokens/s (0.3 before) and `recommend_position` answered in 88 s.
+  - [x] **AI-CPU-1** (measured 2026-12-21, deployment, no code): a CPU-only local model runs
+    one thread per host core, so any busy neighbour makes generation collapse (the second half
+    of what AUTH-PERF-1 showed). Estate, 24 cores, another node busy during every run:
+    no split 16.3 tokens/s and `recommend_position` in 88 s; model limited to 16 cores but
+    still 24 threads 0.07 tokens/s; 16 cores with 16 threads 20.4 tokens/s (12 threads 18.6,
+    8 threads 14.5), then a steady 17.9 / 18.4 / 18.6 and `recommend_position` in 72 s.
+    Rule written into INSTALLATION.md (Intelligence Gateway step).
+  - [ ] **AI-CPU-2** (open, owner plan): measure the same benchmark with the model on its own
+    host and record it beside AI-CPU-1.
+  - [ ] **AI-CPU-3** (open, low): Themis cannot state a thread count to the provider, so the
+    count has to live in a model copy. A setting on the Intelligence node would remove that
+    step; needs a decision because it changes the provider request.
+  - [ ] **AUTH-PERF-2** (from AUTH-PERF-1, open, low): the active-key list is still one database
+    read per request. Cheap beside bcrypt; measure after AUTH-PERF-1 before touching it, since
+    it is what keeps revocation immediate.
+  - [x] **AI-FIX-DATA-4** (owner rule 2026-12-21): a Rocky package was shown a Red Hat advisory
+    id, because the Rocky sweep kept the fix build and dropped the advisory's name. A fix now
+    keeps the advisory that shipped it, and the projection shows the installed vendor's own
+    first, Red Hat's as the fallback (EDR-VEX-02 D25). Existing cards get the id when the Rocky
+    sweep next reads them.
+    **Estate check 2026-12-21: PASS for the fallback.** Every fix of the Rocky 9 Finding carries
+    an advisory (the Red Hat one, from the applicable `fixed` statement); the Rocky id is still
+    to be seen once the Rocky sweep has read the CVE again.
+  - [ ] **AI-FIX-DATA-5** (from AI-FIX-DATA-4, open): the discovery feed's Rocky and AlmaLinux
+    records carry their advisory id as the record id and are not read for it. Reading it changes
+    every such Proposal's payload, so the next sweep would re-propose them all at once (the
+    one-time load seen when the vendor was added). Decide: accept the one-time load, or heal the
+    id at load from the record reference.
+  - [ ] **GUI-SBOM-DOWNLOAD-1** (owner question 2026-12-21, open): the stored SBOM is served by
+    `GET /evidence/{id}/document` and the GUI offers no way to fetch it. Add a download action
+    beside Withdraw. Editing in place stays out: evidence is immutable (EDR-EVIDENCE-01), the
+    correction path is download, fix, withdraw, upload.
+  - [ ] **AI-FIX-DATA-3** (from AI-FIX-DATA-2, open, low): the el8 `fixed` vendor statement
+    names the module NEVRA as its build, not the rpm build the advisory shipped; and el9 fix
+    bounds for a Red Hat package carry vendor `rocky` (the discovery feed stated them). Both
+    are true to their source and read oddly beside each other. Decide whether the statement
+    should also carry the rpm build.
   - [ ] **AI-EXPLAIN-BAND-1** (low): `explain_vulnerability` text called CVSS 7.0 "medium"; in
     CVSS 3.1, 7.0 to 8.9 is "high". Seen on the VM 2026-11-23 (CVE-2023-47038). Ground the band
     word on the stored score band instead of letting the model name it.

@@ -100,7 +100,28 @@ type assessmentResponse struct {
 		AffectedRanges    []string `json:"affected_ranges"`
 		FixedVersions     []string `json:"fixed_versions"`
 		UnattributedFixes int      `json:"unattributed_fixes"`
+		// The package-attributed selection (AI-FIX-DATA-1). Governance always sent it; decoding
+		// only the bare `fixed_versions` left the model unable to tell whose build was whose.
+		Fixes []struct {
+			Package string `json:"package"`
+			Version string `json:"version"`
+			Vendor  string `json:"vendor"`
+			// The one advisory Governance chose for what is installed (EDR-VEX-02 D25).
+			Advisory string `json:"advisory"`
+		} `json:"fixes"`
 	} `json:"knowledge"`
+	// The vendor's statements with Themis's determination per release (EDR-VEX-02 D2) — the
+	// advisory id and the build it shipped live here, and nowhere else in the projection.
+	VendorStatements []struct {
+		Package         string `json:"package"`
+		Status          string `json:"status"`
+		Justification   string `json:"justification"`
+		Advisory        string `json:"advisory"`
+		FixedVersion    string `json:"fixed_version"`
+		ScopeMajor      string `json:"scope_major"`
+		Applicability   string `json:"applicability"`
+		CoversComponent bool   `json:"covers_component"`
+	} `json:"vendor_statements"`
 }
 
 // GetAssessment fetches the projection for one Finding.
@@ -123,7 +144,20 @@ func (c *AssessmentClient) GetAssessment(ctx context.Context, findingID string) 
 		vgrades = append(vgrades, comp.VerdictGrade)
 		vreasons = append(vreasons, comp.VerdictReason)
 	}
+	fixes := make([]domain.AttributedFix, 0, len(body.Knowledge.Fixes))
+	for _, f := range body.Knowledge.Fixes {
+		fixes = append(fixes, domain.AttributedFix{Package: f.Package, Version: f.Version, Vendor: f.Vendor, Advisory: f.Advisory})
+	}
+	statements := make([]domain.VendorStatementView, 0, len(body.VendorStatements))
+	for _, v := range body.VendorStatements {
+		statements = append(statements, domain.VendorStatementView{
+			Package: v.Package, Status: v.Status, Justification: v.Justification,
+			Advisory: v.Advisory, FixedVersion: v.FixedVersion, ScopeMajor: v.ScopeMajor,
+			Applicability: v.Applicability, CoversComponent: v.CoversComponent,
+		})
+	}
 	return domain.FindingAssessment{
+		VendorStatements: statements,
 		Finding: domain.FindingView{
 			ID: body.Finding.ID, ReleaseID: body.Finding.ReleaseID,
 			FaultlineID: body.Finding.FaultlineID, CVE: body.Finding.CVE,
@@ -139,6 +173,7 @@ func (c *AssessmentClient) GetAssessment(ctx context.Context, findingID string) 
 			AffectedRanges:    body.Knowledge.AffectedRanges,
 			FixedVersions:     body.Knowledge.FixedVersions,
 			UnattributedFixes: body.Knowledge.UnattributedFixes,
+			Fixes:             fixes,
 		},
 	}, nil
 }

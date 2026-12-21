@@ -15,8 +15,13 @@ affected by a specific vulnerability, and explain why.
 - epss: {{.Faultline.EPSS}}
 - known_exploited (KEV): {{.Faultline.KEV}}
 - public_exploit: {{.Faultline.ExploitPublic}}
-- fixed_versions (published for THIS finding's components only): {{range .Faultline.FixedVersions}}{{.}} {{end}}{{if and (eq (len .Faultline.FixedVersions) 0) (gt .Faultline.UnattributedFixes 0)}}none attributable — the vulnerability record lists {{.Faultline.UnattributedFixes}} fix version(s), but for OTHER packages, so no fix version is known for this component. Do NOT compare this component's version against them.{{end}}
-- affected_ranges (sample; the deterministic version-range engine has ALREADY evaluated the full
+- fix builds (published for THIS finding's OPEN components only; each line is `package → fix build`):
+{{range .Faultline.FixLines}}  - {{.}}
+{{end}}{{if eq (len .Faultline.FixLines) 0}}  - none attributable{{if gt .Faultline.UnattributedFixes 0}} — the vulnerability record lists {{.Faultline.UnattributedFixes}} fix version(s), but for OTHER packages or OTHER OS versions, so no fix build is known for this component. Do NOT compare this component's version against them.{{end}}
+{{else if gt .Faultline.UnattributedFixes 0}}  - ({{.Faultline.UnattributedFixes}} further fix version(s) on the record are for OTHER packages or OTHER OS versions and are not shown — they are not this release's fix)
+{{end}}{{if .Projection.VendorStatementLines}}- vendor statements about THIS release's components (the vendor's own words; the advisory is where the fix build shipped):
+{{range .Projection.VendorStatementLines}}  - {{.}}
+{{end}}{{end}}- affected_ranges (sample; the deterministic version-range engine has ALREADY evaluated the full
   set against this component and did not settle it — do not attempt to redo that comparison):
   {{capList .Faultline.AffectedRanges 12}}
 {{if .Precedents}}
@@ -34,6 +39,7 @@ unrecognised ref discards the whole recommendation.
 Rules:
 - recommended_stance must be one of: affected, not_affected, mitigated, or insufficient (use insufficient when the evidence is not enough to determine — an honest "no recommendation").
 - A component marked "CLEARED by vendor fix" provably ALREADY CARRIES its fix (a distro backport keeps the old version number, so its version comparing below an upstream fix is expected and means nothing). It is NOT evidence the release is affected and must not appear in your reasoning as if it were live. Ground an `affected` stance on OPEN components only; if no component is OPEN, the honest answer is not_affected or insufficient.
+- A fix build belongs to the package named on its line. Compare a component only with the fix build of ITS OWN package, and quote version strings exactly as written above — never state a component or fix version that does not appear above.
 - confidence is a number between 0 and 1.
 - Cite evidence only using identifiers shown above: the finding_id, the faultline id {{.Faultline.ID}}, the cve {{.Faultline.CVE}}, or a component purl. Do not invent identifiers.
 - finding_id must equal {{.Finding.ID}}.

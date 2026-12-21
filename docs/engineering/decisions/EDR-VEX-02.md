@@ -605,3 +605,34 @@ whose feeds already speak about the package the inventory carries. The guard fix
 `compat-libtiff3` is its own SRPM, so a statement about `libtiff` must still not cover it — the
 join is on the recorded `Source`, never on a name prefix. Applies to the raise (D15, D18) and the
 projection's `covers_component` (D23) alike, since both call the one test.
+
+### D25 — A fix build keeps the advisory that shipped it; a reader is shown the installed vendor's first (AI-FIX-DATA-4, 2026-12-21)
+
+**Measured 2026-12-21.** A Rocky Linux 9 release was shown, and its AI recommendation was
+grounded on, a Red Hat advisory id for a Rocky package. Themis had read the Rocky advisory to
+learn the fix build and dropped the advisory's name on the way: the only advisory id anywhere on
+a card was the one on Red Hat's `fixed` statement (D14).
+
+A fix bound SHALL carry the id of the advisory that shipped it when the source that stated the
+bound is itself an advisory. On a reconciled fix every id the card's sources gave for that build
+is kept, sorted, so the fold stays order-independent; Knowledge chooses none of them. A view
+folded before a source carried the id is healed from the card's own Proposals at load, as the
+vendor is (EDR-VERDICT-01 D12). The id is a label: it is not on the events, and no verdict,
+proposal or priority reads it.
+
+Governance's projection names ONE advisory beside each fix it selects, by what is installed
+(owner rule: "if rocky image first try for rocky RLSA, if it doesn't have that then try for
+RHSA"), in this order:
+
+1. an advisory of the installed vendor's own series given for the build (`RLSA-`/`RXSA-` for
+   Rocky, `ALSA-` for AlmaLinux, `RHSA-` for Red Hat);
+2. the same, given for another package of the same source build — a rebuild's advisory names
+   the source package and ships its binaries together;
+3. a Red Hat advisory: one given for the build, else the one on an applicable `fixed` statement
+   that covers a component of the Finding (the earliest id when there are several);
+4. whatever a source gave.
+
+This does not make Rocky a second authority (EDR-VEX-01 D11 stands): no statement, status or
+applicability comes from it. Only the per-CVE Rocky sweep supplies the id today. The discovery
+feed's Rocky and AlmaLinux records are advisories too and are not read for it yet, because
+restating every such record would re-propose them all at once (backlog AI-FIX-DATA-5).

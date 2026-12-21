@@ -564,7 +564,7 @@ func TestGetFindingAssessment(t *testing.T) {
 			FaultlineID: "fl-1", CVE: "CVE-2024-1", Severity: "high", KEV: true,
 			AffectedRanges: []string{"<2.0"}, RangeTrust: value.TrustObserved,
 			Fixes: []app.FixedVersion{
-				{Package: "x", Version: "1.2.0", Vendor: "redhat"},
+				{Package: "x", Version: "1.2.0", Vendor: "redhat", Advisory: "RHSA-2026:0001"},
 				{Package: "x", Version: "1.3.0"},
 			},
 		}})
@@ -595,6 +595,13 @@ func TestGetFindingAssessment(t *testing.T) {
 		}
 		if _, present := fixes[1].(map[string]any)["vendor"]; present {
 			t.Error("a fix with no stated vendor must serialize with none")
+		}
+		// The advisory chosen for the fix rides beside it (EDR-VEX-02 D25); none is invented.
+		if got := fixes[0].(map[string]any)["advisory"]; got != "RHSA-2026:0001" {
+			t.Errorf("advisory = %v, want RHSA-2026:0001", got)
+		}
+		if _, present := fixes[1].(map[string]any)["advisory"]; present {
+			t.Error("a fix with no advisory must serialize with none")
 		}
 	})
 

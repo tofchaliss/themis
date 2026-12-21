@@ -574,3 +574,48 @@ func TestPromptVersionsAreStableContentHashes(t *testing.T) {
 		t.Errorf("hash not content-stable: %q %q %q", a.Version("x"), b.Version("x"), c.Version("x"))
 	}
 }
+
+// AI-FIX-DATA-1 (2026-12-21): both Finding-scoped prompts name the package beside each fix
+// build and carry the vendor's advisory, and say when further fixes exist for other worlds.
+func TestPromptRendererNamesFixPackagesAndAdvisory(t *testing.T) {
+	r, err := NewPromptRenderer()
+	if err != nil {
+		t.Fatalf("NewPromptRenderer: %v", err)
+	}
+	ac := domain.AssembledContext{Projection: domain.FindingAssessment{
+		Finding: domain.FindingView{ID: "F1", CVE: "CVE-2024-0001", Components: []string{"pkg:rpm/redhat/httpd@2.4.37-65.el8_10.9"}},
+		Knowledge: domain.FaultlineView{
+			ID: "FL1", Severity: "high", UnattributedFixes: 4,
+			FixedVersions: []string{"0:2.4.37-65.el8_10.14"},
+			Fixes:         []domain.AttributedFix{{Package: "httpd", Version: "0:2.4.37-65.el8_10.14"}},
+		},
+		VendorStatements: []domain.VendorStatementView{
+			{Package: "httpd", Status: "fixed", Advisory: "RHSA-2026:0001", FixedVersion: "0:2.4.37-65.el8_10.14", Applicability: "applicable", CoversComponent: true},
+		},
+	}}
+	for _, capability := range []string{"recommend_position", "explain_vulnerability"} {
+		out, err := r.Render(capability, ac)
+		if err != nil {
+			t.Fatalf("Render %s: %v", capability, err)
+		}
+		for _, want := range []string{
+			"httpd → 0:2.4.37-65.el8_10.14",
+			"4 further fix version(s)",
+			"vendor status: fixed · advisory RHSA-2026:0001",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s prompt missing %q\n%s", capability, want, out)
+			}
+		}
+	}
+	// No attributable fix: the prompt says so, and says the record holds others.
+	ac.Projection.Knowledge.Fixes, ac.Projection.Knowledge.FixedVersions = nil, nil
+	ac.Projection.VendorStatements = nil
+	out, err := r.Render("recommend_position", ac)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if !strings.Contains(out, "none attributable — the vulnerability record lists 4 fix version(s)") || strings.Contains(out, "vendor statements about") {
+		t.Errorf("empty-fix prompt wrong:\n%s", out)
+	}
+}

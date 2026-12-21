@@ -1685,6 +1685,8 @@ export interface components {
             fixed_versions?: string[];
             /** @description The same selection with package attribution intact. */
             fixes?: {
+                /** @description The ONE advisory shown beside this fix, chosen by what is installed (EDR-VEX-02 D25): the installed vendor's own series first (a Rocky package gets its RLSA), else the Red Hat advisory. Absent when no source named one. It decides nothing. */
+                advisory?: string;
                 package?: string;
                 version?: string;
                 /** @description The rpm vendor that built this fix (redhat, rocky, almalinux), when Knowledge states one (EDR-VERDICT-01 D12). Absent when not stated. Shown only. */

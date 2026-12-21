@@ -662,3 +662,49 @@ func TestFixesForInstall_LeavesOutAnotherVendorsModuleBuild(t *testing.T) {
 		t.Errorf("an install of unknown vendor got %d bounds, want all 5", len(all))
 	}
 }
+
+// EDR-VEX-02 D25: the advisory that shipped a build keeps its name on the fix. Every id the
+// sources gave is kept, in one order whatever order the Proposals arrive in, and a view
+// folded before a source carried the id is healed from the Proposals at load.
+func TestFixAdvisoriesFoldAndHeal(t *testing.T) {
+	const build = "0:2.4.62-13.el9_9.10"
+	rocky := fixesProposal(t, "rocky",
+		domain.FixedVersion{Package: "httpd", Version: build, Ecosystem: "rpm", Vendor: value.RPMVendorRocky, Advisory: "RLSA-2026:0002"})
+	redhat := fixesProposal(t, "redhat",
+		domain.FixedVersion{Package: "httpd", Version: build, Ecosystem: "rpm", Vendor: value.RPMVendorRedHat, Advisory: " RHSA-2026:0001 , "})
+	bare := fixesProposal(t, "osv",
+		domain.FixedVersion{Package: "other", Version: "0:1.0-1.el9", Ecosystem: "rpm"})
+
+	for _, order := range [][]domain.Proposal{{rocky, redhat, bare}, {bare, redhat, rocky}} {
+		view := domain.Reconcile(order, domain.NewPrecedence("redhat", "rocky", "osv"), domain.NewTrustPolicy(nil))
+		got := map[string]string{}
+		for _, f := range view.Fixes {
+			got[f.Package] = f.Advisory
+		}
+		if got["httpd"] != "RHSA-2026:0001,RLSA-2026:0002" {
+			t.Errorf("httpd advisory = %q, want both ids sorted", got["httpd"])
+		}
+		if got["other"] != "" {
+			t.Errorf("a fix no source named an advisory for got %q", got["other"])
+		}
+	}
+
+	stored := []domain.FixedVersion{
+		{Package: "httpd", Version: build, Ecosystem: "rpm"},
+		{Package: "httpd", Version: "0:9-9.el9", Ecosystem: "rpm", Advisory: "RLSA-2026:0009"},
+	}
+	healed := domain.StampFixVendors(stored, []domain.Proposal{rocky})
+	if healed[0].Advisory != "RLSA-2026:0002" {
+		t.Errorf("healed advisory = %q, want the one the Proposal holds", healed[0].Advisory)
+	}
+	if healed[1].Advisory != "RLSA-2026:0009" {
+		t.Errorf("an advisory the view states was overwritten: %q", healed[1].Advisory)
+	}
+
+	if ids := domain.SplitAdvisories(" A , ,B"); len(ids) != 2 || ids[0] != "A" || ids[1] != "B" {
+		t.Errorf("SplitAdvisories = %v", ids)
+	}
+	if ids := domain.SplitAdvisories(""); len(ids) != 0 {
+		t.Errorf("SplitAdvisories of nothing = %v", ids)
+	}
+}

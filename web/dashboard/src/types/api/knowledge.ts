@@ -994,6 +994,8 @@ export interface components {
             ecosystem?: string;
             /** @description The rpm vendor that built this fix (redhat, rocky, almalinux), when the source said. Absent when not stated or when the fix is not an rpm build. A module build of one vendor is not comparable with another vendor's (EDR-VERDICT-01 D12); shown so a reader can tell whose build a bound is. */
             vendor?: string;
+            /** @description The advisory that shipped this build, when the source that stated the bound is itself an advisory (EDR-VEX-02 D25): `RLSA-…`, `ALSA-…`, `RHSA-…`. Several ids are joined by ",", sorted — a plain build republished by a rebuild has one per vendor. Absent when no source named one. Shown only; decides nothing. */
+            advisory?: string;
         };
         FixVerdict: {
             faultline_id: string;

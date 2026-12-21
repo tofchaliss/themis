@@ -247,6 +247,8 @@ type fixedVersionDTO struct {
 	Version   string `json:"version"`
 	Ecosystem string `json:"ecosystem,omitempty"`
 	Vendor    string `json:"vendor,omitempty"`
+	// Advisory (EDR-VEX-02 D25) is additive-optional too: absent on every row written before it.
+	Advisory string `json:"advisory,omitempty"`
 }
 
 func fixesToDTO(fixes []domain.FixedVersion) []fixedVersionDTO {
@@ -255,7 +257,7 @@ func fixesToDTO(fixes []domain.FixedVersion) []fixedVersionDTO {
 	}
 	out := make([]fixedVersionDTO, 0, len(fixes))
 	for _, f := range fixes {
-		out = append(out, fixedVersionDTO{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
+		out = append(out, fixedVersionDTO{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor, Advisory: f.Advisory})
 	}
 	return out
 }
@@ -268,7 +270,7 @@ func fixesFromDTO(fixes []fixedVersionDTO, legacy []string) []domain.FixedVersio
 	if len(fixes) > 0 {
 		out := make([]domain.FixedVersion, 0, len(fixes))
 		for _, f := range fixes {
-			out = append(out, domain.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor})
+			out = append(out, domain.FixedVersion{Package: f.Package, Version: f.Version, Ecosystem: f.Ecosystem, Vendor: f.Vendor, Advisory: f.Advisory})
 		}
 		return out
 	}

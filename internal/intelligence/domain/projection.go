@@ -10,6 +10,9 @@ package domain
 type FindingAssessment struct {
 	Finding   FindingView
 	Knowledge FaultlineView
+	// VendorStatements are the card's vendor statements with Themis's per-release determination
+	// (EDR-VEX-02 D2), as Governance projects them. Context for the model, never a citable ref.
+	VendorStatements []VendorStatementView
 }
 
 // Grounds reports whether a non-empty evidence citation refers to something in the

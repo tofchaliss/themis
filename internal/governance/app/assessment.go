@@ -63,6 +63,10 @@ type FixedVersion struct {
 	Version   string
 	Ecosystem string
 	Vendor    string
+	// Advisory is, as read from Knowledge, every advisory id a source gave for this build,
+	// joined by ","; on a Finding's projection it is the ONE id chosen for what is installed
+	// (advisoryFor, EDR-VEX-02 D25). A label; nothing decides on it.
+	Advisory string
 }
 
 // FaultlineKnowledgeReader reads a Faultline's enrichment from Knowledge's read API. It is a
@@ -211,6 +215,7 @@ func (s *ReadService) GetFindingAssessment(ctx context.Context, id domain.Findin
 		release := releaseScopeFor(ctx, s.repo, &f)
 		out.ReleaseScope = release
 		out.VendorStatements = vendorStatements(&f, release, k.Applicabilities)
+		out.Knowledge.Fixes = chooseAdvisories(out.Knowledge.Fixes, active, out.VendorStatements)
 		out.Attribution = attributionFor(active, k.CarrierProducts)
 	}
 	return out, nil
@@ -375,7 +380,13 @@ func fixAppliesTo(f FixedVersion, c domain.MatchedComponent) bool {
 	// label before believing the first discards evidence we already hold. A declared NON-rpm
 	// ecosystem still opts out: an npm version is not an EL stream.
 	if fixEco == "" || fixEco == "rpm" {
+		// A module NEVRA ("httpd:2.4-8100020261209200150…") carries no ".elN" and used to
+		// pass this check unplaced: an el9 Finding was offered the el8 module as its fix
+		// (AI-FIX-DATA-2, measured 2026-12-21). Its platform digits state the major.
 		fixMajor, instMajor := value.RPMReleaseMajor(f.Version), value.RPMReleaseMajor(c.Version)
+		if fixMajor == "" {
+			fixMajor = value.RPMModuleNEVRAMajor(f.Version)
+		}
 		if fixMajor != "" && instMajor != "" && fixMajor != instMajor {
 			return false
 		}
@@ -392,7 +403,132 @@ func fixAppliesTo(f FixedVersion, c domain.MatchedComponent) bool {
 	return true
 }
 
+// rangesFor drops, from the ranges a projection SHOWS, every range that positively belongs to
+// another EL major than anything installed here. The flat list is the card's union across
+// worlds; an el9 Finding was shown — and its AI recommendation grounded on — four el8 module
+// ranges (AI-FIX-DATA-2, measured 2026-12-21). Same direction as fixAppliesTo: a range or a
+// component whose major cannot be read excludes nothing. Display and grounding only — every
+// VERDICT reads RangeStatements through value.SelectRanges and is untouched.
+func rangesFor(ranges []string, comps []domain.MatchedComponent) []string {
+	installed := map[string]bool{}
+	for _, c := range comps {
+		if m := value.RPMReleaseMajor(c.Version); m != "" {
+			installed[m] = true
+		}
+	}
+	if len(installed) == 0 {
+		return ranges
+	}
+	out := make([]string, 0, len(ranges))
+	for _, r := range ranges {
+		if m := value.RPMReleaseMajor(r); m != "" && !installed[m] {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// advisoryPrefixes names, per rpm vendor, the advisory series that vendor publishes.
+var advisoryPrefixes = map[string][]string{
+	value.RPMVendorRocky:  {"RLSA-", "RXSA-"},
+	value.RPMVendorAlma:   {"ALSA-"},
+	value.RPMVendorRedHat: {"RHSA-"},
+}
+
+// firstWithPrefix returns the first id that begins with one of the prefixes, or "".
+func firstWithPrefix(ids, prefixes []string) string {
+	for _, id := range ids {
+		for _, p := range prefixes {
+			if strings.HasPrefix(strings.ToUpper(id), p) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+// splitAdvisories reads the ids out of a fix's advisory label (one id, or several joined by ",").
+func splitAdvisories(label string) []string {
+	var out []string
+	for _, id := range strings.Split(label, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// sameBuild is the part of an rpm fix version two packages of one source build share: the
+// version and release, without the epoch ("1:2.4.62-13.el9_9.10" and "0:2.4.62-13.el9_9.10").
+func sameBuild(version string) string {
+	if i := strings.Index(version, ":"); i >= 0 {
+		return version[i+1:]
+	}
+	return version
+}
+
+// chooseAdvisories names ONE advisory beside each selected fix, by what is installed
+// (EDR-VEX-02 D25, owner rule 2026-12-21: "if rocky image first try for rocky RLSA, if it
+// doesn't have that then try for RHSA"). In order:
+//
+//  1. an advisory of the INSTALLED vendor's own series that a source gave for this build;
+//  2. the same, given for another package of the same source build — a rebuild's advisory
+//     names the source package, and its binary packages ship in that one advisory;
+//  3. a Red Hat advisory: one a source gave for this build, else the one on an applicable
+//     `fixed` vendor statement that covers a component of this Finding;
+//  4. whatever a source gave, so an id is never withheld for want of a rule.
+//
+// It labels and decides nothing: no verdict, proposal or priority reads the result.
+func chooseAdvisories(fixes []FixedVersion, comps []domain.MatchedComponent, statements []VendorStatement) []FixedVersion {
+	if len(fixes) == 0 {
+		return fixes
+	}
+	var own []string
+	seen := map[string]bool{}
+	for _, c := range comps {
+		if v := value.RPMVendor(c.PURL); v != "" && !seen[v] {
+			seen[v] = true
+			own = append(own, advisoryPrefixes[v]...)
+		}
+	}
+	redhat := advisoryPrefixes[value.RPMVendorRedHat]
+	stated := ""
+	for _, s := range statements {
+		if s.Status == "fixed" && s.Applicability == "applicable" && s.CoversComponent &&
+			s.Advisory != "" && (stated == "" || s.Advisory < stated) {
+			stated = s.Advisory
+		}
+	}
+	byBuild := map[string]string{}
+	for _, f := range fixes {
+		if id := firstWithPrefix(splitAdvisories(f.Advisory), own); id != "" && byBuild[sameBuild(f.Version)] == "" {
+			byBuild[sameBuild(f.Version)] = id
+		}
+	}
+	out := append([]FixedVersion(nil), fixes...)
+	for i := range out {
+		ids := splitAdvisories(out[i].Advisory)
+		chosen := firstWithPrefix(ids, own)
+		if chosen == "" {
+			chosen = byBuild[sameBuild(out[i].Version)]
+		}
+		if chosen == "" {
+			chosen = firstWithPrefix(ids, redhat)
+		}
+		if chosen == "" {
+			chosen = stated
+		}
+		if chosen == "" && len(ids) > 0 {
+			chosen = ids[0]
+		}
+		out[i].Advisory = chosen
+	}
+	return out
+}
+
 func selectFixes(k FaultlineKnowledge, comps []domain.MatchedComponent) FaultlineKnowledge {
+	k.AffectedRanges = rangesFor(k.AffectedRanges, comps)
 	if len(k.Fixes) == 0 {
 		// The card carries no attributed fixes at all (an older card, or sources that cannot
 		// attribute — NVD keys on CPE, scanners report bare versions). Report the union's size

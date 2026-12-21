@@ -262,7 +262,7 @@ func TestProposalCodec_FixVendor(t *testing.T) {
 
 	// A stated vendor round-trips and is never overwritten by what the source implies.
 	stated := vulnFactsProposal(t, "osv",
-		domain.FixedVersion{Package: "httpd", Version: "0:2.4.37-65.module+el8.10.0+1775+6b057638", Ecosystem: "rpm", Vendor: value.RPMVendorRocky})
+		domain.FixedVersion{Package: "httpd", Version: "0:2.4.37-65.module+el8.10.0+1775+6b057638", Ecosystem: "rpm", Vendor: value.RPMVendorRocky, Advisory: "RLSA-2026:0002"})
 	raw, err := marshalProposalPayload(stated)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -276,6 +276,13 @@ func TestProposalCodec_FixVendor(t *testing.T) {
 	}
 	if f, _ := back.VulnFacts(); f.Fixes[0].Vendor != value.RPMVendorRocky {
 		t.Errorf("stated vendor = %q, want it kept", f.Fixes[0].Vendor)
+	}
+	// The advisory that shipped the build round-trips beside it (EDR-VEX-02 D25).
+	if !strings.Contains(string(raw), `"advisory":"RLSA-2026:0002"`) {
+		t.Errorf("stored payload %s does not carry the advisory", raw)
+	}
+	if f, _ := back.VulnFacts(); f.Fixes[0].Advisory != "RLSA-2026:0002" {
+		t.Errorf("advisory = %q, want it kept", f.Fixes[0].Advisory)
 	}
 
 	// The materialized view keeps it as well, so a reload judges with what the fold decided.

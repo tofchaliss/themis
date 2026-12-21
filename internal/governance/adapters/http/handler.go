@@ -233,9 +233,10 @@ func toFindingAssessment(a app.FindingAssessment) gen.FindingAssessment {
 	// (AI-GROUND-1). Both ride out so a consumer can distinguish "no fix published" from
 	// "fixes exist but none of them is yours".
 	type attributedFix = struct {
-		Package *string `json:"package,omitempty"`
-		Vendor  *string `json:"vendor,omitempty"`
-		Version *string `json:"version,omitempty"`
+		Advisory *string `json:"advisory,omitempty"`
+		Package  *string `json:"package,omitempty"`
+		Vendor   *string `json:"vendor,omitempty"`
+		Version  *string `json:"version,omitempty"`
 	}
 	attributed := make([]attributedFix, 0, len(k.Fixes))
 	for _, f := range k.Fixes {
@@ -244,6 +245,10 @@ func toFindingAssessment(a app.FindingAssessment) gen.FindingAssessment {
 		if f.Vendor != "" {
 			vendor := f.Vendor
 			fix.Vendor = &vendor
+		}
+		if f.Advisory != "" {
+			advisory := f.Advisory
+			fix.Advisory = &advisory
 		}
 		attributed = append(attributed, fix)
 	}

@@ -175,6 +175,102 @@ type FaultlineView struct {
 	// reading is "a fix may exist but we cannot say which", which argues for `insufficient`.
 	UnattributedFixes int
 	AffectedRanges    []string
+	// Fixes is the same selection as FixedVersions with the PACKAGE each build was published
+	// for (AI-FIX-DATA-1, 2026-12-21). Governance always sent it; the Gateway decoded only the
+	// bare version strings, so a model handed "2.4.37-65… 1.15.7-10…" could not tell the httpd
+	// build from the mod_http2 one and had nothing to pair with an installed package.
+	Fixes []AttributedFix
+}
+
+// AttributedFix is one published fix build with the package it is for. Vendor is the rpm
+// vendor that built it, when the record says; it is shown, never decided on.
+type AttributedFix struct {
+	Package string
+	Version string
+	Vendor  string
+	// Advisory is the one advisory Governance chose for what is installed (EDR-VEX-02 D25):
+	// the installed vendor's own first, else Red Hat's. "" when no source named one.
+	Advisory string
+}
+
+// FixLines renders the fix selection for a prompt, one line per build, each naming its
+// package. An older projection that carries only the bare versions falls back to them, so a
+// fix is never dropped for want of a label.
+func (f FaultlineView) FixLines() []string {
+	if len(f.Fixes) == 0 {
+		return append([]string(nil), f.FixedVersions...)
+	}
+	out := make([]string, 0, len(f.Fixes))
+	for _, x := range f.Fixes {
+		line := x.Version
+		if x.Package != "" {
+			line = x.Package + " → " + x.Version
+		}
+		if x.Vendor != "" {
+			line += " (built by " + x.Vendor + ")"
+		}
+		if x.Advisory != "" {
+			line += " · advisory " + x.Advisory
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// VendorStatementView is one vendor statement as Governance projects it for THIS Finding
+// (EDR-VEX-02): the vendor's own status, the advisory and build on a `fixed` one, and beside
+// them Themis's determination of whether it covers this release and one of its components.
+type VendorStatementView struct {
+	Package         string
+	Status          string
+	Justification   string
+	Advisory        string
+	FixedVersion    string
+	ScopeMajor      string
+	Applicability   string
+	CoversComponent bool
+}
+
+// maxVendorStatementLines bounds what one prompt spends on vendor statements. A module
+// advisory can state hundreds of packages; the ones about this Finding's components are few.
+const maxVendorStatementLines = 20
+
+// VendorStatementLines renders the vendor statements that are ABOUT this Finding — applicable
+// to the release and covering one of its components — and then says, as a count, what was
+// left out and why. The count is the point (AI-FIX-DATA-1): a statement for another product
+// version is rightly not offered as this release's fix, but leaving it out in silence made
+// "the vendor fixed this elsewhere" indistinguishable from "the vendor said nothing".
+func (p FindingAssessment) VendorStatementLines() []string {
+	var out []string
+	other, more := 0, 0
+	for _, v := range p.VendorStatements {
+		if v.Applicability != "applicable" || !v.CoversComponent {
+			other++
+			continue
+		}
+		if len(out) >= maxVendorStatementLines {
+			more++
+			continue
+		}
+		line := v.Package + " — vendor status: " + v.Status
+		if v.Advisory != "" {
+			line += " · advisory " + v.Advisory
+		}
+		if v.FixedVersion != "" {
+			line += " · fixed build " + v.FixedVersion
+		}
+		if v.Justification != "" {
+			line += " · vendor reason: " + v.Justification
+		}
+		out = append(out, line)
+	}
+	if more > 0 {
+		out = append(out, fmt.Sprintf("(%d more statement(s) for this release's components not shown)", more))
+	}
+	if other > 0 {
+		out = append(out, fmt.Sprintf("(%d further vendor statement(s) exist for OTHER product versions or OTHER packages — they say nothing about this release's components)", other))
+	}
+	return out
 }
 
 // FixAvailable reports whether the Faultline has any known fixed version.
