@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * Move every release of this project under another project of the same product. Admin key only.
-         * @description EDR-KERNEL-01 D6. The project in the path is the SOURCE; `into` is the TARGET. Every release of the source moves under the target, the source's own tags are removed with it, and the emptied source row is removed. One audit row records the source's id and name, the moved releases, the settings that stopped applying and the person. Findings, decisions and watches are keyed by release, so they follow with no other change. Refused as a whole (`409`) when both projects have a release of the same version, or when they belong to different products. `dry_run` answers the same body and writes nothing; a dry run lists clashing versions instead of refusing. A CI job that sends the source's name must be changed to the target's, or its next upload registers a new project under the old name.
+         * @description EDR-KERNEL-01 D6. The project in the path is the SOURCE; `into` is the TARGET. Every release of the source moves under the target, the source's own tags are removed with it, and the emptied source row is removed. One audit row records the source's id and name, the moved releases, the settings that stopped applying and the person. Findings, decisions and watches are keyed by release, so they follow with no other change. When both projects have a release of the same version, the source's release moves under a new version `<version>-merged` (then `-merged-2`, …) and both builds are kept (D6 C1b, owner 2026-12-21); `clashes` lists those versions and each moved release names its `new_version`. Refused (`409`) when the projects belong to different products. `dry_run` answers the same body and writes nothing. A CI job that sends the source's name must be changed to the target's, or its next upload registers a new project under the old name.
          */
         post: operations["mergeProject"];
         delete?: never;
@@ -512,13 +512,15 @@ export interface components {
         MergeRelease: {
             id: string;
             version: string;
+            /** @description Set when the target already has `version`: the release moves under this name (`<version>-merged`, then `-merged-2`, …) so both builds are kept (D6 C1b, 2026-12-21). */
+            new_version?: string;
         };
         ProjectMergeView: {
             source: components["schemas"]["MergeProjectRef"];
             target: components["schemas"]["MergeProjectRef"];
             /** @description The releases that moved (dry run - would move), by version. */
             moved: components["schemas"]["MergeRelease"][];
-            /** @description Versions both projects have. Never set on a real merge, which is refused instead. */
+            /** @description Versions both projects have. Each such source release moves under its `new_version`. */
             clashes: string[];
             /** @description The source project's own tags, removed with it. The target's own tags stay. */
             dropped_tags: string[];
@@ -1304,7 +1306,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
-            /** @description Both projects have a release of the same version, or they belong to different products. Nothing changed. */
+            /** @description They belong to different products. Nothing changed. */
             409: {
                 headers: {
                     [name: string]: unknown;

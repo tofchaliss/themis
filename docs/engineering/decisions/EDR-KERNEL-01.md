@@ -147,11 +147,15 @@ keeps the old id until it closes.
 Rules (owner picks C1–C3, 2026-12-07):
 
 1. **Same product only.** Across products is `409`: it would change whose estate a release is.
-2. **A version both projects have refuses the whole merge (C1).** Two release rows each carry
-   their own evidence, findings and decisions; folding them would mean choosing whose decisions
-   win. The dry run lists the clashing versions; a real merge answers `409` and changes nothing.
-   The person removes or keeps one side first. The unique index `(project_id, version)` backs
-   the check inside the same transaction.
+2. **A version both projects have is kept twice; the moved one is renamed (C1b, owner
+   2026-12-21; replaces C1a "refuse the whole merge").** Two release rows each carry their own
+   evidence, findings and decisions, so they are never folded. The source's release keeps its id
+   and moves under `<version>-merged` (then `-merged-2`, … when that name is taken in either
+   project). The dry run lists the clashing versions and each moved release's `new_version`;
+   the rename runs first, while the release is still under the source, in the same
+   transaction. The unique index `(project_id, version)` stays the last word (`409`). Why the
+   change: on the test estate a CI typo had put a second, NEWER build of the same version under
+   a second project name; C1a left no way to merge it short of hand SQL.
 3. **The source's own settings stop applying (C2).** Its own tags are removed with it; its own
    CR/IR/AR and build profile rows stay in their append-only tables as history and are no
    longer read. The target's own settings stay. A moved release keeps its own settings. The
@@ -161,7 +165,8 @@ Rules (owner picks C1–C3, 2026-12-07):
 5. **Admin key only**, like D5 rule 2, and the dashboard proxy holds the same rule; the body's
    `actor_id` must be the signed-in operator (EDR-GUI-01 D13).
 6. **One audit row per merge** in `registry_project_merges` (Registry migration 8): product,
-   source id and name, target id and name, moved release ids and versions, dropped tags,
+   source id and name, target id and name, moved release ids and versions (and, since
+   migration 9, each one's new version, `''` when unchanged), dropped tags,
    whether CR/IR/AR or a build profile stopped applying, the person, the key, the time. Since
    the source row is gone, this is the only place that still knows it existed.
 7. **Race safety.** Both project rows are locked `FOR UPDATE` (in id order) before the state
@@ -174,11 +179,11 @@ never over a local decision (EDR-SYNC-01); roll-forward proposes (never copies) 
 siblings (EDR-ROLLFORWARD-01).
 
 GUI: when the Estate Rename answers `409`, the page offers "Move the releases of A into B
-instead?" with the dry run (releases that move, settings that stop applying, clashes) and a
-confirm button that is off while there is a clash.
+instead?" with the dry run (releases that move, with `v1.0 (as v1.0-merged)` for a renamed one, settings that
+stop applying, a note on clashes) and a confirm button.
 
 Undo is by hand from the audit row: re-create the source project with its id and name, then
-move the listed release ids back. Positions that spread by project scope after the merge are
+move the listed release ids back, and give a renamed one its old version again. Positions that spread by project scope after the merge are
 recorded decisions and are not taken back. No undo endpoint: not asked for; add it when a merge
 is undone more than once.
 

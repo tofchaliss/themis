@@ -112,7 +112,8 @@ func TestMergeProject(t *testing.T) {
 	}
 }
 
-// A version both projects have refuses the whole merge; nothing moves and nothing is recorded.
+// D6 C1b (owner, 2026-12-21): a version both projects have moves under `<version>-merged`; both
+// builds stay, each with its own release id, and the audit row keeps the old and new names.
 func TestMergeProjectVersionClash(t *testing.T) {
 	ctx := context.Background()
 	s, count := mergeFixture(t)
@@ -121,16 +122,36 @@ func TestMergeProjectVersionClash(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := app.NewRegistryService(s, nil).WithProjectMerges(s, func() time.Time { return mergeAt })
-	if _, err := svc.MergeProject(ctx, "proj-2", "proj-1", "alice", "", false); !errors.Is(err, app.ErrMergeVersionClash) {
-		t.Fatalf("clash = %v", err)
+	m, err := svc.MergeProject(ctx, "proj-2", "proj-1", "alice", "", false)
+	if err != nil {
+		t.Fatalf("merge: %v", err)
 	}
-	if n := count(`SELECT count(*) FROM releases WHERE project_id = 'proj-2'`); n != 3 {
-		t.Errorf("releases moved on a refused merge: %d left", n)
+	if len(m.Clashes) != 1 || m.Clashes[0] != "1.2.3" {
+		t.Errorf("clashes = %v", m.Clashes)
+	}
+	if n := count(`SELECT count(*) FROM releases WHERE project_id = 'proj-1' AND version IN ('1.2.3', '1.2.3-merged', '2.0', '3.0')`); n != 4 {
+		t.Errorf("target releases = %d, want 4 (both builds of 1.2.3 kept)", n)
+	}
+	if n := count(`SELECT count(*) FROM releases WHERE id = 'rel-4' AND version = '1.2.3-merged' AND project_id = 'proj-1'`); n != 1 {
+		t.Error("the moved clashing release did not keep its id under the new version")
+	}
+	if n := count(`SELECT count(*) FROM registry_project_merges WHERE moved_versions = ARRAY['1.2.3','2.0','3.0']
+		AND moved_new_versions = ARRAY['1.2.3-merged','','']`); n != 1 {
+		t.Errorf("audit rows with the new names = %d, want 1", n)
+	}
+}
+
+// The unique index is the last word even if a decide lets a clash through unrenamed.
+func TestMergeProjectIndexRefusesAnUnrenamedClash(t *testing.T) {
+	ctx := context.Background()
+	s, count := mergeFixture(t)
+	r, _ := domain.NewRelease("rel-4", "proj-2", "1.2.3")
+	if err := s.SaveRelease(ctx, r); err != nil {
+		t.Fatal(err)
 	}
 	if n := count(`SELECT count(*) FROM registry_project_merges`); n != 0 {
-		t.Errorf("audit rows on a refused merge: %d", n)
+		t.Fatalf("audit rows before = %d", n)
 	}
-	// The unique index is the last word even if a decide lets a clash through.
 	if _, err := s.MergeProject(ctx, "proj-2", "proj-1", decideWith("alice", false)); !errors.Is(err, app.ErrMergeVersionClash) {
 		t.Fatalf("index clash = %v", err)
 	}

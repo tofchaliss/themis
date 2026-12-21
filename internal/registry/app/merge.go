@@ -28,9 +28,9 @@ var (
 	// ErrMergeOtherProduct is a merge across products. A project belongs to one product; moving
 	// releases to another product's project would change whose estate they are.
 	ErrMergeOtherProduct = errors.New("registry: both projects must belong to the same product")
-	// ErrMergeVersionClash is a merge where both projects have a release of the same version.
-	// Two release rows each carry their own evidence, findings and decisions, and folding them
-	// would mean choosing whose decisions win, so the whole merge is refused (D6 C1).
+	// ErrMergeVersionClash is the database's last word when a moved release would land on a
+	// version the target already has. Since D6 C1b (owner, 2026-12-21) the merge renames such a
+	// release instead of refusing, so this only surfaces if the unique index is reached anyway.
 	ErrMergeVersionClash = errors.New("registry: both projects have a release of the same version")
 	// ErrMergeNoActor is a merge with no named person.
 	ErrMergeNoActor = errors.New("registry: a merge needs the person who asks for it")
@@ -39,6 +39,23 @@ var (
 // MergeRelease is one release as the merge sees it.
 type MergeRelease struct {
 	ID, Version string
+	// NewVersion is set when the target already has Version: the release moves under this
+	// name instead, so both builds are kept side by side (D6 C1b). Empty means unchanged.
+	NewVersion string
+}
+
+// MergedSuffix is what a clashing release's version gains when it moves (D6 C1b).
+const MergedSuffix = "-merged"
+
+// mergedVersion is the first of `<v>-merged`, `<v>-merged-2`, … that no release of either
+// project carries yet. taken is updated so two clashing releases never pick the same name.
+func mergedVersion(v string, taken map[string]bool) string {
+	name := v + MergedSuffix
+	for n := 2; taken[name]; n++ {
+		name = fmt.Sprintf("%s%s-%d", v, MergedSuffix, n)
+	}
+	taken[name] = true
+	return name
 }
 
 // MergeProjectRef names a project as it was when the merge looked at it.
@@ -64,8 +81,8 @@ type ProjectMerge struct {
 	Source, Target MergeProjectRef
 	// Moved lists the releases that move (or, in a dry run, would move), by version.
 	Moved []MergeRelease
-	// Clashes lists the versions both projects have. A real merge with any is refused; a dry run
-	// reports them so a person can see what stops it.
+	// Clashes lists the versions both projects have. Each such source release moves under its
+	// NewVersion (D6 C1b); the list says which ones were renamed.
 	Clashes []string
 	// DroppedTags, DroppedRequirements and DroppedBuildProfile name the source project's own
 	// settings that stop applying.
@@ -116,8 +133,12 @@ func decideMerge(st ProjectMergeState, actor, via string, at time.Time, dryRun b
 		return ProjectMerge{}, ErrMergeOtherProduct
 	}
 	have := make(map[string]bool, len(st.TargetReleases))
+	taken := make(map[string]bool, len(st.TargetReleases)+len(st.SourceReleases))
 	for _, r := range st.TargetReleases {
-		have[r.Version] = true
+		have[r.Version], taken[r.Version] = true, true
+	}
+	for _, r := range st.SourceReleases {
+		taken[r.Version] = true
 	}
 	m := ProjectMerge{
 		Source: st.Source, Target: st.Target,
@@ -126,17 +147,17 @@ func decideMerge(st ProjectMergeState, actor, via string, at time.Time, dryRun b
 		DroppedRequirements: st.SourceHasRequirements, DroppedBuildProfile: st.SourceHasBuildProfile,
 		Actor: actor, Via: via, At: at, DryRun: dryRun,
 	}
-	for _, r := range st.SourceReleases {
+	source := append([]MergeRelease{}, st.SourceReleases...)
+	// A project's versions are unique (the index on project_id, version), so this order is total.
+	sort.Slice(source, func(i, j int) bool { return source[i].Version < source[j].Version })
+	for _, r := range source {
 		if have[r.Version] {
 			m.Clashes = append(m.Clashes, r.Version)
+			r.NewVersion = mergedVersion(r.Version, taken)
 		}
 		m.Moved = append(m.Moved, r)
 	}
-	sort.Slice(m.Moved, func(i, j int) bool { return m.Moved[i].Version < m.Moved[j].Version })
 	sort.Strings(m.Clashes)
 	sort.Strings(m.DroppedTags)
-	if len(m.Clashes) > 0 && !dryRun {
-		return ProjectMerge{}, fmt.Errorf("%w: %s", ErrMergeVersionClash, strings.Join(m.Clashes, ", "))
-	}
 	return m, nil
 }

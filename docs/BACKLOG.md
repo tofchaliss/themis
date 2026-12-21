@@ -6573,7 +6573,8 @@ under the 2026-08-07 re-derivation standard.
   gate and an audit table (`registry_project_merges`). Left out on purpose, add on demand:
   (a) an undo endpoint — today undo is by hand from the audit row (re-create the source with
   its id and name, move the listed release ids back); (b) a read API / GUI list of past merges
-  — today SQL only; (c) folding two releases of the same version — refused today (D6 rule 2);
+  — today SQL only; (c) folding two releases of the same version — not built; since
+  2026-12-21 the moved one is kept as `<version>-merged` instead (D6 rule 2, C1b);
   (d) the old name as an alias for find-or-create — not built (D6 rule 4), so the CI job must
   be changed with the merge. VM round: `phase3-pending-tests` M.1–M.4.
 - [ ] **REG-DUP-1 — nothing stops a duplicate Product/Project/Release hierarchy, and every

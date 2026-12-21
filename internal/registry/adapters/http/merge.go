@@ -54,6 +54,10 @@ func toProjectMerge(m app.ProjectMerge) gen.ProjectMergeView {
 	moved := make([]gen.MergeRelease, len(m.Moved))
 	for i, r := range m.Moved {
 		moved[i] = gen.MergeRelease{Id: r.ID, Version: r.Version}
+		if r.NewVersion != "" {
+			nv := r.NewVersion
+			moved[i].NewVersion = &nv
+		}
 	}
 	return gen.ProjectMergeView{
 		Source: ref(m.Source), Target: ref(m.Target), Moved: moved,

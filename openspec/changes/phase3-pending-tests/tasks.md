@@ -230,8 +230,10 @@ the same write the API makes, without the audit row.
   product; the page offers the merge and lists the releases that move; confirm; the target
   shows all releases, the source is gone, and a moved release's posture still shows its
   findings and decisions.
-- [ ] M.3 VM: a pair with the same release version in both: the preview says "Cannot merge"
-  and the button is off; `POST` without `dry_run` is `409` and changes nothing.
+- [ ] M.3 VM: a pair with the same release version in both: the preview lists it as
+  `v<version> (as v<version>-merged)` and the button is on; the merge keeps both builds (the
+  moved release under `<version>-merged`, same release id, its findings with it); Registry
+  migration 9 adds `moved_new_versions` to the audit row (D6 C1b, owner 2026-12-21).
 - [ ] M.4 VM: `registry_project_merges` has one row for M.2 with the source's id and name, the
   moved versions and the person.
 

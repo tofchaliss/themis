@@ -267,12 +267,15 @@ describe("Estate", () => {
     });
   });
 
-  it("shows why a merge cannot happen and does not offer the button", async () => {
+  it("names the new version of a clashing release and still offers the merge", async () => {
     mockFetch({
       ...merge,
       "POST /api/registry/projects/j1-bbbbbbbb/merge": [
         200,
-        plan(true, ["1.4.0"]),
+        {
+          ...plan(true, ["1.4.0"]),
+          moved: [{ id: "r1-cccccccc", version: "1.4.0", new_version: "1.4.0-merged" }],
+        },
       ],
     });
     renderWithQuery(<Estate />);
@@ -285,12 +288,13 @@ describe("Estate", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, rename" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Cannot merge: both projects have v1.4.0",
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "Both projects have v1.4.0",
     );
+    expect(screen.getByText(/v1\.4\.0 \(as v1\.4\.0-merged\)/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Merge into Project-B" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
   });
 
   it("shows a refused merge", async () => {
