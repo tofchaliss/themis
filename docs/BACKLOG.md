@@ -1342,6 +1342,14 @@ three angles, and two of them proposed fixes that would not have worked.
     `affected_ranges` was the card's flat union. Fixed in the Governance projection:
     `value.RPMModuleNEVRAMajor` places a module NEVRA, and ranges of another EL major than
     anything installed are left out. Display and grounding only; no verdict reads either.
+  - [x] **AUTH-PERF-1** (measured 2026-12-21, defect): every request ran bcrypt against every
+    active key and remembered nothing: 0.45 s of CPU per inter-node call. A score sweep kept
+    one node at 160% CPU for most of an hour after a restart and starved the local model
+    (0.3 tokens/s, every AI call `unreachable` at 300 s). Fixed: a verified token is not
+    compared again while its key is active, unexpired and unchanged (EDR-SECURITY-01 note).
+  - [ ] **AUTH-PERF-2** (from AUTH-PERF-1, open, low): the active-key list is still one database
+    read per request. Cheap beside bcrypt; measure after AUTH-PERF-1 before touching it, since
+    it is what keeps revocation immediate.
   - [x] **AI-FIX-DATA-4** (owner rule 2026-12-21): a Rocky package was shown a Red Hat advisory
     id, because the Rocky sweep kept the fix build and dropped the advisory's name. A fix now
     keeps the advisory that shipped it, and the projection shows the installed vendor's own

@@ -366,3 +366,25 @@ signature verification of SBOM/VEX *documents* (tracked separately; both trees o
 5. D7 spec `securitySchemes` across all `api/*.openapi.yaml`; regenerate.
 6. `deploy/node.env.example` + `INSTALLATION.md` + systemd env: document `THEMIS_AUTH_DATABASE_DSN`,
    `THEMIS_AUTH_REQUIRED`, `THEMIS_WEBHOOK_SECRET`, and the `auth` DB in the create-databases step.
+
+### 2026-12-21 realization note — a verified key is not compared twice (AUTH-PERF-1)
+
+**Measured 2026-12-21.** `RequireAPIKey` read every active key and ran bcrypt against each, in
+turn, on every request, and kept nothing. bcrypt is slow on purpose, so each inter-node call
+cost a uniform 0.45 s of CPU on an installation with a handful of keys. Governance's score
+sweep makes two Knowledge reads per Finding: after a restart it held Knowledge at about 160%
+CPU for most of an hour. The local model shares those cores; it fell from about 16 tokens/s to
+0.3, and every AI call ran into the 300 s limit and was reported as `unreachable`.
+
+The middleware now keeps, in memory and per process, WHICH stored key a token matched, keyed by
+the token's SHA-256. The token is not kept. What is unchanged, and is the point:
+
+- the active-key list is still read on every request;
+- a remembered token is accepted only while its key is in that list, with the same stored
+  hash, and unexpired — so a revoked, expired or re-issued key is refused on the next request,
+  exactly as before;
+- a token that never verified is never remembered and pays the full scan each time;
+- the memo is bounded and is emptied when full; a restart empties it.
+
+Stored keys, their hashes, scopes and the per-node enforcement are untouched. What changed is
+the cost of asking the same question again.
