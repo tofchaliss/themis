@@ -104,9 +104,6 @@ func TestRoutingBuildIDRefusals(t *testing.T) {
 		cmd  app.IntakeCommand
 		want domain.RejectReason
 	}{
-		{"with release_id", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", ReleaseID: "rel-1"}, domain.ReasonBuildIDConflict},
-		{"other project", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", Project: "other"}, domain.ReasonBuildIDConflict},
-		{"other version", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", Version: "9"}, domain.ReasonBuildIDConflict},
 		{"no product", app.IntakeCommand{BuildID: routingBuildID}, domain.ReasonIncompleteReleaseTriple},
 		{"two parts", app.IntakeCommand{BuildID: "a:b", Product: "ALPHA"}, domain.ReasonBuildIDInvalid},
 		{"bad metadata", app.IntakeCommand{MetadataJSON: `["x"]`, ReleaseID: "rel-1"}, domain.ReasonMetadataInvalid},
@@ -124,17 +121,44 @@ func TestRoutingBuildIDRefusals(t *testing.T) {
 	}
 }
 
-func TestMatchingProjectAndVersionBesideABuildIDAreAccepted(t *testing.T) {
-	cmd := app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", Project: "PROJ-A/Image-B", Version: "1.2.3"}
-	if refusal := cmd.ParameterRefusal(); refusal != nil {
-		t.Fatalf("refused: %v", refusal)
+// Owner, 2026-12-21: when the caller names the place, the caller wins and the build_id
+// is only a label. It is never compared, so a Jenkins project name that differs from
+// the build_id is not refused.
+func TestTheCallersPlaceWinsAndTheBuildIDIsOnlyALabel(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  app.IntakeCommand
+	}{
+		{"release_id", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", ReleaseID: "rel-1"}},
+		{"other project", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", Project: "other", Version: "1.2.3"}},
+		{"other version", app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA", Project: "proj-a/image-b", Version: "9"}},
+		{"label not in routing shape", app.IntakeCommand{BuildID: "a:b", ReleaseID: "rel-1"}},
 	}
-	if cmd.Project != "PROJ-A/Image-B" {
-		t.Errorf("project = %q; the caller's own spelling of the same name is kept", cmd.Project)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			before := c.cmd
+			if refusal := c.cmd.ParameterRefusal(); refusal != nil {
+				t.Fatalf("refused: %v", refusal)
+			}
+			if c.cmd.Project != before.Project || c.cmd.Version != before.Version || c.cmd.ReleaseID != before.ReleaseID {
+				t.Errorf("place changed to %q/%q/%q; the caller's place must win", c.cmd.Project, c.cmd.Version, c.cmd.ReleaseID)
+			}
+			if c.cmd.CreateProject || c.cmd.CreateRelease {
+				t.Error("a build_id beside the caller's own place must not create anything")
+			}
+		})
 	}
-	// Applying twice (the edge, then the use case) changes nothing.
-	if refusal := cmd.ParameterRefusal(); refusal != nil {
-		t.Fatalf("second pass refused: %v", refusal)
+}
+
+func TestApplyingARoutingBuildIDTwiceChangesNothing(t *testing.T) {
+	cmd := app.IntakeCommand{BuildID: routingBuildID, Product: "ALPHA"}
+	for pass := 1; pass <= 2; pass++ {
+		if refusal := cmd.ParameterRefusal(); refusal != nil {
+			t.Fatalf("pass %d refused: %v", pass, refusal)
+		}
+	}
+	if cmd.Project != "proj-a/image-b" || cmd.Version != "1.2.3" || !cmd.CreateProject || !cmd.CreateRelease {
+		t.Errorf("after two passes: %q/%q create=%v/%v", cmd.Project, cmd.Version, cmd.CreateProject, cmd.CreateRelease)
 	}
 }
 

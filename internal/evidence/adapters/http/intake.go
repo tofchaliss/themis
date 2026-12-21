@@ -693,7 +693,6 @@ var httpStatusFor = map[domain.RejectReason]int{
 	domain.ReasonAmbiguousName:           http.StatusUnprocessableEntity,
 	domain.ReasonBuildIDInvalid:          http.StatusBadRequest,
 	// The 2026-12-16 amendment's two (B8, B9): both are malformed requests.
-	domain.ReasonBuildIDConflict: http.StatusBadRequest,
 	domain.ReasonMetadataInvalid: http.StatusBadRequest,
 }
 

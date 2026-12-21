@@ -44,9 +44,8 @@ func TestIntakeReasonTaxonomyIsClosed(t *testing.T) {
 		"incomplete_release_triple": true,
 		"ambiguous_name":            true,
 		"build_id_invalid":          true,
-		// The 2026-12-16 amendment's two (B8 routing build_id, B9 upload metadata).
-		"build_id_conflict": true,
-		"metadata_invalid":  true,
+		// The 2026-12-16 amendment's one (B9 upload metadata).
+		"metadata_invalid": true,
 	}
 
 	got := make(map[domain.RejectReason]bool, len(want))

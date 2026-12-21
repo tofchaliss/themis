@@ -266,9 +266,9 @@ paths:
             parts, no `/` in the first two, otherwise `build_id_invalid`). The upload
             is filed under the Project `project/image` and the Release `tag` of the
             `product` sent with the request; the Project and the Release are created
-            when missing (the Product never is). `release_id` beside it, or a
-            `project` / `version` naming a different place, is `build_id_conflict`;
-            no `product` is `incomplete_release_triple`. A value WITHOUT `:` is inert
+            when missing (the Product never is). When `release_id`, `project` or
+            `version` is also sent, that place wins and the build_id is only a
+            label, never compared; no `product` is `incomplete_release_triple`. A value WITHOUT `:` is inert
             provenance, as before.
           schema:
             type: string
@@ -604,7 +604,6 @@ components:
         - incomplete_release_triple
         - ambiguous_name
         - build_id_invalid
-        - build_id_conflict
         - metadata_invalid
     ReceiptStatus:
       type: string

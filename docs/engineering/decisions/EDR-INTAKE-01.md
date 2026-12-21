@@ -1508,9 +1508,13 @@ SBOM and scanner-report uploads.
   order is unchanged: the product is authorized before the project is read). The project is
   created at the same late step as the version (B7's step 8), immediately before it, so a refused
   upload still creates nothing.
-- **Conflicts.** `release_id` beside a routing build id, or a `project` / `version` naming a
-  different place, is `400 build_id_conflict` (new reason). The same names sent twice are fine
-  (the project compared case-insensitively, as Registry compares project names).
+- **The caller's place wins (owner, 2026-12-21; replaces the first draft's `build_id_conflict`).**
+  When the request also sends `release_id`, `project` or `version`, that place is used and the
+  build id is only the label an admin reads: it is not parsed for routing and never compared with
+  the caller's names. The first draft refused such an upload as `build_id_conflict`; the owner
+  struck that before merge, because a Jenkins job's own project name need not match the build id
+  and the refusal would turn away good uploads. The reason was removed from the taxonomy (it never
+  shipped).
 - **The seam widens by one named write.** D7/B2 bounded Evidence's write into Registry to one
   verb, find-or-create a version. B8 adds exactly one more, `FindOrCreateProject` (Registry's own
   `UpsertProject`), and `tests/architecture/evidence_subjectref_write_test.go` now pins both by

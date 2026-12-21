@@ -334,9 +334,9 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
 - [ ] B.3 VM: the same upload again answers `200` (dedup), creates no second project or release,
   and saves its own metadata row.
 - [ ] B.4 VM: a scanner report with the same `build_id` files under the same release.
-- [ ] B.5 VM: refusals: `build_id=a:b` -> `400 build_id_invalid`; a routing build_id with
-  `release_id` -> `400 build_id_conflict`; `metadata={"a":1}` -> `400 metadata_invalid`; none
-  creates anything.
+- [ ] B.5 VM: refusals: `build_id=a:b` -> `400 build_id_invalid`; `metadata={"a":1}` ->
+  `400 metadata_invalid`; none creates anything. A routing build_id beside `release_id` files
+  under that release and keeps the build_id as a label only.
 
 ## Gate
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -121,8 +120,8 @@ const buildIDMaxCodePoints = 256
 // Project `project/image` and the Release `tag` under the request's `product`, and both
 // are found or created. It is applied HERE, so every check below sees the triple it
 // implies, and applying it twice is harmless (the second pass finds the same names).
-// A `release_id` beside it, or a `project` / `version` naming a different place, is
-// `build_id_conflict`. B9's `metadata` is parsed here too.
+// When `release_id`, `project` or `version` is sent, the caller's place wins and the
+// build_id is only a label (owner, 2026-12-21). B9's `metadata` is parsed here too.
 //
 // The receiver is a pointer because the routing `build_id` and the metadata are
 // APPLIED, not only checked.
@@ -180,6 +179,13 @@ func (c *IntakeCommand) buildIDRefusal() *domain.RejectError {
 // turns on the find-or-create of both. The product is not in the build_id and must come
 // with the request, as it does today.
 func (c *IntakeCommand) applyBuildTarget() *domain.RejectError {
+	// Owner, 2026-12-21: when the caller names the place itself (release_id, project or
+	// version), that place wins and the build_id is only the label an admin reads. It is
+	// never compared with the caller's names: a Jenkins job's own project name need not
+	// match the build_id, and refusing on that difference refused good uploads.
+	if c.ReleaseID != "" || c.Project != "" || c.Version != "" {
+		return nil
+	}
 	target, ok, err := domain.ParseBuildTarget(c.BuildID)
 	if err != nil {
 		re, _ := domain.AsReject(err)
@@ -189,33 +195,13 @@ func (c *IntakeCommand) applyBuildTarget() *domain.RejectError {
 		return nil
 	}
 	project, version := target.ProjectName(), target.Tag
-	if c.ReleaseID != "" {
-		return &domain.RejectError{
-			Reason: domain.ReasonBuildIDConflict,
-			Detail: fmt.Sprintf("build_id %q names where to file the upload, and release_id=%q names it again; send one of the two", c.BuildID, c.ReleaseID),
-		}
-	}
-	if c.Project != "" && !strings.EqualFold(c.Project, project) {
-		return &domain.RejectError{
-			Reason: domain.ReasonBuildIDConflict,
-			Detail: fmt.Sprintf("build_id %q names project %q, but project=%q; send one of the two, or make them agree", c.BuildID, project, c.Project),
-		}
-	}
-	if c.Version != "" && c.Version != version {
-		return &domain.RejectError{
-			Reason: domain.ReasonBuildIDConflict,
-			Detail: fmt.Sprintf("build_id %q names version %q, but version=%q; send one of the two, or make them agree", c.BuildID, version, c.Version),
-		}
-	}
 	if c.Product == "" {
 		return &domain.RejectError{
 			Reason: domain.ReasonIncompleteReleaseTriple,
 			Detail: fmt.Sprintf("build_id %q names the project and the version; the product must come with the request (product=...)", c.BuildID),
 		}
 	}
-	if c.Project == "" {
-		c.Project = project
-	}
+	c.Project = project
 	c.Version = version
 	c.CreateRelease = true
 	c.CreateProject = true

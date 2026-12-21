@@ -830,9 +830,9 @@ curl -s --fail-with-body -X POST \
   --data-binary @sbom.cdx.json | jq '{status, reason, detail, release_id, build_id, metadata}'
 ```
 
-A `build_id` with `:` that is not exactly three non-empty parts is `400 build_id_invalid`; one beside a
-`release_id`, or beside a `project` / `version` that names another place, is `400 build_id_conflict`; bad
-`metadata` is `400 metadata_invalid`.
+A `build_id` with `:` that is not exactly three non-empty parts is `400 build_id_invalid`; bad `metadata` is
+`400 metadata_invalid`. When the request also sends `release_id`, `project` or `version`, that place wins and
+the `build_id` is only a label (it is never compared with them, so a Jenkins project name may differ).
 
 **A `build_id` WITHOUT `:` is provenance, and nothing reads it (B5).** At most **256 Unicode code points** and valid UTF-8;
 over that it is refused by name (`400 build_id_invalid`) and **never truncated**. It is stored on the evidence

@@ -1870,8 +1870,9 @@ right; what is missing is what the newest history *means* for the Findings the o
   owner ask 2026-12-15, answered 2026-12-16). **Built** (EDR-INTAKE-01 B8, B9): a `build_id` with
   `:` names the Project `project/image` and the Release `tag` under the request's `product`, both
   found or created (the Product never); `metadata` (one JSON object of strings) is saved in its own
-  table `intake_metadata` per filed upload and echoed on the receipt. New reasons
-  `build_id_conflict`, `metadata_invalid`. VM check: `phase3-pending-tests` section 3f.
+  table `intake_metadata` per filed upload and echoed on the receipt. A `release_id` / `project` /
+  `version` sent beside it wins and the build_id is then only a label (owner, 2026-12-21). New
+  reason `metadata_invalid`. VM check: `phase3-pending-tests` section 3f.
 - [ ] **Show the upload metadata in the GUI** (id `EV-INTAKE-META-GUI-1`, from
   `EV-INTAKE-BUILDID-1`). The labels are on the receipt only; the release page's documents list
   does not show them yet.
