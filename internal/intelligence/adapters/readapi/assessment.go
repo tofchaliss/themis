@@ -106,6 +106,8 @@ type assessmentResponse struct {
 			Package string `json:"package"`
 			Version string `json:"version"`
 			Vendor  string `json:"vendor"`
+			// The one advisory Governance chose for what is installed (EDR-VEX-02 D25).
+			Advisory string `json:"advisory"`
 		} `json:"fixes"`
 	} `json:"knowledge"`
 	// The vendor's statements with Themis's determination per release (EDR-VEX-02 D2) — the
@@ -144,7 +146,7 @@ func (c *AssessmentClient) GetAssessment(ctx context.Context, findingID string) 
 	}
 	fixes := make([]domain.AttributedFix, 0, len(body.Knowledge.Fixes))
 	for _, f := range body.Knowledge.Fixes {
-		fixes = append(fixes, domain.AttributedFix{Package: f.Package, Version: f.Version, Vendor: f.Vendor})
+		fixes = append(fixes, domain.AttributedFix{Package: f.Package, Version: f.Version, Vendor: f.Vendor, Advisory: f.Advisory})
 	}
 	statements := make([]domain.VendorStatementView, 0, len(body.VendorStatements))
 	for _, v := range body.VendorStatements {

@@ -188,6 +188,9 @@ type AttributedFix struct {
 	Package string
 	Version string
 	Vendor  string
+	// Advisory is the one advisory Governance chose for what is installed (EDR-VEX-02 D25):
+	// the installed vendor's own first, else Red Hat's. "" when no source named one.
+	Advisory string
 }
 
 // FixLines renders the fix selection for a prompt, one line per build, each naming its
@@ -205,6 +208,9 @@ func (f FaultlineView) FixLines() []string {
 		}
 		if x.Vendor != "" {
 			line += " (built by " + x.Vendor + ")"
+		}
+		if x.Advisory != "" {
+			line += " · advisory " + x.Advisory
 		}
 		out = append(out, line)
 	}

@@ -145,7 +145,7 @@ func TestWatchResolution(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path + "?" + r.URL.RawQuery {
 		case "/api/v1/faultlines?cve=CVE-2026-0001":
-			_, _ = w.Write([]byte(`{"id":"fl-1","cve":"CVE-2026-0001","view":{"fixes":[{"package":"kernel","version":"0:3.el8","ecosystem":"rpm","vendor":"redhat"}]}}`))
+			_, _ = w.Write([]byte(`{"id":"fl-1","cve":"CVE-2026-0001","view":{"fixes":[{"package":"kernel","version":"0:3.el8","ecosystem":"rpm","vendor":"redhat","advisory":"RHSA-2026:0001"}]}}`))
 		case "/api/v1/faultlines?cve=CVE-2026-0404":
 			w.WriteHeader(http.StatusNotFound)
 		case "/api/v1/faultlines?cve=CVE-2026-0500":
@@ -167,7 +167,7 @@ func TestWatchResolution(t *testing.T) {
 	ctx := context.Background()
 
 	card, ok, err := c.FaultlineByCVE(ctx, "CVE-2026-0001")
-	if err != nil || !ok || card.FaultlineID != "fl-1" || len(card.Fixes) != 1 || card.Fixes[0].Package != "kernel" || card.Fixes[0].Vendor != "redhat" {
+	if err != nil || !ok || card.FaultlineID != "fl-1" || len(card.Fixes) != 1 || card.Fixes[0].Package != "kernel" || card.Fixes[0].Vendor != "redhat" || card.Fixes[0].Advisory != "RHSA-2026:0001" {
 		t.Errorf("by cve = %+v ok %v err %v", card, ok, err)
 	}
 	if _, ok, err := c.FaultlineByCVE(ctx, "CVE-2026-0404"); err != nil || ok {

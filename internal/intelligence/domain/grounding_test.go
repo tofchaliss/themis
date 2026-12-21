@@ -389,12 +389,12 @@ func TestFixLinesNameThePackage(t *testing.T) {
 		FixedVersions: []string{"0:2.4.37-65.el8_10.14", "0:1.15.7-10.el8_10.8", "9.9"},
 		Fixes: []AttributedFix{
 			{Package: "httpd", Version: "0:2.4.37-65.el8_10.14", Vendor: "redhat"},
-			{Package: "mod_http2", Version: "0:1.15.7-10.el8_10.8"},
+			{Package: "mod_http2", Version: "0:1.15.7-10.el8_10.8", Advisory: "RLSA-2026:0002"},
 			{Version: "9.9"},
 		},
 	}
 	got := f.FixLines()
-	want := []string{"httpd → 0:2.4.37-65.el8_10.14 (built by redhat)", "mod_http2 → 0:1.15.7-10.el8_10.8", "9.9"}
+	want := []string{"httpd → 0:2.4.37-65.el8_10.14 (built by redhat)", "mod_http2 → 0:1.15.7-10.el8_10.8 · advisory RLSA-2026:0002", "9.9"}
 	if len(got) != len(want) {
 		t.Fatalf("FixLines = %v", got)
 	}
