@@ -96,12 +96,23 @@ function Row({
   );
 }
 
-function Column({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Column({
+  title,
+  hint,
+  tools,
+  children,
+}: {
+  title: string;
+  hint: string;
+  tools?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <Card className="min-w-0">
       <CardHeader className="pb-1">
         <CardTitle>{title}</CardTitle>
         <p className="text-xs text-ink-2">{hint}</p>
+        {tools}
       </CardHeader>
       <CardContent className="flex flex-col gap-1 pt-2">
         {children}
@@ -589,60 +600,6 @@ export function Estate() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Card>
-        <CardContent>
-          <form
-            onSubmit={applyTag}
-            className="flex flex-wrap items-center gap-2"
-          >
-            <label htmlFor="estate-tag" className="text-ink-2">
-              Filter by tag
-            </label>
-            <Input
-              id="estate-tag"
-              className="w-64 font-mono"
-              placeholder="e.g. team:payments"
-              value={tagDraft}
-              onChange={(e) => setTagDraft(e.target.value)}
-              autoComplete="off"
-            />
-            <Button type="submit" variant="outline">
-              Apply
-            </Button>
-            {tag && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setTag("");
-                  setTagDraft("");
-                }}
-              >
-                Clear
-              </Button>
-            )}
-            <span className="text-muted">
-              A release carries its project's and product's tags too.
-            </span>
-          </form>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <label htmlFor="estate-group-by" className="text-ink-2">
-              Show projects
-            </label>
-            <Select id="estate-group-by" className="w-64" value={groupByString(groupBy)} onChange={(e) => pickGroupBy(e.target.value)}>
-              <option value="flat">as one list</option>
-              <option value="name">grouped by name before /</option>
-              {keys.map((k) => (
-                <option key={k} value={`tag:${k}`}>
-                  grouped by tag {k}:
-                </option>
-              ))}
-            </Select>
-            <span className="text-muted">A view only: nothing about a project changes.</span>
-          </div>
-        </CardContent>
-      </Card>
-
       {product && groupBy.kind !== "flat" && projects.data && projects.data.length > 0 && (
         <GroupSeverity product={product} projects={projects.data} by={groupBy} />
       )}
@@ -690,7 +647,66 @@ export function Estate() {
           )}
         </Column>
 
-        <Column title="Projects" hint="Click a project to see its releases.">
+        <Column
+          title="Projects"
+          hint="Click a project to see its releases."
+          tools={
+            // Owner ask 2026-12-21: the tag filter and the grouping live in the Projects card,
+            // small, instead of a card of their own above the columns.
+            <div className="mt-2 flex flex-col gap-1.5 rounded-lg border border-line bg-page p-2 text-xs">
+              <form onSubmit={applyTag} className="flex flex-wrap items-center gap-1.5">
+                <label htmlFor="estate-tag" className="w-20 shrink-0 text-ink-2">
+                  Filter by tag
+                </label>
+                <Input
+                  id="estate-tag"
+                  className="h-7 min-w-0 flex-1 font-mono text-xs"
+                  placeholder="e.g. team:payments"
+                  title="A release carries its project's and product's tags too."
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  autoComplete="off"
+                />
+                <Button type="submit" variant="outline" size="sm">
+                  Apply
+                </Button>
+                {tag && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setTag("");
+                      setTagDraft("");
+                    }}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </form>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label htmlFor="estate-group-by" className="w-20 shrink-0 text-ink-2">
+                  Show projects
+                </label>
+                <Select
+                  id="estate-group-by"
+                  className="h-7 min-w-0 flex-1 text-xs"
+                  title="A view only: nothing about a project changes."
+                  value={groupByString(groupBy)}
+                  onChange={(e) => pickGroupBy(e.target.value)}
+                >
+                  <option value="flat">as one list</option>
+                  <option value="name">grouped by name before /</option>
+                  {keys.map((k) => (
+                    <option key={k} value={`tag:${k}`}>
+                      grouped by tag {k}:
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          }
+        >
           {!product ? (
             <Empty title="Pick a product" />
           ) : projects.isPending ? (

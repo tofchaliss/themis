@@ -483,6 +483,8 @@ projects", and so on); product and project rows have a border, a pointer and a c
 a release's version is an underlined link with an arrow (it opens that release's vulnerabilities),
 and its tags / build profile / rebuild policy open from an outlined "Settings" button. The short ids
 are no longer shown; the full id is in each row's tooltip. GUI only, no API change.
+Same day, owner ask: the tag filter and the "Show projects" grouping moved from their own card
+above the columns into the Projects card, in small type; their explanations moved to tooltips.
 VM check: pull, build, restart `themis@dashboard`, look at Estate.
 
 ## Visual reference
