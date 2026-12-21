@@ -1326,6 +1326,19 @@ three angles, and two of them proposed fixes that would not have worked.
     assessment sweep starts before Knowledge answers; on the VM 16 of 1,058 Findings failed with
     "connection refused" and were assessed on the next run (nothing wrong written). Fix: let the
     first sweep wait (bounded) until Knowledge's read API answers, or retry failed Findings once.
+  - [x] **AI-FIX-DATA-1** (owner report 2026-12-21, defect): the model was given the fix data
+    as a bare list of version strings. No package beside a version, no advisory id, no vendor
+    status, and fixes for other OS versions were left out without a word. Governance's
+    assessment projection already carried `fixes` (package, vendor, version) and
+    `vendor_statements` (status, advisory, fixed build, applicability); the Gateway's read
+    client decoded neither. Fixed: the client decodes both, and `recommend_position` and
+    `explain_vulnerability` print one `package → fix build` line per fix, the vendor statements
+    that apply to the release's own components, and a count of what was left out and why.
+  - [ ] **AI-FIX-DATA-2** (from AI-FIX-DATA-1, open, needs estate evidence): a recommendation
+    quoted an el9 build as the installed version of an el8.10 modular package. Not in the fix
+    selection (it enforces the EL major). Suspect: `affected_ranges` in the prompt is the card's
+    flat cross-world sample, not `RangesFor` the Finding's components. Confirm on the estate
+    from the Finding's assessment projection before changing what Governance sends.
   - [ ] **AI-EXPLAIN-BAND-1** (low): `explain_vulnerability` text called CVSS 7.0 "medium"; in
     CVSS 3.1, 7.0 to 8.9 is "high". Seen on the VM 2026-11-23 (CVE-2023-47038). Ground the band
     word on the stored score band instead of letting the model name it.

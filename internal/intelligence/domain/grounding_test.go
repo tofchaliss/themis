@@ -381,3 +381,72 @@ func TestGroundingHasNoSubject(t *testing.T) {
 		t.Error("no version evidence must be thin but NOT subjectless")
 	}
 }
+
+// AI-FIX-DATA-1 (2026-12-21): the prompt printed bare fix versions, so a model could not tell
+// one package's build from another's. Each line now names its package.
+func TestFixLinesNameThePackage(t *testing.T) {
+	f := FaultlineView{
+		FixedVersions: []string{"0:2.4.37-65.el8_10.14", "0:1.15.7-10.el8_10.8", "9.9"},
+		Fixes: []AttributedFix{
+			{Package: "httpd", Version: "0:2.4.37-65.el8_10.14", Vendor: "redhat"},
+			{Package: "mod_http2", Version: "0:1.15.7-10.el8_10.8"},
+			{Version: "9.9"},
+		},
+	}
+	got := f.FixLines()
+	want := []string{"httpd → 0:2.4.37-65.el8_10.14 (built by redhat)", "mod_http2 → 0:1.15.7-10.el8_10.8", "9.9"}
+	if len(got) != len(want) {
+		t.Fatalf("FixLines = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+	// An older projection with only the bare versions keeps them rather than losing the fix.
+	bare := FaultlineView{FixedVersions: []string{"1.2.3"}}.FixLines()
+	if len(bare) != 1 || bare[0] != "1.2.3" {
+		t.Errorf("bare fallback = %v", bare)
+	}
+	if len((FaultlineView{}).FixLines()) != 0 {
+		t.Error("no fixes must render no lines")
+	}
+}
+
+// The vendor's statement about THIS release's component is shown with its advisory and build;
+// statements about another product version or package are counted, never silently dropped.
+func TestVendorStatementLines(t *testing.T) {
+	if got := (FindingAssessment{}).VendorStatementLines(); len(got) != 0 {
+		t.Fatalf("no statements must render nothing, got %v", got)
+	}
+	p := FindingAssessment{VendorStatements: []VendorStatementView{
+		{Package: "httpd", Status: "fixed", Advisory: "RHSA-2026:0001", FixedVersion: "0:2.4.37-65.el8_10.14", Applicability: "applicable", CoversComponent: true},
+		{Package: "httpd", Status: "not_affected", Justification: "code not present", Applicability: "applicable", CoversComponent: true},
+		{Package: "httpd", Status: "fixed", Advisory: "RHSA-2026:0002", Applicability: "not_applicable", CoversComponent: true},
+		{Package: "nginx", Status: "affected", Applicability: "applicable"},
+	}}
+	got := p.VendorStatementLines()
+	want := []string{
+		"httpd — vendor status: fixed · advisory RHSA-2026:0001 · fixed build 0:2.4.37-65.el8_10.14",
+		"httpd — vendor status: not_affected · vendor reason: code not present",
+		"(2 further vendor statement(s) exist for OTHER product versions or OTHER packages — they say nothing about this release's components)",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("lines = %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+
+	// A module advisory can state hundreds of packages: the prompt is bounded, and says so.
+	var many FindingAssessment
+	for i := 0; i < maxVendorStatementLines+3; i++ {
+		many.VendorStatements = append(many.VendorStatements, VendorStatementView{Package: "p", Status: "affected", Applicability: "applicable", CoversComponent: true})
+	}
+	lines := many.VendorStatementLines()
+	if len(lines) != maxVendorStatementLines+1 || lines[maxVendorStatementLines] != "(3 more statement(s) for this release's components not shown)" {
+		t.Errorf("bounded lines = %d, last %q", len(lines), lines[len(lines)-1])
+	}
+}
