@@ -184,7 +184,8 @@ paths:
           in: query
           description: >-
             With `project` and `version`, names the release by its triple — resolved
-            READ-ONLY (D7). Intake never creates Registry identity.
+            READ-ONLY (D7). Intake never creates a Product. With a routing `build_id`
+            (`project:image:tag`, B8) this is the only name the caller still sends.
           schema:
             type: string
         - name: project
@@ -202,7 +203,8 @@ paths:
             the Release instead of refusing an unknown version (EDR-INTAKE-01 B2).
             Rejected alongside `release_id` (`create_release_conflict`) and with an
             incomplete triple (`incomplete_release_triple`). Products and Projects
-            are still resolved read-only — intake creates versions, never identity.
+            are resolved read-only here; only a routing `build_id` (B8) may also
+            create a missing Project, and nothing ever creates a Product.
           schema:
             type: boolean
         - name: allow_without_sbom
@@ -253,14 +255,36 @@ paths:
           in: query
           description: >-
             Which pipeline run produced this document — stored as artifact provenance
-            and echoed on the receipt (EDR-INTAKE-01 B5). Deliberately inert: nothing
-            reads it for dedup, correlation or current-SBOM selection. The bound is
-            256 **Unicode code points**, not bytes, so the spec and the code count the
-            same thing; over the bound or not valid UTF-8 is `build_id_invalid`,
-            refused and never truncated.
+            and echoed on the receipt (EDR-INTAKE-01 B5). The bound is 256 **Unicode
+            code points**, not bytes, so the spec and the code count the same thing;
+            over the bound or not valid UTF-8 is `build_id_invalid`, refused and never
+            truncated.
+
+
+            **Routing build_id (B8, 2026-12-16).** A value WITH `:` names where the
+            upload is filed: it must be exactly `project:image:tag` (three non-empty
+            parts, no `/` in the first two, otherwise `build_id_invalid`). The upload
+            is filed under the Project `project/image` and the Release `tag` of the
+            `product` sent with the request; the Project and the Release are created
+            when missing (the Product never is). When `release_id`, `project` or
+            `version` is also sent, that place wins and the build_id is only a
+            label, never compared; no `product` is `incomplete_release_triple`. A value WITHOUT `:` is inert
+            provenance, as before.
           schema:
             type: string
             maxLength: 256
+        - name: metadata
+          in: query
+          description: >-
+            Key:value labels from the pipeline (EDR-INTAKE-01 B9): ONE JSON object
+            whose values are strings, URL-encoded, for example
+            `{"job":"image-build","git_ref":"abc123"}`. Saved apart from the document,
+            beside the upload it came with (table `intake_metadata`), and echoed on the
+            receipt. Labelling only: nothing in Themis decides anything from it. At
+            most 8 KiB, 64 keys, keys up to 128 and values up to 1024 characters;
+            otherwise `metadata_invalid`, refused and never trimmed.
+          schema:
+            type: string
         - name: Idempotency-Key
           in: header
           description: >-
@@ -556,8 +580,9 @@ components:
         fire, and a closed enum with a dead value is worse than no value (D6).
 
 
-        The last four are the 2026-10-12 amendment's (B2/B4/B5 and its status-code
-        table), appended so no existing value moves.
+        The four after `unauthorized` are the 2026-10-12 amendment's (B2/B4/B5 and
+        its status-code table), and the last two the 2026-12-16 amendment's (B8
+        routing build_id, B9 upload metadata), appended so no existing value moves.
       enum:
         - unknown_release
         - no_inventory_for_release
@@ -579,6 +604,7 @@ components:
         - incomplete_release_triple
         - ambiguous_name
         - build_id_invalid
+        - metadata_invalid
     ReceiptStatus:
       type: string
       description: >-
@@ -670,6 +696,13 @@ components:
             and the evidence row records what was filed, so on a byte-identical retry
             — which dedups and keeps the FIRST upload's provenance — the two differ by
             design.
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            The `metadata` labels this attempt submitted (B9), when it sent any and
+            the upload was filed. Kept in their own table, beside the upload.
         created_at:
           type: string
           format: date-time

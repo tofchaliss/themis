@@ -14,6 +14,10 @@ package architecture
 // reach for. The registry's own `UpsertRelease` verb therefore lives on an unexported
 // interface inside the adapter: a write the package cannot offer anyone is not a second
 // write, and anything that re-exported it would be caught here.
+//
+// B8 (owner, 2026-12-16) widens the bound by exactly one named write — find or create a
+// PROJECT under an existing product, for a routing build_id (`project:image:tag`) — and
+// this test is where that widening is recorded. A product verb is still refused.
 
 import (
 	"go/types"
@@ -44,67 +48,67 @@ var seamReads = map[string]bool{
 	"Resolve":            true, // the resolver's own read-only answer
 }
 
-// theOneWrite is the single write the seam may expose, by name. ONE name, not two: the
-// registry's `UpsertRelease` verb is reachable only through an unexported interface
-// inside the adapter, so the exported surface offers exactly this method and nothing
-// else that could write. Anything else is a second write and fails this test.
-const theOneWrite = "FindOrCreateRelease"
-
-// writeShape is what that operation looks like, pinned so a widening cannot arrive as
-// an extra parameter on the method that already exists: a project id and a version in,
-// an id and the `created` answer out. A fourth parameter would be the beginning of
-// "create whatever is missing", which is the decision D7 refused.
-var writeShape = struct{ params, results []string }{
-	params:  []string{"context.Context", "string", "string"},
-	results: []string{"string", "bool", "error"},
+// theWrites are the writes the seam may expose, by name, each with its pinned shape.
+// EDR-INTAKE-01 B2 allowed ONE (find or create a version under an existing project);
+// B8 (owner, 2026-12-16) added ONE more, visibly here: find or create a PROJECT under an
+// existing product, for a routing build_id (`project:image:tag`). There is still no
+// product verb, so a typo in a product name stays a refusal. Anything else is a third
+// write and fails this test; a widening of either shape (a fourth parameter would be
+// the beginning of "create whatever is missing") fails it too.
+var theWrites = map[string]struct{ params, results []string }{
+	"FindOrCreateRelease": {params: []string{"context.Context", "string", "string"}, results: []string{"string", "bool", "error"}},
+	"FindOrCreateProject": {params: []string{"context.Context", "string", "string"}, results: []string{"string", "bool", "error"}},
 }
+
+// theOneWrite names the B2 write in messages of the import test below.
+const theOneWrite = "FindOrCreateRelease"
 
 func TestEvidenceRegistrySeamExposesOneWrite(t *testing.T) {
 	pkgs := loadTyped(t, evidenceApp, evidenceSubjectRef)
 
-	// 1. The port itself: ONE method, and no product or project verb to reach for.
+	// 1. The port itself: exactly the named writes, and no product verb to reach for.
 	port := lookupInterface(t, pkgs[evidenceApp], "ReleaseProvisioner")
-	if n := port.NumMethods(); n != 1 {
-		t.Fatalf("app.ReleaseProvisioner has %d methods, want exactly 1 — the interface's shape IS B2's bound", n)
+	if n := port.NumMethods(); n != len(theWrites) {
+		t.Fatalf("app.ReleaseProvisioner has %d methods, want exactly %d — the interface's shape IS B2/B8's bound", n, len(theWrites))
 	}
-	if got := port.Method(0).Name(); got != theOneWrite {
-		t.Errorf("the one write is %q, want %s", got, theOneWrite)
+	for i := 0; i < port.NumMethods(); i++ {
+		if _, ok := theWrites[port.Method(i).Name()]; !ok {
+			t.Errorf("app.ReleaseProvisioner has %q, which is not one of the named writes", port.Method(i).Name())
+		}
 	}
 
-	// 2. The seam: every method it EXPOSES is one of the named reads, or that one
-	// write — under that one name, because a second name for the same operation is a
-	// second thing a future caller can reach for.
+	// 2. The seam: every method it EXPOSES is one of the named reads, or one of the
+	// named writes — under those names, because a second name for the same operation is
+	// a second thing a future caller can reach for.
 	var writes []string
 	for name, m := range exportedMethods(t, pkgs[evidenceSubjectRef]) {
 		method := strings.SplitN(name, ".", 2)[1]
 		if seamReads[method] {
 			continue
 		}
-		if method != theOneWrite {
-			t.Errorf("%s is neither one of the seam's documented reads nor its one write (%s); "+
-				"a second write into Registry is a decision, not an implementation detail (EDR-INTAKE-01 B2)", name, theOneWrite)
+		want, ok := theWrites[method]
+		if !ok {
+			t.Errorf("%s is neither one of the seam's documented reads nor one of its named writes; "+
+				"another write into Registry is a decision, not an implementation detail (EDR-INTAKE-01 B2, B8)", name)
 			continue
 		}
 		writes = append(writes, name)
-		if got, want := signatureShape(m.Type()), writeShape; got.params != nil &&
+		if got := signatureShape(m.Type()); got.params != nil &&
 			(strings.Join(got.params, ",") != strings.Join(want.params, ",") ||
 				strings.Join(got.results, ",") != strings.Join(want.results, ",")) {
-			t.Errorf("%s takes (%s) and returns (%s), want (%s) -> (%s) — it may create a version under an existing project and nothing more",
+			t.Errorf("%s takes (%s) and returns (%s), want (%s) -> (%s)",
 				name, strings.Join(got.params, ", "), strings.Join(got.results, ", "),
 				strings.Join(want.params, ", "), strings.Join(want.results, ", "))
 		}
-		for _, forbidden := range []string{"Product", "Project"} {
-			if strings.Contains(method, forbidden) {
-				t.Errorf("%s names %s: intake creates the version only, under identity a human already registered", name, forbidden)
-			}
+		if strings.Contains(method, "Product") {
+			t.Errorf("%s names Product: intake never creates a product, which stays human-owned", name)
 		}
 	}
 	sort.Strings(writes)
-	// Exactly one, counted: zero would mean the seam lost its write, and more than one
-	// means two exported types can each write into Registry — which is the shape this
-	// test exists to refuse, whatever the second one is called.
-	if len(writes) != 1 {
-		t.Errorf("the seam's exported write surface is %v, want exactly one method (%s)", writes, theOneWrite)
+	// Counted: fewer means the seam lost a write, more means two exported types can
+	// each write into Registry — which is the shape this test exists to refuse.
+	if len(writes) != len(theWrites) {
+		t.Errorf("the seam's exported write surface is %v, want exactly the named writes", writes)
 	}
 	t.Logf("the seam's write surface: %v", writes)
 }

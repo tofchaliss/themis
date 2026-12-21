@@ -105,6 +105,10 @@ type ResolveRequest struct {
 	// the version as still to be created ([Resolution.ToCreate]) instead of refusing
 	// it, while the find-or-create itself happens after every border check.
 	CreateRelease bool
+	// CreateProject is set by a routing `build_id` (B8) and nothing else: an ABSENT
+	// project under a Product that resolved (and that the caller is authorized for) is
+	// then answered "to be created" instead of refused. The Product is never created.
+	CreateProject bool
 	// Authorize is the caller's product confinement, or NIL when there is none —
 	// which is the posture of an `admin` key and of an auth-disabled node (B3). The
 	// edge decides which of the two applies, because it is the only ring that may
@@ -134,6 +138,17 @@ type Resolution struct {
 	// step 8. They are set exactly when ReleaseID is empty.
 	ProjectID string
 	Version   string
+	// ProductID and ProjectName name a PROJECT still to be created (B8), set exactly
+	// when a routing build_id named a project that is not registered: ProjectID is then
+	// empty, and step 7 creates the project before the version.
+	ProductID   string
+	ProjectName string
+}
+
+// ProjectToCreate reports whether resolution ended on a project that does not exist yet
+// (B8). Derived, like [Resolution.ToCreate], so it cannot disagree with the ids.
+func (r Resolution) ProjectToCreate() bool {
+	return r.ReleaseID == "" && r.ProjectID == "" && r.ProjectName != ""
 }
 
 // ToCreate reports whether resolution ended on a version that does not exist yet.
@@ -187,8 +202,15 @@ type ReleaseResolver interface {
 // a receipt's `created` is about the EVIDENCE (D9). It is in the signature because
 // find-or-create states it, and the app discards it deliberately rather than by
 // oversight.
+//
+// B8 (owner, 2026-12-16) widens the bound by ONE verb, visibly: a routing `build_id`
+// (`project:image:tag`) may name a Project that is not registered yet, and the owner
+// asked that it be created. The Product is still never created, so a typo in a product
+// name is still a refusal; a typo in a project name inside a build_id now makes a new
+// project, which is the cost the owner accepted for one-step pipeline uploads.
 type ReleaseProvisioner interface {
 	FindOrCreateRelease(ctx context.Context, projectID, version string) (id string, created bool, err error)
+	FindOrCreateProject(ctx context.Context, productID, name string) (id string, created bool, err error)
 }
 
 // InventoryReader answers D6's precondition: does an Evidence document of

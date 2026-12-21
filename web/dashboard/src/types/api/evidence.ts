@@ -218,10 +218,10 @@ export interface components {
          *
          *     There is deliberately no `inventory_not_ready`: Evidence has no window in which it holds an SBOM whose inventory is pending, so the value could never fire, and a closed enum with a dead value is worse than no value (D6).
          *
-         *     The last four are the 2026-10-12 amendment's (B2/B4/B5 and its status-code table), appended so no existing value moves.
+         *     The four after `unauthorized` are the 2026-10-12 amendment's (B2/B4/B5 and its status-code table), and the last two the 2026-12-16 amendment's (B8 routing build_id, B9 upload metadata), appended so no existing value moves.
          * @enum {string}
          */
-        RejectReason: "unknown_release" | "no_inventory_for_release" | "unrecognised_format" | "declared_format_mismatch" | "malformed_body" | "source_invalid" | "schema_invalid" | "empty_report" | "observed_at_underivable" | "observed_at_invalid" | "conversion_failed" | "checksum_mismatch" | "duplicate_other_release" | "payload_too_large" | "too_many_records" | "unauthorized" | "create_release_conflict" | "incomplete_release_triple" | "ambiguous_name" | "build_id_invalid";
+        RejectReason: "unknown_release" | "no_inventory_for_release" | "unrecognised_format" | "declared_format_mismatch" | "malformed_body" | "source_invalid" | "schema_invalid" | "empty_report" | "observed_at_underivable" | "observed_at_invalid" | "conversion_failed" | "checksum_mismatch" | "duplicate_other_release" | "payload_too_large" | "too_many_records" | "unauthorized" | "create_release_conflict" | "incomplete_release_triple" | "ambiguous_name" | "build_id_invalid" | "metadata_invalid";
         /**
          * @description Where one intake attempt has got to (D9). The ladder is forward-only and its three terminals are `filed`, `rejected` and `failed`.
          * @enum {string}
@@ -265,6 +265,10 @@ export interface components {
             converted_by?: string;
             /** @description The `build_id` THIS attempt submitted (B5). A receipt records an attempt and the evidence row records what was filed, so on a byte-identical retry — which dedups and keeps the FIRST upload's provenance — the two differ by design. */
             build_id?: string;
+            /** @description The `metadata` labels this attempt submitted (B9), when it sent any and the upload was filed. Kept in their own table, beside the upload. */
+            metadata?: {
+                [key: string]: string;
+            };
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
@@ -484,11 +488,11 @@ export interface operations {
             query?: {
                 /** @description The release this document is about, named directly. Wins over the triple. */
                 release_id?: string;
-                /** @description With `project` and `version`, names the release by its triple — resolved READ-ONLY (D7). Intake never creates Registry identity. */
+                /** @description With `project` and `version`, names the release by its triple — resolved READ-ONLY (D7). Intake never creates a Product. With a routing `build_id` (`project:image:tag`, B8) this is the only name the caller still sends. */
                 product?: string;
                 project?: string;
                 version?: string;
-                /** @description With the WHOLE triple (`product`, `project`, `version`), find-or-create the Release instead of refusing an unknown version (EDR-INTAKE-01 B2). Rejected alongside `release_id` (`create_release_conflict`) and with an incomplete triple (`incomplete_release_triple`). Products and Projects are still resolved read-only — intake creates versions, never identity. */
+                /** @description With the WHOLE triple (`product`, `project`, `version`), find-or-create the Release instead of refusing an unknown version (EDR-INTAKE-01 B2). Rejected alongside `release_id` (`create_release_conflict`) and with an incomplete triple (`incomplete_release_triple`). Products and Projects are resolved read-only here; only a routing `build_id` (B8) may also create a missing Project, and nothing ever creates a Product. */
                 create_release?: boolean;
                 /** @description D6's deliberate override: file a vulnerability report for a release with no SBOM-derived inventory. Recorded in provenance, so a release in that state says so. */
                 allow_without_sbom?: boolean;
@@ -501,8 +505,14 @@ export interface operations {
                 /** @description Who produced the document — labeling only, never authority. */
                 provenance_source?: string;
                 provenance_image_digest?: string;
-                /** @description Which pipeline run produced this document — stored as artifact provenance and echoed on the receipt (EDR-INTAKE-01 B5). Deliberately inert: nothing reads it for dedup, correlation or current-SBOM selection. The bound is 256 **Unicode code points**, not bytes, so the spec and the code count the same thing; over the bound or not valid UTF-8 is `build_id_invalid`, refused and never truncated. */
+                /**
+                 * @description Which pipeline run produced this document — stored as artifact provenance and echoed on the receipt (EDR-INTAKE-01 B5). The bound is 256 **Unicode code points**, not bytes, so the spec and the code count the same thing; over the bound or not valid UTF-8 is `build_id_invalid`, refused and never truncated.
+                 *
+                 *     **Routing build_id (B8, 2026-12-16).** A value WITH `:` names where the upload is filed: it must be exactly `project:image:tag` (three non-empty parts, no `/` in the first two, otherwise `build_id_invalid`). The upload is filed under the Project `project/image` and the Release `tag` of the `product` sent with the request; the Project and the Release are created when missing (the Product never is). When `release_id`, `project` or `version` is also sent, that place wins and the build_id is only a label, never compared; no `product` is `incomplete_release_triple`. A value WITHOUT `:` is inert provenance, as before.
+                 */
                 build_id?: string;
+                /** @description Key:value labels from the pipeline (EDR-INTAKE-01 B9): ONE JSON object whose values are strings, URL-encoded, for example `{"job":"image-build","git_ref":"abc123"}`. Saved apart from the document, beside the upload it came with (table `intake_metadata`), and echoed on the receipt. Labelling only: nothing in Themis decides anything from it. At most 8 KiB, 64 keys, keys up to 128 and values up to 1024 characters; otherwise `metadata_invalid`, refused and never trimmed. */
+                metadata?: string;
             };
             header?: {
                 /** @description Client-asserted retry identity (D12). The same key within the receipt TTL returns the ORIGINAL receipt instead of starting new work. */

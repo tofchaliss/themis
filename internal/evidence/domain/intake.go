@@ -88,6 +88,12 @@ const (
 	// not valid UTF-8 after decoding. Refused by name, never truncated: a provenance
 	// value we silently altered is not the value the caller recorded.
 	ReasonBuildIDInvalid RejectReason = "build_id_invalid"
+
+	// The 2026-12-16 amendment's one (B9), appended so no existing reason moves.
+
+	// ReasonMetadataInvalid — B9: the `metadata` parameter is not a JSON object of
+	// string values, or is over one of its bounds. Refused by name, never trimmed.
+	ReasonMetadataInvalid RejectReason = "metadata_invalid"
 )
 
 // AllRejectReasons returns the closed taxonomy, in D11's order followed by the
@@ -125,6 +131,7 @@ func AllRejectReasons() []RejectReason {
 		ReasonIncompleteReleaseTriple,
 		ReasonAmbiguousName,
 		ReasonBuildIDInvalid,
+		ReasonMetadataInvalid,
 	}
 }
 

@@ -1483,3 +1483,61 @@ two the design note proposed: with H2's `generic` purl there is no cpe-only clas
 **Yield on the real export (host 1):** components 1249 → 1253 (Tomcat `generic`, three JARs
 with Maven purls); findings from the report 0 → 9 (Tomcat, class C), still 0 class B; phantom
 components 0 — the 181 unmarked `/usr` paths abstained.
+
+## Amendment 2026-12-16 — B8 routing `build_id`, B9 upload metadata (owner)
+
+**Ask (owner, 2026-12-15, held, then answered 2026-12-16).** A pipeline should say WHERE an
+upload goes with one value it already has, the build id written `project:image:tag`, and should
+be able to send its own key:value labels with the upload. If the project is not registered,
+Themis creates it. The labels are saved as separate metadata, per upload. The same rule holds for
+SBOM and scanner-report uploads.
+
+### B8 — A `build_id` with `:` names where the upload is filed
+
+- **Form.** Exactly three non-empty parts split on `:`: `project:image:tag`. The owner fixed `:`
+  as the delimiter because no name part contains it. No blanks around a part, and no `/` in the
+  first two (a `/` there would make the project name split two ways). Any other value WITH a `:`
+  is `400 build_id_invalid` — refused rather than half-used. A value WITHOUT `:` is inert
+  provenance exactly as B5 says, so every existing caller is unchanged.
+- **Meaning.** The upload is filed under the Project **`project/image`** (the shape the estate's
+  projects already have) and the Release **`tag`**, under the Product named by `product`. The
+  Product is not in the build id and is never created; no `product` is
+  `400 incomplete_release_triple`.
+- **Find-or-create.** The routing build id turns on `create_release` and, new here, the create of
+  an absent **Project** under a Product that resolved and that the key is authorized for (B3's
+  order is unchanged: the product is authorized before the project is read). The project is
+  created at the same late step as the version (B7's step 8), immediately before it, so a refused
+  upload still creates nothing.
+- **The caller's place wins (owner, 2026-12-21; replaces the first draft's `build_id_conflict`).**
+  When the request also sends `release_id`, `project` or `version`, that place is used and the
+  build id is only the label an admin reads: it is not parsed for routing and never compared with
+  the caller's names. The first draft refused such an upload as `build_id_conflict`; the owner
+  struck that before merge, because a Jenkins job's own project name need not match the build id
+  and the refusal would turn away good uploads. The reason was removed from the taxonomy (it never
+  shipped).
+- **The seam widens by one named write.** D7/B2 bounded Evidence's write into Registry to one
+  verb, find-or-create a version. B8 adds exactly one more, `FindOrCreateProject` (Registry's own
+  `UpsertProject`), and `tests/architecture/evidence_subjectref_write_test.go` now pins both by
+  name and shape. There is still no product verb. **Cost accepted by the owner:** a typo in the
+  project or image part of a build id makes a new project instead of a refusal; the project merge
+  (Registry) is the repair.
+- The build id is still stored as provenance and echoed on the receipt, as before.
+
+### B9 — `metadata`: the pipeline's labels, kept apart
+
+- **Form.** Query parameter `metadata`: ONE JSON object whose values are strings, URL-encoded.
+  Bounds: 8 KiB, 64 keys, keys up to 128 and values up to 1024 characters, valid UTF-8, no empty
+  key. Anything else is `400 metadata_invalid` (new reason), checked with the other parameters
+  before the body is read, and never trimmed.
+- **Where it lives.** Its own Evidence table `intake_metadata` (migration 000008): intake id,
+  evidence id, release id, build id, the labels (JSONB), recorded at. Written once the attempt is
+  FILED (inline or by the overflow worker), one row per attempt, idempotent on the intake id. It
+  is not on the evidence row, because a byte-identical re-upload dedups onto the first document
+  and each upload's labels must survive; and not on the receipt, because receipts are purged
+  after their retention.
+- **Read.** Echoed on the receipt (`metadata`), and `GET /intake/{id}` reads it back from the
+  table. A label write that fails is logged and does not unfile the document.
+- **Labelling only.** Nothing in Themis decides anything from the labels.
+
+**Not done (backlog `EV-INTAKE-META-GUI-1`, `EV-INTAKE-META-READ-1`):** no GUI view of the labels
+yet, and no read of them by release or by document beyond the receipt.

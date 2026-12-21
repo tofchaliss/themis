@@ -323,6 +323,21 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
   and names only the Red Hat fix build. The drawer's AI decision box reads "not asked: no
   carrier" (its one component is scope-class, EDR-ATTRIBUTION-01 D12), as designed.
 
+## Section 3f — upload by routing build_id, with metadata (EV-INTAKE-BUILDID-1)
+
+- [ ] B.1 VM: pull, build, restart `themis@evidence`; evidence migration 8 applied
+  (`intake_metadata` exists).
+- [ ] B.2 VM: an SBOM upload with `product=<P>&build_id=<project>:<image>:<tag>` and a
+  `metadata` object for a project that does not exist yet answers `201`; Registry now holds the
+  project `<project>/<image>` with release `<tag>`; the receipt echoes the metadata and
+  `intake_metadata` holds one row for it.
+- [ ] B.3 VM: the same upload again answers `200` (dedup), creates no second project or release,
+  and saves its own metadata row.
+- [ ] B.4 VM: a scanner report with the same `build_id` files under the same release.
+- [ ] B.5 VM: refusals: `build_id=a:b` -> `400 build_id_invalid`; `metadata={"a":1}` ->
+  `400 metadata_invalid`; none creates anything. A routing build_id beside `release_id` files
+  under that release and keeps the build_id as a label only.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

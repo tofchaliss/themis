@@ -7,7 +7,7 @@
 // also be folded into groups, by the name before "/" or by a tag key, each group with one
 // severity pie that opens its list (EDR-GUI-02 D17); flat is the default.
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BuildConnectionEditor } from "@/components/build-connection";
 import { BuildProfileEditor } from "@/components/build-profile";
@@ -73,32 +73,37 @@ function Row({
   id?: string;
 }) {
   return (
+    // A row is a button that opens the next column. It must LOOK like one to a
+    // first-time reader (owner ask 2026-12-21): a border, a pointer and a
+    // chevron at the right. The short id used to sit at the right and read as
+    // the thing to click; it now lives in the tooltip only.
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      title={id ? `Open · id ${id}` : "Open"}
       className={cn(
-        "flex w-full flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-2 text-left hover:bg-hover",
-        active && "bg-accent-soft text-accent hover:bg-accent-soft",
+        "group flex w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-lg border border-line px-2.5 py-2 text-left hover:border-accent hover:bg-hover",
+        active && "border-accent bg-accent-soft text-accent hover:bg-accent-soft",
       )}
     >
       {children}
-      {id && (
-        <span className="ml-auto font-mono text-[11px] text-muted">
-          {id.slice(0, 8)}
-        </span>
-      )}
+      <ChevronRight
+        aria-hidden
+        className={cn("ml-auto size-4 shrink-0 text-ink-2 group-hover:text-accent", active && "text-accent")}
+      />
     </button>
   );
 }
 
-function Column({ title, children }: { title: string; children: ReactNode }) {
+function Column({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   return (
     <Card className="min-w-0">
       <CardHeader className="pb-1">
         <CardTitle>{title}</CardTitle>
+        <p className="text-xs text-ink-2">{hint}</p>
       </CardHeader>
-      <CardContent className="flex flex-col gap-0.5 pt-2">
+      <CardContent className="flex flex-col gap-1 pt-2">
         {children}
       </CardContent>
     </Card>
@@ -643,7 +648,7 @@ export function Estate() {
       )}
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Column title="Products">
+        <Column title="Products" hint="Click a product to see its projects.">
           {products.isPending ? (
             <Loading what="products" />
           ) : products.isError ? (
@@ -685,7 +690,7 @@ export function Estate() {
           )}
         </Column>
 
-        <Column title="Projects">
+        <Column title="Projects" hint="Click a project to see its releases.">
           {!product ? (
             <Empty title="Pick a product" />
           ) : projects.isPending ? (
@@ -721,7 +726,7 @@ export function Estate() {
           )}
         </Column>
 
-        <Column title="Releases">
+        <Column title="Releases" hint="Click a version to open its vulnerabilities.">
           {!project ? (
             <Empty title="Pick a project" />
           ) : releases.isPending ? (
@@ -736,19 +741,25 @@ export function Estate() {
             releases.data.map((r) => (
               <div
                 key={r.id}
-                className="flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-2 hover:bg-hover"
+                title={`id ${r.id ?? ""}`}
+                className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line px-2.5 py-2"
               >
                 <a
-                  className="flex items-center gap-1 font-medium text-ink hover:text-accent"
+                  className="flex items-center gap-1 font-medium text-accent underline underline-offset-2 hover:no-underline"
                   href={releaseHash(r.id ?? "", r.version)}
-                  title="Open this release's posture"
+                  title="Open this release's vulnerabilities"
                 >
                   v{r.version}
+                  <ArrowRight aria-hidden className="size-3.5" />
                 </a>
                 <Tags tags={r.tags} />
-                <button
+                <Button
                   type="button"
-                  className="text-xs text-ink-2 hover:text-accent"
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto"
+                  aria-label="tags, build profile, rebuild policy…"
+                  title="Tags, build profile, rebuild policy"
                   onClick={() =>
                     setTarget({
                       kind: "release",
@@ -757,11 +768,9 @@ export function Estate() {
                     })
                   }
                 >
-                  tags, build profile, rebuild policy…
-                </button>
-                <span className="ml-auto font-mono text-[11px] text-muted">
-                  {(r.id ?? "").slice(0, 8)}
-                </span>
+                  <Settings2 aria-hidden className="size-3.5" />
+                  Settings
+                </Button>
               </div>
             ))
           )}

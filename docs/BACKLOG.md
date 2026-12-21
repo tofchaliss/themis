@@ -1866,6 +1866,19 @@ baseline is "the immediately-previous SBOM of the SAME Release, by upload order"
 accumulates its SBOMs is the precondition for the rebuild loop meaning anything. Keeping history is
 right; what is missing is what the newest history *means* for the Findings the older history opened.
 
+- [x] **Upload by `build_id` `project:image:tag`, with pipeline metadata** (id `EV-INTAKE-BUILDID-1`,
+  owner ask 2026-12-15, answered 2026-12-16). **Built** (EDR-INTAKE-01 B8, B9): a `build_id` with
+  `:` names the Project `project/image` and the Release `tag` under the request's `product`, both
+  found or created (the Product never); `metadata` (one JSON object of strings) is saved in its own
+  table `intake_metadata` per filed upload and echoed on the receipt. A `release_id` / `project` /
+  `version` sent beside it wins and the build_id is then only a label (owner, 2026-12-21). New
+  reason `metadata_invalid`. VM check: `phase3-pending-tests` section 3f.
+- [ ] **Show the upload metadata in the GUI** (id `EV-INTAKE-META-GUI-1`, from
+  `EV-INTAKE-BUILDID-1`). The labels are on the receipt only; the release page's documents list
+  does not show them yet.
+- [ ] **Read the upload metadata by release or document** (id `EV-INTAKE-META-READ-1`, from
+  `EV-INTAKE-BUILDID-1`). Only `GET /intake/{id}` returns them today; a read by release or by
+  evidence id needs an API route.
 - [ ] **Withdraw a wrong SBOM upload: follow-ups** (id `EV-WITHDRAW-1`). The withdraw action
   landed 2026-12-09 (EDR-EVIDENCE-01 D11). Open: (1) withdraw a VEX or scanner report too;
   (2) Governance metrics and the upload-findings read do not hide withdrawn Findings yet;

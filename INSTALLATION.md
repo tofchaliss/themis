@@ -812,7 +812,29 @@ Or let the helper script do request 1 — `-c` is `create_release=true` and `-b`
 # it prints RELEASE_ID=<the id intake created-or-found>, read off the receipt
 ```
 
-**`build_id` is provenance, and nothing reads it (B5).** At most **256 Unicode code points** and valid UTF-8;
+**One value says where it goes: a routing `build_id` (B8, 2026-12-16).** A pipeline that knows its build as
+`project:image:tag` can send just that, plus the product. The upload is filed under the Project
+`project/image` and the Release `tag`, and both are created when missing (the Product never is). Its own
+key:value labels go in `metadata`, one URL-encoded JSON object of strings, saved apart from the document
+(table `intake_metadata`) and echoed on the receipt (B9):
+
+```sh
+# the product a human owns, the build as project:image:tag, and the pipeline's own labels
+export P=acme BID="web:api-server:R20.1.0"
+export MD=$(jq -rn --arg job "$JOB_NAME" --arg run "$BUILD_NUMBER" '{job:$job, run:$run} | @uri')
+
+# SBOM first, then the scanner report with the same build_id (B1's order still holds)
+curl -s --fail-with-body -X POST \
+  "http://localhost:8081/api/v1/intake?product=$P&build_id=$BID&metadata=$MD" \
+  -H 'Content-Type: application/json' -H "X-API-Key: $THEMIS_API_KEY" \
+  --data-binary @sbom.cdx.json | jq '{status, reason, detail, release_id, build_id, metadata}'
+```
+
+A `build_id` with `:` that is not exactly three non-empty parts is `400 build_id_invalid`; bad `metadata` is
+`400 metadata_invalid`. When the request also sends `release_id`, `project` or `version`, that place wins and
+the `build_id` is only a label (it is never compared with them, so a Jenkins project name may differ).
+
+**A `build_id` WITHOUT `:` is provenance, and nothing reads it (B5).** At most **256 Unicode code points** and valid UTF-8;
 over that it is refused by name (`400 build_id_invalid`) and **never truncated**. It is stored on the evidence
 row and echoed on the receipt, and it takes no part in dedup, correlation or current-SBOM selection. One
 consequence to expect rather than report as a bug: a byte-identical re-upload **dedups** and the filed document

@@ -55,6 +55,14 @@ type ReceiptStore interface {
 	FailStaleNonTerminalReceipts(ctx context.Context, olderThan time.Time, detail string) (int, error)
 }
 
+// MetadataStore keeps the labels a filed upload came with (EDR-INTAKE-01 B9), in their
+// own table. Optional: a receipt store that does not implement it (a test fake) simply
+// keeps no labels. Satisfied by *store.Store.
+type MetadataStore interface {
+	SaveIntakeMetadata(ctx context.Context, m store.IntakeMetadata) error
+	IntakeMetadataFor(ctx context.Context, intakeID string) (map[string]string, error)
+}
+
 // InventoryCounter reads a filed document's canonical inventory, so a receipt for an
 // SBOM can report how many components it actually carries. Satisfied by
 // *app.EvidenceService.
@@ -174,6 +182,15 @@ func (i *Intake) read(w http.ResponseWriter, r *http.Request, intakeID string) {
 		writeReadError(w, err)
 		return
 	}
+	if md, ok := i.receipts.(MetadataStore); ok {
+		// The labels are not a receipt column (B9). A read that fails leaves them
+		// out of the answer rather than failing the receipt, which is the record.
+		if labels, merr := md.IntakeMetadataFor(r.Context(), intakeID); merr == nil {
+			rec.Metadata = labels
+		} else {
+			i.log.Warn("intake metadata could not be read", observability.String("intake_id", intakeID), observability.Err(merr))
+		}
+	}
 	// Always 200: the receipt is the answer, whatever it says. Rendering a rejected
 	// receipt as its own refusal status would make "the attempt was refused" and
 	// "this read was refused" the same response.
@@ -217,6 +234,7 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request, params gen.Submi
 		ReleaseID:             strval(params.ReleaseId),
 		CreateRelease:         params.CreateRelease != nil && *params.CreateRelease,
 		BuildID:               strval(params.BuildId),
+		MetadataJSON:          strval(params.Metadata),
 		AllowWithoutSBOM:      params.AllowWithoutSbom != nil && *params.AllowWithoutSbom,
 		ProvenanceSource:      strval(params.ProvenanceSource),
 		ProvenanceImageDigest: strval(params.ProvenanceImageDigest),
@@ -240,6 +258,9 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request, params gen.Submi
 	// is a `TEXT` column — Postgres rejects malformed UTF-8 outright, so recording the
 	// value first would turn a named `400` into a failed write.
 	rec.BuildID = cmd.BuildID
+	// B9's labels travel on the receipt value to the step that files, and are saved in
+	// their own table once the attempt is filed (see persist).
+	rec.Metadata = cmd.Metadata
 
 	// D13's bound, checked BEFORE the body is buffered — a limit applied after the
 	// read protects nothing it was meant to.
@@ -421,7 +442,28 @@ func (i *Intake) persist(ctx context.Context, rec store.IntakeReceipt) (store.In
 	if errors.Is(err, store.ErrIdempotencyKeyTaken) {
 		return i.receipts.FindIntakeReceiptByIdempotencyKey(ctx, rec.IdempotencyKey)
 	}
+	if err == nil {
+		i.saveMetadata(ctx, rec)
+	}
 	return rec, err
+}
+
+// saveMetadata keeps a FILED attempt's labels (B9). Both roads that finish an attempt —
+// inline and the overflow worker — pass through persist, so this is the one place.
+// A label write that fails is logged and does not unfile the document: the labels
+// describe the upload, they are not the upload.
+func (i *Intake) saveMetadata(ctx context.Context, rec store.IntakeReceipt) {
+	md, ok := i.receipts.(MetadataStore)
+	if !ok || rec.Status != domain.ReceiptFiled || len(rec.Metadata) == 0 || rec.EvidenceID == "" {
+		return
+	}
+	if err := md.SaveIntakeMetadata(ctx, store.IntakeMetadata{
+		IntakeID: rec.IntakeID, EvidenceID: rec.EvidenceID, ReleaseID: rec.ReleaseID,
+		BuildID: rec.BuildID, Labels: rec.Metadata,
+	}); err != nil {
+		i.log.Error("intake filed but its metadata could not be saved",
+			observability.String("intake_id", rec.IntakeID), observability.Err(err))
+	}
 }
 
 // reject records a refusal by name and renders it. A refusal is a complete, truthful
@@ -562,6 +604,7 @@ func (i *Intake) view(rec store.IntakeReceipt, created bool, retryAfter int) gen
 		SourceDigest:        strptr(rec.SourceDigest),
 		ConvertedBy:         strptr(rec.ConvertedBy),
 		BuildId:             strptr(rec.BuildID),
+		Metadata:            labelsPtr(rec.Metadata),
 		CreatedAt:           timeptr(rec.CreatedAt),
 		UpdatedAt:           timeptr(rec.UpdatedAt),
 	}
@@ -649,6 +692,8 @@ var httpStatusFor = map[domain.RejectReason]int{
 	domain.ReasonIncompleteReleaseTriple: http.StatusBadRequest,
 	domain.ReasonAmbiguousName:           http.StatusUnprocessableEntity,
 	domain.ReasonBuildIDInvalid:          http.StatusBadRequest,
+	// The 2026-12-16 amendment's two (B8, B9): both are malformed requests.
+	domain.ReasonMetadataInvalid: http.StatusBadRequest,
 }
 
 func statusForReason(reason domain.RejectReason) int {
@@ -735,4 +780,12 @@ func timeptr(t time.Time) *time.Time {
 		return nil
 	}
 	return &t
+}
+
+// labelsPtr renders B9's labels, omitting an empty set.
+func labelsPtr(m map[string]string) *map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	return &m
 }

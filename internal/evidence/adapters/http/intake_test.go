@@ -308,6 +308,8 @@ func TestIntakeReasonToHTTPStatus_CoversTheWholeTaxonomy(t *testing.T) {
 		domain.ReasonIncompleteReleaseTriple: http.StatusBadRequest,
 		domain.ReasonAmbiguousName:           http.StatusUnprocessableEntity,
 		domain.ReasonBuildIDInvalid:          http.StatusBadRequest,
+		// The 2026-12-16 amendment's two (B8, B9).
+		domain.ReasonMetadataInvalid: http.StatusBadRequest,
 	}
 	reasons := domain.AllRejectReasons()
 	if len(want) != len(reasons) {

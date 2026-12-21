@@ -474,6 +474,17 @@ configuration. (6) User guide and FAQ links at the top right.
 **API.** One additive field, `build`, on the dashboard's own `/whoami` (not proxied, no node
 API changes); an older dashboard states none and the page says so.
 
+### D19 — Estate shows what can be clicked (owner, 2026-12-21)
+
+The owner, reading Estate as a first-time user, could not tell what was clickable: product and
+project rows looked like plain text, and the short id at the right of every row was the thing that
+looked like a link. Now each column says in one line what a click does ("Click a product to see its
+projects", and so on); product and project rows have a border, a pointer and a chevron at the right;
+a release's version is an underlined link with an arrow (it opens that release's vulnerabilities),
+and its tags / build profile / rebuild policy open from an outlined "Settings" button. The short ids
+are no longer shown; the full id is in each row's tooltip. GUI only, no API change.
+VM check: pull, build, restart `themis@dashboard`, look at Estate.
+
 ## Visual reference
 
 `docs/engineering/gui-reference/` holds the owner's screenshot of today's finding drawer and

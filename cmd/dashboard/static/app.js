@@ -2309,6 +2309,7 @@ const INTAKE_REASONS = {
   incomplete_release_triple: "create_release needs the whole product/project/version triple",
   ambiguous_name: "the name matches more than one registered item — ambiguous, not unregistered",
   build_id_invalid: "build_id is invalid UTF-8, or over 256 code points",
+  metadata_invalid: "metadata must be one JSON object of string values, within its size limits",
 };
 
 /* --- SBOM manager (VM feedback #8 — the tab that will grow) --- */

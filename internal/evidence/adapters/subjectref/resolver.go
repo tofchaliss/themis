@@ -122,6 +122,12 @@ func (r *Resolver) Resolve(ctx context.Context, req app.ResolveRequest) (app.Res
 		return app.Resolution{}, lookupFailed("project", req.Project, err)
 	}
 	if projectID == "" {
+		// B8: a routing build_id may name a project that is not registered yet. The
+		// product is established and authorized here, so the absent project (and its
+		// version) is reported as "to be created" and made after every border check.
+		if req.CreateProject && req.CreateRelease {
+			return app.Resolution{ProductID: productID, ProjectName: req.Project, Version: req.Version}, nil
+		}
 		return app.Resolution{}, notFound("project", req.Project)
 	}
 	resolved, err := r.reg.ReleaseIDByVersion(ctx, projectID, req.Version)

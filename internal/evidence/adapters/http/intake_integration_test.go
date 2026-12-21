@@ -715,3 +715,29 @@ func assertNextChecks(t *testing.T, view map[string]any, want []string) {
 		}
 	}
 }
+
+// TestRoutingBuildIDCreatesTheProjectAndKeepsTheMetadata — EDR-INTAKE-01 B8/B9 against
+// the real store: a `project:image:tag` build_id for a project that is not registered
+// creates the project, then the version, files the SBOM, and keeps the pipeline's
+// labels in `intake_metadata`, readable back on the receipt.
+func TestRoutingBuildIDCreatesTheProjectAndKeepsTheMetadata(t *testing.T) {
+	prov := &countingProvisioner{}
+	reg := provisionedRegistry{authRegistry: &authRegistry{}, prov: prov}
+	handler, _, _ := liveIntakeWith(t, 5*time.Second, "", "", reg, prov)
+
+	query := "product=" + fxProduct + "&build_id=newproj:image-b:" + fxNewVersion +
+		"&metadata=" + url.QueryEscape(`{"job":"image-build","git_ref":"abc"}`)
+	receipt := submitSBOM(t, handler, query, sbomFixture(t, "cyclonedx.json"), http.StatusCreated)
+	if prov.calls != 2 {
+		t.Fatalf("registry writes = %d, want the project and then the version", prov.calls)
+	}
+	if got, _ := receipt["release_id"].(string); got != fxNewRelease {
+		t.Errorf("release_id = %q, want %q", got, fxNewRelease)
+	}
+	id, _ := receipt["intake_id"].(string)
+	back := readReceipt(t, handler, id)
+	md, _ := back["metadata"].(map[string]any)
+	if md["job"] != "image-build" || md["git_ref"] != "abc" {
+		t.Errorf("metadata read back = %v", back["metadata"])
+	}
+}
