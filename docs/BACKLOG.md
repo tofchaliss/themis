@@ -1308,6 +1308,8 @@ three angles, and two of them proposed fixes that would not have worked.
 - [ ] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08). The top bar's
   User guide link opens `#/guide`, which says the guide is being written. When the new guide
   is published, point the page (or the link) at it (EDR-GUI-02 D18 point 6).
+  2026-12-22: the guide is written (`docs/USER-GUIDE.md`). Open: show it on the `#/guide`
+  page (needs a choice: render the Markdown in the GUI, or link to a hosted copy).
 
 - [ ] **Assessment-type detail per release** (id `GUI-ASSESS-TYPE-1`, owner 2026-11-23, later
   feature). The owner's reference table shows per-release assessment-type markers (five status
@@ -1359,8 +1361,26 @@ three angles, and two of them proposed fixes that would not have worked.
     still 24 threads 0.07 tokens/s; 16 cores with 16 threads 20.4 tokens/s (12 threads 18.6,
     8 threads 14.5), then a steady 17.9 / 18.4 / 18.6 and `recommend_position` in 72 s.
     Rule written into INSTALLATION.md (Intelligence Gateway step).
-  - [ ] **AI-CPU-2** (open, owner plan): measure the same benchmark with the model on its own
-    host and record it beside AI-CPU-1.
+  - [x] **AI-CPU-2** (measured 2026-12-21, deployment, no code): the model on its own host of
+    the same size (24 cores, no GPU), nothing else running there. Thread test alone: 24 threads
+    38.1 tokens/s, 22 = 36.0, 20 = 36.2, 16 = 33.3. Chosen: 22 threads. From the Themis host:
+    32.2 / 31.6 / 31.6 tokens/s and `recommend_position` in 42 s (88 s with no split, 72 s with
+    split cores on one host). Steps written into INSTALLATION.md.
+  - [x] **AI-REASON-1** (found 2026-12-21, defect): with the model server unreachable
+    (connection timed out) the Gateway logged `reason: insufficient` with an empty provider and
+    model. `insufficient` means the model declined, so the operator looked at the prompt
+    instead of the network. Fixed 2026-12-22: the timeout guard now ends as `provider_error`
+    with a detail naming the timeout, and every other provider failure carries its (redacted)
+    error as detail. Still a no-proposal outcome, never a blocked pipeline.
+  - [x] **AI-ANSWER-1** (owner review 2026-12-21 of a live answer): the answer had the right
+    fix builds but named no advisory, and said the flaw's conditions (a protocol and a lookup
+    setting) "match" although nothing in the grounding says how a release is configured.
+    Prompt rules added to `recommend_position` and `explain_vulnerability`: quote the advisory
+    id given beside the fix build; never state a configuration condition as met, name it as
+    "to check" and keep confidence at or below 0.7. Estate re-ask owed.
+  - [ ] **AI-ANSWER-2** (open, from AI-ANSWER-1): tell the model whether the module the CVE
+    text names is among the release's components; today it cannot know. Needs a look at how
+    to derive that fact cleanly.
   - [ ] **AI-CPU-3** (open, low): Themis cannot state a thread count to the provider, so the
     count has to live in a model copy. A setting on the Intelligence node would remove that
     step; needs a decision because it changes the provider request.

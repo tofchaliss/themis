@@ -602,6 +602,10 @@ func TestPromptRendererNamesFixPackagesAndAdvisory(t *testing.T) {
 			"httpd → 0:2.4.37-65.el8_10.14",
 			"4 further fix version(s)",
 			"vendor status: fixed · advisory RHSA-2026:0001",
+			// AI-ANSWER-1: the advisory is to be quoted, and a configuration condition is
+			// never to be claimed as met (nothing in the grounding says how a release is set up).
+			"name that advisory id",
+			"how this release is configured",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s prompt missing %q\n%s", capability, want, out)

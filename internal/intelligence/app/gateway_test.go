@@ -273,11 +273,14 @@ func TestInvokeRunawayPromptGuard(t *testing.T) {
 	}
 }
 
-func TestInvokeProviderTimeoutInsufficient(t *testing.T) {
+func TestInvokeProviderTimeoutIsAProviderError(t *testing.T) {
 	g := newTestGateway(t, fakePrompt{}, &fakeEngine{replies: []engineReply{{err: context.DeadlineExceeded}}})
 	_, oc := g.Invoke(context.Background(), "recommend_position", domain.NewSelection(domain.SelectionFinding, "F1"), "corr")
-	if oc.Produced || oc.Reason != ReasonInsufficient || oc.DecidedBy != "guard:timeout" {
-		t.Errorf("outcome = %+v, want insufficient/guard:timeout (never a hard error)", oc)
+	if oc.Produced || oc.Reason != ReasonProviderError || oc.DecidedBy != "guard:timeout" {
+		t.Errorf("outcome = %+v, want provider_error/guard:timeout (no model answered)", oc)
+	}
+	if !strings.Contains(oc.Detail, "did not answer within") {
+		t.Errorf("Detail = %q, want it to say the model server did not answer", oc.Detail)
 	}
 }
 
@@ -1184,7 +1187,7 @@ func TestInvokeCaptureRunsOnLiveContextAfterTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, oc := g.Invoke(context.Background(), "recommend_position", domain.NewSelection(domain.SelectionFinding, "F1"), "corr")
-	if oc.Reason != ReasonInsufficient {
+	if oc.Reason != ReasonProviderError {
 		t.Fatalf("outcome = %+v", oc)
 	}
 	if len(cap.ctxErrs) != 1 {

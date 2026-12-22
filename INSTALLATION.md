@@ -944,6 +944,17 @@ Create both `.service.d` directories first. Themis sends no thread count of its 
 why the count lives in the model copy. With this in place the same host wrote a steady
 18 tokens/s while another node was busy.
 
+**The model on its own host** (measured 2026-12-21, AI-CPU-2) is the stronger form of the same
+rule, about twice the speed of a shared host of the same size. On the model host, in an
+`ollama.service.d` drop-in: `OLLAMA_HOST=0.0.0.0:11434`, `OLLAMA_KEEP_ALIVE=-1`,
+`OLLAMA_NUM_PARALLEL=1`. Ollama has no login, so allow its port from the Intelligence node's
+address only (take that address from `ip route get <model-host>` on the Themis host, not from
+memory: one wrong digit reads as a timeout). Build the thread count into a model copy, two
+below the core count. On the Intelligence node set `THEMIS_OLLAMA_URL=http://<model-host>:11434`
+(it serves the model and the embedder) and `THEMIS_INTELLIGENCE_MODEL` to the copy, then restart
+the node. Every model the node names, the escalation and embedding models included, must be
+pulled on the model host. If the Themis host changes address, the allow rule must follow.
+
 **The disable gate (D13)** is one wiring choice on the *Governance* service — no call-site flags:
 
 ```sh

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **Docs: user guide** (`docs/USER-GUIDE.md`). One guide for people who use Themis: the GUI
+  screens, deciding, severity and SLA, PSIRT, rebuilds, notifications, CI uploads and
+  troubleshooting. It is kept in the source tree and updated with every release. Linking it
+  from the GUI's User guide page stays open (`GUI-USER-GUIDE-1`).
 - **GUI: clearer project rename** (EDR-KERNEL-01 D5). The Estate Rename card shows the current
   name, an empty box for the new name, says why the button is off, and asks "<old> will be
   renamed to <new>" before it renames.
