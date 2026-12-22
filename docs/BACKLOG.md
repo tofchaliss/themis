@@ -349,6 +349,24 @@ three angles, and two of them proposed fixes that would not have worked.
 
 ### A. Milestones not yet implemented (in dependency order)
 
+- [ ] **Estate components: package search, licence, malware, bad-package flag, release check**
+  (id `ESTATE-COMP-1`, owner ask 2026-12-22, feature, PLANNED). From the comparison with the
+  OpenSSF projects GUAC and Trustify (2026-12-15): Themis cannot find a package across the
+  estate, drops OSV `MAL-` records (no CVE), cannot flag a bad package before a CVE exists, drops
+  SBOM licence fields, and has no pass / fail answer for a build. Plan in
+  `openspec/changes/phase3-estate-components`: E1 package search (Evidence component index, no
+  behaviour change) → E2 licence → E3 malware (a card without a CVE, the one wide design change)
+  → E4 bad-package flag → E5 release check. EDR-ESTATE-01 to be written; six owner decisions
+  open in `design.md`. Each step on the owner's go.
+
+- [ ] **Ideas parked from the same comparison** (id `ESTATE-COMP-2`, 2026-12-22, not planned):
+  most-used component ranking, end-of-life signal, an "unknowns" page, signature check on
+  uploads, OpenSSF Scorecard signal, GUAC as a side system, a chat front end over the read
+  calls. No public report of steady production use was found for the ranking, the unknowns page,
+  the side system or the chat front end (checked 2026-12-21). Also noted: the repository has no
+  `SECURITY.md` or `CONTRIBUTING.md`, no dependency update bot or Go vulnerability scan in CI,
+  workflow actions pinned by tag, and no signed release workflow (OpenSSF Baseline / Scorecard).
+
 - [ ] **Dashboard front end on React + shadcn/ui + Tailwind CSS** (id `GUI-REACT-1`, owner ask
   2026-11-22). EDR-GUI-02 (PROPOSED) + `openspec/changes/phase3-gui-react`. Vite SPA committed as
   build output and embedded (no Node for `go build`), today's hash routes kept, three shades
