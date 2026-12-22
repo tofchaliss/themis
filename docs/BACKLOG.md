@@ -1396,7 +1396,13 @@ three angles, and two of them proposed fixes that would not have worked.
     setting) "match" although nothing in the grounding says how a release is configured.
     Prompt rules added to `recommend_position` and `explain_vulnerability`: quote the advisory
     id given beside the fix build; never state a configuration condition as met, name it as
-    "to check" and keep confidence at or below 0.7. Estate re-ask owed.
+    "to check" and keep confidence at or below 0.7.
+    **Estate re-ask 2026-12-22: two of three.** The answer names the advisory beside the fix
+    build (the installed vendor's own id) and now says the configuration state "is unknown and
+    cannot be assumed". It did NOT lower its confidence: still 0.95. See AI-ANSWER-3.
+  - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
+    confidence down. If a ceiling is wanted it has to be a deterministic step after the
+    answer, and that needs a rule for WHEN it applies that does not read the prose.
   - [ ] **AI-ANSWER-2** (open, from AI-ANSWER-1): tell the model whether the module the CVE
     text names is among the release's components; today it cannot know. Needs a look at how
     to derive that fact cleanly.
