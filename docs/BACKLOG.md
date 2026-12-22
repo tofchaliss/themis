@@ -1305,11 +1305,12 @@ three angles, and two of them proposed fixes that would not have worked.
   nodes will run on different hosts, so the page cannot simply write one file. Not designed;
   talk with the owner first (EDR-GUI-02 D18 point 5).
 
-- [ ] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08). The top bar's
-  User guide link opens `#/guide`, which says the guide is being written. When the new guide
-  is published, point the page (or the link) at it (EDR-GUI-02 D18 point 6).
-  2026-12-22: the guide is written (`docs/USER-GUIDE.md`). Open: show it on the `#/guide`
-  page (needs a choice: render the Markdown in the GUI, or link to a hosted copy).
+- [x] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08; done 2026-12-22).
+  The guide is `docs/USER-GUIDE.md`. The GUI build turns it into one static page
+  (`web/dashboard/scripts/guide.mjs`, served at `/next/guide.html` under the GUI's CSP) and the
+  top bar's User guide link opens it in a new tab, so the guide shown is the guide of the
+  running version. A link in the guide to no heading fails the build. Build-only package
+  `marked` (owner approved 2026-12-22). The `#/guide` page stays for old links and points to it.
 
 - [ ] **Assessment-type detail per release** (id `GUI-ASSESS-TYPE-1`, owner 2026-11-23, later
   feature). The owner's reference table shows per-release assessment-type markers (five status

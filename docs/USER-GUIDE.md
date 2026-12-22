@@ -119,7 +119,7 @@ change it under **Settings**, **Admin**.
 | Part | What it is |
 | --- | --- |
 | Left menu | The main screens. **Settings** (the gear) is at the bottom. |
-| Top bar | Where you are (breadcrumb), the shade picker, **User guide**, **FAQ**, your name. |
+| Top bar | Where you are (breadcrumb), **User guide** (opens this guide in a new tab), **FAQ**, the shade picker, your name. |
 | Main area | The screen you picked. |
 
 The left menu:

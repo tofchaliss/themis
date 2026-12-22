@@ -470,6 +470,9 @@ configuration. (6) User guide and FAQ links at the top right.
 6. **User guide** (`#/guide`) and **FAQ** (`#/faq`) at the top right of every page. The guide
    page says the new guide is being written (`GUI-USER-GUIDE-1`); the FAQ is eight plain
    answers kept in `routes/help.tsx`.
+   Realized 2026-12-22 (`GUI-USER-GUIDE-1`): the guide is `docs/USER-GUIDE.md`; the build makes
+   one static page of it (`scripts/guide.mjs`, `/next/guide.html`, no inline script or style, so
+   D9's CSP holds) and the top bar link opens it in a new tab. `#/guide` points to it.
 
 **API.** One additive field, `build`, on the dashboard's own `/whoami` (not proxied, no node
 API changes); an older dashboard states none and the page says so.
