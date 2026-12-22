@@ -30,11 +30,14 @@ describe("Settings", () => {
 });
 
 describe("Help", () => {
-  it("lists every FAQ entry, and the guide points to it until it is written", () => {
+  it("lists every FAQ entry, and the guide card opens the guide in a new tab", () => {
     const { unmount } = renderWithQuery(<Faq />);
     for (const f of FAQ) expect(screen.getByText(f.q)).toBeInTheDocument();
     unmount();
     renderWithQuery(<Guide />);
+    const guide = screen.getByRole("link", { name: "Open the user guide" });
+    expect(guide).toHaveAttribute("href", "/next/guide.html");
+    expect(guide).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: "FAQ" })).toHaveAttribute("href", "#/faq");
   });
 });

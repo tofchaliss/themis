@@ -5,6 +5,9 @@ import type { ThemeId } from "@/lib/theme";
 import { initials } from "@/lib/utils";
 import { ThemePicker } from "./theme-picker";
 
+/** The user guide of the running version: one static page the build makes from docs/USER-GUIDE.md. */
+export const GUIDE_URL = "/next/guide.html";
+
 export type Crumb = { label: string; href?: string };
 
 export function TopBar({
@@ -52,7 +55,7 @@ export function TopBar({
             Default password in use — change it
           </a>
         )}
-        <a href="#/guide" className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink" title="How to use Themis">
+        <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink" title="How to use Themis (opens in a new tab)">
           <BookOpen className="size-3.5" aria-hidden />
           User guide
         </a>

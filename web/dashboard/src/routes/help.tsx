@@ -1,6 +1,7 @@
 // Help (GUI clean-up 2026-12-08): the User guide and the FAQ, linked from the top right of every
-// page. The user guide is being rewritten; until it is published its page says so, and the link
-// stays where people will look for it.
+// page. The guide is one static page built from docs/USER-GUIDE.md (GUI-USER-GUIDE-1); the top
+// bar opens it in a new tab, and this card serves anyone who still has the old #/guide link.
+import { GUIDE_URL } from "@/app/topbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function Guide() {
@@ -10,9 +11,14 @@ export function Guide() {
         <CardTitle>User guide</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 pb-4 text-ink-2">
-        <p>A new user guide is being written. It will be linked here when it is ready.</p>
         <p>
-          Until then, the <a href="#/faq" className="text-accent hover:underline">FAQ</a> answers the most common questions.
+          <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+            Open the user guide
+          </a>{" "}
+          in a new tab. It is the guide of the version that is running.
+        </p>
+        <p>
+          The <a href="#/faq" className="text-accent hover:underline">FAQ</a> answers the most common questions.
         </p>
       </CardContent>
     </Card>
