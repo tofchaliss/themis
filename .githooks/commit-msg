@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Strips Claude Code attribution lines from every commit message before the commit is made
+# (owner rule, CLAUDE.md "Attribution"). Turn it on once per clone:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+msg="$1"
+root="$(git rev-parse --show-toplevel)"
+clean="$(mktemp)"
+"$root/scripts/strip-attribution.sh" < "$msg" > "$clean"
+cat "$clean" > "$msg"
+rm -f "$clean"

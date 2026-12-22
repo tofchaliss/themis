@@ -1,0 +1,73 @@
+name: Attribution
+
+# Owner rule (CLAUDE.md "Attribution"): no Claude Code attribution in anything uploaded. A tool
+# can still add it: a PR-create path appends a "Generated with Claude Code" footer to the
+# description, and commit tools add Co-Authored-By / Claude-Session trailers.
+#   1. The PR description is cleaned in place, every time it is opened or edited.
+#   2. The PR's commit messages are checked. A pushed commit cannot be rewritten here, and this
+#      repo squash-merges with the commit messages as the squash body, so a hit fails this
+#      check, names the commit, and is fixed by editing the squash message at merge.
+# The filter is scripts/strip-attribution.sh, the same one the commit-msg hook uses.
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  attribution:
+    name: Attribution
+    runs-on: ubuntu-latest
+    # A fork's token cannot edit the description; same-repo PRs only.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Clean the PR description
+        run: |
+          set -euo pipefail
+          # Read the description from the API (never from the event text in the shell).
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > body.md
+          if scripts/strip-attribution.sh --check < body.md; then
+            echo "description is clean"
+            exit 0
+          fi
+          scripts/strip-attribution.sh < body.md > clean.md
+          gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@clean.md --jq '.number' > /dev/null
+          echo "removed Claude Code attribution from the description"
+
+      - name: Check the commit messages
+        run: |
+          set -euo pipefail
+          bad=0
+          page=1
+          while :; do
+            gh api "repos/$REPO/pulls/$PR/commits?per_page=100&page=$page" > commits.json
+            n=$(jq 'length' commits.json)
+            [ "$n" -eq 0 ] && break
+            for i in $(seq 0 $((n - 1))); do
+              sha=$(jq -r ".[$i].sha" commits.json)
+              jq -r ".[$i].commit.message" commits.json > msg.txt
+              if ! scripts/strip-attribution.sh --check < msg.txt; then
+                echo "::error::commit ${sha:0:7} carries Claude Code attribution; remove it from the squash message at merge"
+                bad=1
+              fi
+            done
+            [ "$n" -lt 100 ] && break
+            page=$((page + 1))
+          done
+          exit $bad
