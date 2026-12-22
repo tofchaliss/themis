@@ -42,11 +42,13 @@ jobs:
           set -euo pipefail
           # Read the description from the API (never from the event text in the shell).
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > body.md
-          if scripts/strip-attribution.sh --check < body.md; then
+          scripts/strip-attribution.sh < body.md > clean.md
+          # Compare without trailing whitespace, so a body that only lacks a final newline is
+          # left alone; a leftover footer separator still counts as a change.
+          if [ "$(sed -e 's/[[:space:]]*$//' body.md)" = "$(sed -e 's/[[:space:]]*$//' clean.md)" ]; then
             echo "description is clean"
             exit 0
           fi
-          scripts/strip-attribution.sh < body.md > clean.md
           gh api -X PATCH "repos/$REPO/pulls/$PR" -F body=@clean.md --jq '.number' > /dev/null
           echo "removed Claude Code attribution from the description"
 
