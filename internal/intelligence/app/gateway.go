@@ -362,7 +362,7 @@ func (g *Gateway) Invoke(
 	}
 
 	// Per-invocation deadline (runaway guard, C5). A provider that hangs past it surfaces
-	// as context.DeadlineExceeded → an honest "insufficient", never a blocked pipeline.
+	// as context.DeadlineExceeded → a `provider_error` no-proposal outcome, never a blocked pipeline.
 	if g.providerTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, g.providerTimeout)
@@ -549,10 +549,17 @@ func (g *Gateway) Invoke(
 				if eerr != nil {
 					oc.Duration = g.now().Sub(start)
 					if errors.Is(eerr, context.DeadlineExceeded) {
-						// runaway-timeout guard → honest insufficient, not a hard error.
-						oc.DecidedBy, oc.Reason = "guard:timeout", ReasonInsufficient
+						// The runaway-timeout guard. No model answered, so this is NOT the
+						// model's honest "insufficient" (AI-REASON-1, 2026-12-21: a model
+						// server that could not be reached read as a declined recommendation,
+						// and the operator looked at the prompt instead of the network). It is
+						// still never a blocked pipeline: the caller gets a no-proposal outcome.
+						oc.DecidedBy, oc.Reason = "guard:timeout", ReasonProviderError
+						oc.Detail = "the model server did not answer within " + g.providerTimeout.String() +
+							"; check that it is reachable, that the model is loaded, and THEMIS_LLM_TIMEOUT"
 					} else {
 						oc.Reason = ReasonProviderError
+						oc.Detail = g.redact(eerr.Error())
 					}
 					return domain.Proposal{}, oc
 				}
