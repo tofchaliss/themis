@@ -1308,6 +1308,8 @@ three angles, and two of them proposed fixes that would not have worked.
 - [ ] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08). The top bar's
   User guide link opens `#/guide`, which says the guide is being written. When the new guide
   is published, point the page (or the link) at it (EDR-GUI-02 D18 point 6).
+  2026-12-22: the guide is written (`docs/USER-GUIDE.md`). Open: show it on the `#/guide`
+  page (needs a choice: render the Markdown in the GUI, or link to a hosted copy).
 
 - [ ] **Assessment-type detail per release** (id `GUI-ASSESS-TYPE-1`, owner 2026-11-23, later
   feature). The owner's reference table shows per-release assessment-type markers (five status

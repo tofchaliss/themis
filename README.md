@@ -39,6 +39,7 @@ PostgreSQL. No agents. No daemons. No lock-in.
 
 | Guide | What's in it |
 | ----- | ------------ |
+| **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)** | Using Themis: the GUI screens, deciding, severity and SLA, PSIRT, rebuilds, notifications, CI uploads, troubleshooting |
 | **[INSTALLATION.md](INSTALLATION.md)** | Prerequisites, build/run for the Phase-3 services and the v0.3.x binary, configuration reference, project layout |
 | **[TESTING.md](TESTING.md)** | Manual API walkthroughs (Intelligence Gateway, the SBOM flow), troubleshooting, the developer test suite |
 | **[API.md](API.md)** | Index of every OpenAPI spec (monolith + the 6 Phase-3 contexts) with endpoint summaries |
