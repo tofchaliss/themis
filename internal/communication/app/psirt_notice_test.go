@@ -605,6 +605,8 @@ func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
 	ps := newPSIRTStore()
 	for i := 0; i < app.PSIRTDailyRowLimit+2; i++ {
 		n := notice(fmt.Sprintf("e%02d", i), "rel-1", fmt.Sprintf("CVE-%d", i), "match", "match")
+		// A version each, so every notice is its own row (one row per component version).
+		n.Evidence = fmt.Sprintf("pkg:generic/x@%d matched by the engine", i)
 		n.ReleaseLabel, n.SentAt = "P1 / alpha v1.0", time.Date(2026, 10, 2, 6, 0, 0, 0, time.UTC)
 		ps.rows = append(ps.rows, n)
 		ps.sent[n.EventID] = "psirt-digest:x"
@@ -623,7 +625,7 @@ func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
 }
 
 // The table reads the component and its version from the evidence: a purl gives both (escaped
-// parts read back), other evidence its first word; rows merge by CVE, version and verdict.
+// parts read back), other evidence its first word; rows merge by component, version and verdict.
 func TestPSIRTComponentOfAndTable(t *testing.T) {
 	for _, c := range []struct{ in, name, version string }{
 		{"pkg:rpm/rocky/glibc-common@2.28-251.el8_10.40?arch=x86_64&distro=rocky-8.10 matched by the engine", "glibc-common", "2.28-251.el8_10.40"},
@@ -673,6 +675,45 @@ func TestPSIRTComponentOfAndTable(t *testing.T) {
 	}
 	if app.DecodePSIRTTables("not json") != nil {
 		t.Fatal("bad json read as tables")
+	}
+}
+
+// Owner's ask 2026-12-23: the CVEs that hit the same component version with the same verdict
+// are one row, all its CVEs in the first column, in CVE number order.
+func TestPSIRTTableGroupsCVEsByComponentVersionAndVerdict(t *testing.T) {
+	ev := func(id, cve, purl string) app.PSIRTNotice {
+		n := notice(id, "rel-1", cve, "match", "match")
+		n.Evidence = purl + " matched by the engine"
+		n.SentAt, n.ReleaseLabel = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC), "R"
+		return n
+	}
+	const stdlib, net = "pkg:golang/stdlib@1.27.4", "pkg:golang/golang.org/x/net@v0.61.0"
+	ps := newPSIRTStore()
+	for _, n := range []app.PSIRTNotice{
+		ev("a", "CVE-2026-78661", net), ev("b", "CVE-2026-97044", stdlib), ev("c", "CVE-2026-97044", net),
+		ev("d", "CVE-2026-97045", net), ev("e", "CVE-2026-97047", stdlib), ev("f", "CVE-2026-97047", net),
+		ev("g", "CVE-2026-97048", stdlib), ev("h", "CVE-2026-97049", stdlib), ev("i", "CVE-2026-97050", stdlib),
+		ev("j", "CVE-2026-97053", stdlib), ev("k", "CVE-2026-100001", stdlib),
+		// An older year sorts first; a second component at the same version and first CVE sorts by name.
+		ev("l", "CVE-2025-1", net), ev("m", "CVE-2026-97044", "pkg:golang/other@1.27.4"),
+	} {
+		ps.rows = append(ps.rows, n)
+		ps.sent[n.EventID] = "d"
+	}
+	intents := newIntentStore()
+	clock := &psirtClock{now: time.Date(2026, 10, 3, 8, 5, 0, 0, time.UTC)}
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, time.UTC)
+	if _, err := d.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := app.DecodePSIRTTables(intents.created[0].Snapshot[app.SnapshotPSIRTDailyTable])
+	want := []app.PSIRTTableRow{
+		{CVE: "CVE-2025-1, CVE-2026-78661, CVE-2026-97044, CVE-2026-97045, CVE-2026-97047", Components: "net", Version: "v0.61.0", Verdict: "affected"},
+		{CVE: "CVE-2026-97044", Components: "other", Version: "1.27.4", Verdict: "affected"},
+		{CVE: "CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050, CVE-2026-97053, CVE-2026-100001", Components: "stdlib", Version: "1.27.4", Verdict: "affected"},
+	}
+	if len(got) != 1 || got[0].Changes != 13 || fmt.Sprint(got[0].Rows) != fmt.Sprint(want) {
+		t.Fatalf("table = %+v", got)
 	}
 }
 

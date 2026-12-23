@@ -430,7 +430,8 @@ export function Sbom() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-3 md:grid-cols-3">
+          {/* Owner ask 2026-12-23: the fields stack in one short column, top to bottom. */}
+          <div className="flex max-w-md flex-col gap-3">
             <Field label="Product" htmlFor="sb-product">
               <Select
                 id="sb-product"

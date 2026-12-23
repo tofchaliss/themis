@@ -488,6 +488,8 @@ and its tags / build profile / rebuild policy open from an outlined "Settings" b
 are no longer shown; the full id is in each row's tooltip. GUI only, no API change.
 Same day, owner ask: the tag filter and the "Show projects" grouping moved from their own card
 above the columns into the Projects card, in small type; their explanations moved to tooltips.
+2026-12-23, owner ask: the SBOM manager's upload fields (Product, Project, Release, Kind,
+Document, Scan date) stack in one short column instead of a three-wide grid.
 VM check: pull, build, restart `themis@dashboard`, look at Estate.
 
 ## Visual reference

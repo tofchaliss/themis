@@ -11,9 +11,10 @@ import (
 )
 
 // The daily PSIRT mail as a table (owner's ask, 2026-12-11: "a table for each release with CVE,
-// component and component version as columns"). One row per CVE, version and verdict, with the
-// component names that share them: the same package read under two distro tags, or the
-// sub-packages of one build (glibc, glibc-common, ...), is one row, not one line each.
+// component and component version as columns"). One row per component, version and verdict, with
+// every CVE that shares them (2026-12-23) and the component names that share them: the same
+// package read under two distro tags, or the sub-packages of one build (glibc, glibc-common, ...),
+// is one row, not one line each.
 
 // SnapshotPSIRTDailyTable is the JSON of the daily mail's tables ([]PSIRTReleaseTable).
 const SnapshotPSIRTDailyTable = "psirt_daily_table"
@@ -29,9 +30,9 @@ type PSIRTReleaseTable struct {
 	More    int             `json:"more,omitempty"` // rows left out past PSIRTDailyRowLimit
 }
 
-// PSIRTTableRow is one CVE on one component version of a release.
+// PSIRTTableRow is the CVEs that hit one component version of a release with one verdict.
 type PSIRTTableRow struct {
-	CVE        string `json:"cve"`
+	CVE        string `json:"cve"`        // one or more CVE ids, comma separated, sorted
 	Components string `json:"components"` // names, comma separated, sorted
 	Version    string `json:"version,omitempty"`
 	Verdict    string `json:"verdict"`
@@ -86,41 +87,95 @@ func psirtVerdict(n PSIRTNotice) string {
 	return v
 }
 
-// psirtReleaseTable builds one release's table: rows merged by CVE, version and verdict, sorted
-// by CVE, then version.
+// psirtReleaseTable builds one release's table in two steps (owner's ask 2026-12-23). First the
+// notices fold by component, version and verdict, gathering their CVEs: "stdlib 1.27.4 affected"
+// is one row with its six CVEs, not six rows. Then components whose CVE list, version and
+// verdict are all the same fold into one row (the sub-packages of one build, glibc and
+// glibc-common, or one package read under two distro tags). Rows sort by their first CVE.
 func psirtReleaseTable(label string, rows []PSIRTNotice) PSIRTReleaseTable {
-	type key struct{ cve, version, verdict string }
-	names := map[key]map[string]bool{}
-	var order []key
+	type key struct{ name, version, verdict string }
+	byComponent := map[key]map[string]bool{}
 	for _, n := range rows {
 		name, version := PSIRTComponentOf(n.Evidence)
-		k := key{n.CVE, version, psirtVerdict(n)}
-		if names[k] == nil {
-			names[k] = map[string]bool{}
-			order = append(order, k)
+		k := key{name, version, psirtVerdict(n)}
+		if byComponent[k] == nil {
+			byComponent[k] = map[string]bool{}
 		}
-		if name != "" {
-			names[k][name] = true
+		byComponent[k][n.CVE] = true
+	}
+	type group struct{ cves, version, verdict string }
+	names := map[group]map[string]bool{}
+	firstCVE := map[group]string{}
+	for k, set := range byComponent {
+		list := sortedKeys(set)
+		sort.SliceStable(list, func(a, b int) bool { return cveLess(list[a], list[b]) })
+		g := group{strings.Join(list, ", "), k.version, k.verdict}
+		if names[g] == nil {
+			names[g] = map[string]bool{}
+			firstCVE[g] = list[0]
+		}
+		if k.name != "" {
+			names[g][k.name] = true
 		}
 	}
-	sort.SliceStable(order, func(i, j int) bool {
-		if order[i].cve != order[j].cve {
-			return order[i].cve < order[j].cve
+	out := make([]PSIRTTableRow, 0, len(names))
+	first := map[int]string{}
+	for g, ns := range names {
+		first[len(out)] = firstCVE[g]
+		out = append(out, PSIRTTableRow{CVE: g.cves, Components: strings.Join(sortedKeys(ns), ", "), Version: g.version, Verdict: g.verdict})
+	}
+	idx := make([]int, len(out))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.Slice(idx, func(a, b int) bool {
+		x, y := out[idx[a]], out[idx[b]]
+		if first[idx[a]] != first[idx[b]] {
+			return cveLess(first[idx[a]], first[idx[b]])
 		}
-		if order[i].version != order[j].version {
-			return order[i].version < order[j].version
+		if x.Version != y.Version {
+			return x.Version < y.Version
 		}
-		return order[i].verdict < order[j].verdict
+		if x.Verdict != y.Verdict {
+			return x.Verdict < y.Verdict
+		}
+		return x.Components < y.Components
 	})
 	t := PSIRTReleaseTable{Release: label, Changes: len(rows)}
-	for i, k := range order {
-		if i == PSIRTDailyRowLimit {
-			t.More = len(order) - PSIRTDailyRowLimit
+	for n, i := range idx {
+		if n == PSIRTDailyRowLimit {
+			t.More = len(idx) - PSIRTDailyRowLimit
 			break
 		}
-		t.Rows = append(t.Rows, PSIRTTableRow{CVE: k.cve, Components: strings.Join(sortedKeys(names[k]), ", "), Version: k.version, Verdict: k.verdict})
+		t.Rows = append(t.Rows, out[i])
 	}
 	return t
+}
+
+// cveLess orders CVE ids by year, then number (CVE-2026-9999 before CVE-2026-10000); ids that
+// are not CVE-YYYY-N keep the plain string order.
+func cveLess(a, b string) bool {
+	ya, na, okA := cveParts(a)
+	yb, nb, okB := cveParts(b)
+	if okA && okB {
+		if ya != yb {
+			return ya < yb
+		}
+		if na != nb {
+			return na < nb
+		}
+	}
+	return a < b
+}
+
+func cveParts(id string) (year, num int, ok bool) {
+	p := strings.Split(id, "-")
+	if len(p) != 3 || !strings.EqualFold(p[0], "CVE") {
+		return 0, 0, false
+	}
+	y, err1 := strconv.Atoi(p[1])
+	n, err2 := strconv.Atoi(p[2])
+	return y, n, err1 == nil && err2 == nil
 }
 
 // encodeTables is the snapshot form of the tables. Marshalling these plain structs cannot fail.
