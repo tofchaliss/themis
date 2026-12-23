@@ -21,7 +21,9 @@ describe("App shell", () => {
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
     expect(await screen.findByText(/default password in use/i)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^old gui$/i })).toBeNull();
-    expect(screen.getByRole("link", { name: "User guide" })).toHaveAttribute("href", "#/guide");
+    const guide = screen.getByRole("link", { name: "User guide" });
+    expect(guide).toHaveAttribute("href", "/next/guide.html");
+    expect(guide).toHaveAttribute("target", "_blank");
     expect(screen.getByRole("link", { name: "FAQ" })).toHaveAttribute("href", "#/faq");
     // Admin is a tab of Settings, reached from the gear at the bottom of the rail.
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "#/settings");

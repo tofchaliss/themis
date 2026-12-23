@@ -194,6 +194,30 @@ func TestEmbeddedNextBuildIsPresent(t *testing.T) {
 	}
 }
 
+// The user guide (GUI-USER-GUIDE-1) is a page of the build, made from docs/USER-GUIDE.md. It
+// has no inline script or style, so it is served under the same CSP as the GUI, and it is
+// revalidated like the GUI's own page so a new release shows its own guide at once.
+func TestEmbeddedUserGuideIsServed(t *testing.T) {
+	h, err := assetHandler("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := serve(t, h, http.MethodGet, "/next/guide.html", "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, "<title>Themis User Guide</title>") {
+		t.Fatalf("embedded guide: %d", rec.Code)
+	}
+	if rec.Header().Get("Content-Security-Policy") != nextCSP || rec.Header().Get("Cache-Control") != cacheRevalidate {
+		t.Fatalf("guide headers: %q %q", rec.Header().Get("Content-Security-Policy"), rec.Header().Get("Cache-Control"))
+	}
+	if strings.Contains(body, "<style") || strings.Contains(body, "style=\"") {
+		t.Fatal("the guide carries an inline style, which the CSP blocks")
+	}
+	if rec := serve(t, h, http.MethodGet, "/next/guide.css", ""); rec.Code != http.StatusOK {
+		t.Fatalf("embedded guide.css: %d", rec.Code)
+	}
+}
+
 func TestPickEncoding(t *testing.T) {
 	cases := map[string]string{
 		"":                  "",

@@ -349,6 +349,24 @@ three angles, and two of them proposed fixes that would not have worked.
 
 ### A. Milestones not yet implemented (in dependency order)
 
+- [ ] **Estate components: package search, licence, malware, bad-package flag, release check**
+  (id `ESTATE-COMP-1`, owner ask 2026-12-22, feature, PLANNED). From the comparison with the
+  OpenSSF projects GUAC and Trustify (2026-12-15): Themis cannot find a package across the
+  estate, drops OSV `MAL-` records (no CVE), cannot flag a bad package before a CVE exists, drops
+  SBOM licence fields, and has no pass / fail answer for a build. Plan in
+  `openspec/changes/phase3-estate-components`: E1 package search (Evidence component index, no
+  behaviour change) → E2 licence → E3 malware (a card without a CVE, the one wide design change)
+  → E4 bad-package flag → E5 release check. EDR-ESTATE-01 to be written; six owner decisions
+  open in `design.md`. Each step on the owner's go.
+
+- [ ] **Ideas parked from the same comparison** (id `ESTATE-COMP-2`, 2026-12-22, not planned):
+  most-used component ranking, end-of-life signal, an "unknowns" page, signature check on
+  uploads, OpenSSF Scorecard signal, GUAC as a side system, a chat front end over the read
+  calls. No public report of steady production use was found for the ranking, the unknowns page,
+  the side system or the chat front end (checked 2026-12-21). Also noted: the repository has no
+  `SECURITY.md` or `CONTRIBUTING.md`, no dependency update bot or Go vulnerability scan in CI,
+  workflow actions pinned by tag, and no signed release workflow (OpenSSF Baseline / Scorecard).
+
 - [ ] **Dashboard front end on React + shadcn/ui + Tailwind CSS** (id `GUI-REACT-1`, owner ask
   2026-11-22). EDR-GUI-02 (PROPOSED) + `openspec/changes/phase3-gui-react`. Vite SPA committed as
   build output and embedded (no Node for `go build`), today's hash routes kept, three shades
@@ -1305,11 +1323,12 @@ three angles, and two of them proposed fixes that would not have worked.
   nodes will run on different hosts, so the page cannot simply write one file. Not designed;
   talk with the owner first (EDR-GUI-02 D18 point 5).
 
-- [ ] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08). The top bar's
-  User guide link opens `#/guide`, which says the guide is being written. When the new guide
-  is published, point the page (or the link) at it (EDR-GUI-02 D18 point 6).
-  2026-12-22: the guide is written (`docs/USER-GUIDE.md`). Open: show it on the `#/guide`
-  page (needs a choice: render the Markdown in the GUI, or link to a hosted copy).
+- [x] **Link the new user guide** (id `GUI-USER-GUIDE-1`, owner 2026-12-08; done 2026-12-22).
+  The guide is `docs/USER-GUIDE.md`. The GUI build turns it into one static page
+  (`web/dashboard/scripts/guide.mjs`, served at `/next/guide.html` under the GUI's CSP) and the
+  top bar's User guide link opens it in a new tab, so the guide shown is the guide of the
+  running version. A link in the guide to no heading fails the build. Build-only package
+  `marked` (owner approved 2026-12-22). The `#/guide` page stays for old links and points to it.
 
 - [ ] **Assessment-type detail per release** (id `GUI-ASSESS-TYPE-1`, owner 2026-11-23, later
   feature). The owner's reference table shows per-release assessment-type markers (five status
@@ -1377,7 +1396,13 @@ three angles, and two of them proposed fixes that would not have worked.
     setting) "match" although nothing in the grounding says how a release is configured.
     Prompt rules added to `recommend_position` and `explain_vulnerability`: quote the advisory
     id given beside the fix build; never state a configuration condition as met, name it as
-    "to check" and keep confidence at or below 0.7. Estate re-ask owed.
+    "to check" and keep confidence at or below 0.7.
+    **Estate re-ask 2026-12-22: two of three.** The answer names the advisory beside the fix
+    build (the installed vendor's own id) and now says the configuration state "is unknown and
+    cannot be assumed". It did NOT lower its confidence: still 0.95. See AI-ANSWER-3.
+  - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
+    confidence down. If a ceiling is wanted it has to be a deterministic step after the
+    answer, and that needs a rule for WHEN it applies that does not read the prose.
   - [ ] **AI-ANSWER-2** (open, from AI-ANSWER-1): tell the model whether the module the CVE
     text names is among the release's components; today it cannot know. Needs a look at how
     to derive that fact cleanly.

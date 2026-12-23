@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/compress.mjs && node scripts/size-budget.mjs",
+    "build": "vite build && node scripts/guide.mjs && node scripts/compress.mjs && node scripts/size-budget.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run --coverage",
@@ -41,6 +41,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.14.0",
     "jsdom": "31.0.0",
+    "marked": "18.4.2",
     "openapi-typescript": "7.13.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",

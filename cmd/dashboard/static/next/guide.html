@@ -1,0 +1,1534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Themis User Guide</title>
+<link rel="stylesheet" href="/next/guide.css">
+<script src="/next/theme-init.js"></script>
+</head>
+<body>
+<main>
+<h1 id="themis-user-guide">Themis User Guide</h1>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Applies to</td>
+<td>Themis 0.5 and later</td>
+</tr>
+<tr>
+<td>Audience</td>
+<td>Security engineers, product owners, PSIRT members, CI engineers, Themis administrators</td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>Using Themis: the web GUI, CI uploads, notifications, daily operations</td>
+</tr>
+<tr>
+<td>Not in scope</td>
+<td>Installing and upgrading Themis: see <code>INSTALLATION.md</code></td>
+</tr>
+</tbody></table>
+<p>This guide is part of the Themis source tree and is updated with every release. The version of
+the running system is shown in the GUI under <strong>Settings</strong>, <strong>General</strong>.</p>
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-what-themis-does">What Themis does</a></li>
+<li><a href="#2-words-used-in-this-guide">Words used in this guide</a></li>
+<li><a href="#3-roles-and-access">Roles and access</a></li>
+<li><a href="#4-signing-in-and-finding-your-way">Signing in and finding your way</a></li>
+<li><a href="#5-adding-a-release">Adding a release</a></li>
+<li><a href="#6-reviewing-a-release">Reviewing a release</a></li>
+<li><a href="#7-deciding-a-vulnerability">Deciding a vulnerability</a></li>
+<li><a href="#8-severity-and-deadlines">Severity and deadlines</a></li>
+<li><a href="#9-the-estate-products-projects-releases">The Estate: products, projects, releases</a></li>
+<li><a href="#10-comparing-tracking-and-reporting">Comparing, tracking and reporting</a></li>
+<li><a href="#11-psirt-early-alert-cases-bulletins">PSIRT: early alert, cases, bulletins</a></li>
+<li><a href="#12-ai-assistance">AI assistance</a></li>
+<li><a href="#13-publishing-vex-documents">Publishing VEX documents</a></li>
+<li><a href="#14-image-rebuilds">Image rebuilds</a></li>
+<li><a href="#15-notifications">Notifications</a></li>
+<li><a href="#16-uploading-from-a-ci-pipeline">Uploading from a CI pipeline</a></li>
+<li><a href="#17-settings-and-administration">Settings and administration</a></li>
+<li><a href="#18-command-line-tools">Command-line tools</a></li>
+<li><a href="#19-troubleshooting">Troubleshooting</a></li>
+<li><a href="#20-rules-themis-always-keeps">Rules Themis always keeps</a></li>
+<li><a href="#21-read-more">Read more</a></li>
+</ol>
+<hr>
+<h2 id="1-what-themis-does">1. What Themis does</h2>
+<p>Themis keeps the security picture of the software you ship.</p>
+<ol>
+<li>A build produces an <strong>SBOM</strong>, the list of every package inside a release.</li>
+<li>The SBOM is uploaded to Themis, by a CI pipeline or by a person.</li>
+<li>Themis compares each package with public vulnerability sources (OSV, NVD, Red Hat, Alpine,
+CISA KEV, EPSS, vendor VEX feeds).</li>
+<li>Each match becomes a <strong>Finding</strong>: &quot;this release contains this CVE&quot;.</li>
+<li>A person, or a rule the company approved, records a <strong>decision</strong> on each Finding.</li>
+<li>Themis tells people what changed (mail, Microsoft Teams, Jira), can publish a VEX document
+for customers, and can ask the build system for a rebuild.</li>
+</ol>
+<p>Two things Themis never does:</p>
+<ul>
+<li>It never deletes a Finding or an uploaded document. A decision is recorded on top.</li>
+<li>It never lets the AI or a vendor statement decide. Both only propose.</li>
+</ul>
+<h2 id="2-words-used-in-this-guide">2. Words used in this guide</h2>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Product</td>
+<td>What you ship, for example <code>example-product</code>. Created by an administrator.</td>
+</tr>
+<tr>
+<td>Project</td>
+<td>One part of a product, for example one image or one service.</td>
+</tr>
+<tr>
+<td>Release</td>
+<td>One version of a project. Every upload belongs to one release.</td>
+</tr>
+<tr>
+<td>Estate</td>
+<td>All products, projects and releases Themis knows.</td>
+</tr>
+<tr>
+<td>SBOM</td>
+<td>Software Bill of Materials: the package list of a release (CycloneDX or SPDX).</td>
+</tr>
+<tr>
+<td>Scanner report</td>
+<td>The output of a vulnerability scanner for the same release.</td>
+</tr>
+<tr>
+<td>Evidence</td>
+<td>Any uploaded document: SBOM, scanner report, VEX. Evidence is never changed.</td>
+</tr>
+<tr>
+<td>CVE card</td>
+<td>What Themis knows about one CVE: summary, ratings, ranges, fixes, exploit signals.</td>
+</tr>
+<tr>
+<td>Finding</td>
+<td>One CVE on one release.</td>
+</tr>
+<tr>
+<td>Decision (Position)</td>
+<td>What the company says about a Finding. Each new decision adds a version.</td>
+</tr>
+<tr>
+<td>Proposal</td>
+<td>A suggested decision from a rule, a vendor, a sibling release or the AI.</td>
+</tr>
+<tr>
+<td>Carrier</td>
+<td>The package that really contains the flaw.</td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>A package that was only rebuilt together with the carrier. Shown, not counted as the flaw.</td>
+</tr>
+<tr>
+<td>Original severity</td>
+<td>The CVSS rating the source published.</td>
+</tr>
+<tr>
+<td>Expert severity</td>
+<td>The Themis score after its own assessment of the release.</td>
+</tr>
+<tr>
+<td>Owner-set severity</td>
+<td>A severity a product owner set for the product, with a reason. It then counts.</td>
+</tr>
+<tr>
+<td>Exploit band</td>
+<td>How likely an attack is. Critical means CVSS 9 or more <strong>and</strong> listed in KEV.</td>
+</tr>
+<tr>
+<td>KEV</td>
+<td>CISA&#39;s list of vulnerabilities that attackers already use.</td>
+</tr>
+<tr>
+<td>EPSS</td>
+<td>The probability that a CVE is exploited in the next 30 days.</td>
+</tr>
+<tr>
+<td>VEX</td>
+<td>A standard document that says whether a product is affected by a CVE.</td>
+</tr>
+<tr>
+<td>SLA</td>
+<td>The number of days allowed to fix a Finding.</td>
+</tr>
+<tr>
+<td>PSIRT</td>
+<td>Product Security Incident Response Team.</td>
+</tr>
+</tbody></table>
+<h2 id="3-roles-and-access">3. Roles and access</h2>
+<p>Access is granted by the <strong>scope</strong> of the key or account you sign in with.</p>
+<table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Can do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>read</code></td>
+<td>See every screen. Ask the AI. Cannot record anything. The top bar shows &quot;(read only)&quot;.</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td>Everything: decide, upload, set severity, rename, withdraw, manage PSIRT, change settings.</td>
+</tr>
+<tr>
+<td><code>product:&lt;id&gt;</code></td>
+<td>For CI pipelines: upload for one product only.</td>
+</tr>
+<tr>
+<td><code>delivery:callback</code></td>
+<td>For a build system that reports back to Themis.</td>
+</tr>
+</tbody></table>
+<p>Some actions are for administrators only, and the page says so when you lack the scope:</p>
+<ul>
+<li>setting or removing an owner-set severity,</li>
+<li>renaming or merging a project,</li>
+<li>withdrawing an SBOM,</li>
+<li>opening and working PSIRT cases, adding bulletins, stating PSIRT aliases,</li>
+<li>deleting a watch,</li>
+<li>the <strong>Admin</strong> tab.</li>
+</ul>
+<p>Every recorded act carries the name of the signed-in person.</p>
+<h2 id="4-signing-in-and-finding-your-way">4. Signing in and finding your way</h2>
+<h3 id="41-sign-in">4.1 Sign in</h3>
+<ol>
+<li>Open the Themis address your administrator gave you, for example <code>https://&lt;themis-host&gt;/</code>.</li>
+<li>Sign in with your user name and password, or with an API key.</li>
+<li>Your name and scopes show at the top right. <strong>Sign out</strong> is beside them.</li>
+</ol>
+<p>If a yellow note at the top says the default password is still in use, an administrator must
+change it under <strong>Settings</strong>, <strong>Admin</strong>.</p>
+<h3 id="42-the-screen">4.2 The screen</h3>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Left menu</td>
+<td>The main screens. <strong>Settings</strong> (the gear) is at the bottom.</td>
+</tr>
+<tr>
+<td>Top bar</td>
+<td>Where you are (breadcrumb), <strong>User guide</strong> (opens this guide in a new tab), <strong>FAQ</strong>, the shade picker, your name.</td>
+</tr>
+<tr>
+<td>Main area</td>
+<td>The screen you picked.</td>
+</tr>
+</tbody></table>
+<p>The left menu:</p>
+<table>
+<thead>
+<tr>
+<th>Menu item</th>
+<th>Use it to</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Overview</td>
+<td>Find a CVE, see estate status and risk, read the PSIRT early alert.</td>
+</tr>
+<tr>
+<td>Estate</td>
+<td>Walk product, project, release. Open a release. Manage tags and build settings.</td>
+</tr>
+<tr>
+<td>SBOM manager</td>
+<td>Upload a document and see what a release has on file.</td>
+</tr>
+<tr>
+<td>Compare</td>
+<td>Compare two releases of a project.</td>
+</tr>
+<tr>
+<td>What&#39;s new</td>
+<td>The newest CVEs in the estate, and the newest CVEs in the world.</td>
+</tr>
+<tr>
+<td>Reports</td>
+<td>Remediation numbers: open, within SLA, breached, time to decide and fix.</td>
+</tr>
+<tr>
+<td>Watches</td>
+<td>Follow a named set of CVEs or advisories across all releases.</td>
+</tr>
+<tr>
+<td>PSIRT cases</td>
+<td>Investigations of one CVE across products.</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>Running version, feed health, rebuild policy, PSIRT aliases, Admin.</td>
+</tr>
+</tbody></table>
+<h3 id="43-shades">4.3 Shades</h3>
+<p>Pick one of three shades at the top right: <strong>Enterprise</strong> (light), <strong>Midnight</strong> (dark),
+<strong>Ops night</strong> (darkest). Status colours (critical, high, good) are the same in all three, and
+every coloured badge also carries its word.</p>
+<h2 id="5-adding-a-release">5. Adding a release</h2>
+<p>A release enters Themis when its first document is uploaded. Most teams let the CI pipeline do
+this (<a href="#16-uploading-from-a-ci-pipeline">section 16</a>). By hand:</p>
+<h3 id="51-upload-in-the-gui">5.1 Upload in the GUI</h3>
+<ol>
+<li>Open <strong>SBOM manager</strong>.</li>
+<li>Pick the <strong>Product</strong>, <strong>Project</strong> and <strong>Release</strong>. For something new pick <strong>+ New …</strong> and
+type the name. A name that already exists is refused: pick it from the list instead.</li>
+<li>Pick the <strong>Kind</strong>: <em>SBOM or scanner report</em>, or <em>VEX</em>.</li>
+<li>Choose the file.</li>
+<li>For a CSV scan report, give the <strong>Scan date</strong>. Themis never assumes &quot;now&quot;.</li>
+<li>Upload. The receipt shows what was read.</li>
+<li>Wait about a minute. A large SBOM can take a few minutes.</li>
+</ol>
+<p>Accepted files:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Read as</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CycloneDX or SPDX JSON</td>
+<td>SBOM</td>
+</tr>
+<tr>
+<td>Trivy, Grype or Cortex output</td>
+<td>Scanner report</td>
+</tr>
+<tr>
+<td>Nessus <code>.nessus</code> export</td>
+<td>SBOM (the package list the scan found)</td>
+</tr>
+<tr>
+<td>Nessus CSV export</td>
+<td>Scanner report</td>
+</tr>
+<tr>
+<td>A VEX document (JSON)</td>
+<td>VEX</td>
+</tr>
+</tbody></table>
+<p>Rules to remember:</p>
+<ul>
+<li><strong>SBOM first, scanner report second.</strong> A report uploaded before the SBOM finds no packages
+and is refused.</li>
+<li><strong>The same file twice is stored once.</strong> The same bytes sent to a different release are
+refused.</li>
+<li><strong>No SBOM tool yet?</strong> Upload the Nessus <code>.nessus</code> export as the SBOM, then the Nessus CSV of
+the same scan as the report. Software installed by hand (outside the package manager) is
+listed too and gets its CVEs from the scan report only.</li>
+<li><strong>A scan describes the day it ran.</strong> If the host was patched after the scan, the release
+shows the old state until a fresh scan is uploaded.</li>
+</ul>
+<h3 id="52-what-a-release-has-on-file">5.2 What a release has on file</h3>
+<p>The lower card of <strong>SBOM manager</strong>, <em>Evidence on the selected release</em>, lists every document:
+kind, source, evidence id, fingerprint, filed date and status.</p>
+<h3 id="53-withdraw-a-wrong-upload">5.3 Withdraw a wrong upload</h3>
+<p>An SBOM uploaded to the wrong release cannot be deleted, but an administrator can <strong>withdraw</strong>
+it:</p>
+<ol>
+<li>Open <strong>SBOM manager</strong> and pick the release.</li>
+<li>On the row of the wrong SBOM, press <strong>Withdraw</strong> and write the reason.</li>
+<li>Themis keeps the document for the record, stops judging the release from it, and closes
+the Findings only that document named.</li>
+<li>Upload the right SBOM. Decisions already made on CVEs that are still present are kept.</li>
+</ol>
+<p>A withdrawal is final.</p>
+<h2 id="6-reviewing-a-release">6. Reviewing a release</h2>
+<p>Open <strong>Estate</strong>, click the product, the project, then the version.</p>
+<h3 id="61-the-summary">6.1 The summary</h3>
+<table>
+<thead>
+<tr>
+<th>Figure</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CVEs</td>
+<td>Findings on this release.</td>
+</tr>
+<tr>
+<td>Open</td>
+<td>No decision yet.</td>
+</tr>
+<tr>
+<td>Suppressed</td>
+<td>Decided not affected or accepted risk. Kept, not deleted.</td>
+</tr>
+<tr>
+<td>Cleared</td>
+<td>Every installed copy carries the vendor fix. Nobody had to decide.</td>
+</tr>
+<tr>
+<td>SLA breached</td>
+<td>Past the days allowed to fix.</td>
+</tr>
+</tbody></table>
+<p>Two small charts show the Findings by exploit band and by expert severity.</p>
+<h3 id="62-the-vulnerabilities-list">6.2 The Vulnerabilities list</h3>
+<p>One row per CVE, most urgent first.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CVE</td>
+<td>The id, with the exploit band and signals (KEV, public exploit).</td>
+</tr>
+<tr>
+<td>Original severity</td>
+<td>The source&#39;s CVSS rating.</td>
+</tr>
+<tr>
+<td>Expert severity</td>
+<td>The Themis score for this release. &quot;prov.&quot; means provisional.</td>
+</tr>
+<tr>
+<td>Package</td>
+<td>The package, and how many more.</td>
+</tr>
+<tr>
+<td>Decision</td>
+<td>Open, the decision, or &quot;cleared, vendor fix&quot;.</td>
+</tr>
+<tr>
+<td>Fix</td>
+<td>The fixed version, when a source published one.</td>
+</tr>
+<tr>
+<td>Next SLA</td>
+<td>The due date. Red when breached.</td>
+</tr>
+</tbody></table>
+<p>What you can do:</p>
+<ul>
+<li><strong>Search</strong> by CVE or package.</li>
+<li><strong>Show</strong>: All, Open, SLA breached.</li>
+<li><strong>Arrow at the left of a row</strong>: every release that has this CVE, with its decision, who
+decided (MANUAL = a person, AUTO = a rule) and when.</li>
+<li><strong>Click a row</strong>: the details drawer opens.</li>
+</ul>
+<p>A badge <strong>stale</strong> on a row means an earlier decision must be looked at again
+(<a href="#75-when-a-decision-comes-back">section 7.5</a>).</p>
+<h3 id="63-the-details-drawer">6.3 The details drawer</h3>
+<p>The drawer is read only. It shows:</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>What it tells you</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>What it means here</td>
+<td>The AI&#39;s plain explanation for these packages (only when AI is on).</td>
+</tr>
+<tr>
+<td>What Knowledge knows</td>
+<td>Summary, exploit signals, affected ranges, published fixes and their vendor.</td>
+</tr>
+<tr>
+<td>Attribution</td>
+<td>Which package carries the flaw, and what is installed here.</td>
+</tr>
+<tr>
+<td>Matched components</td>
+<td>Every matched package, marked <em>carrier</em> or <em>scope</em>.</td>
+</tr>
+<tr>
+<td>Decision</td>
+<td>The current decision, its rationale, who and when.</td>
+</tr>
+<tr>
+<td>How Themis got this score</td>
+<td>Each rating used, the result, and why a score is provisional.</td>
+</tr>
+<tr>
+<td>Vendor statements</td>
+<td>What the vendor said, and whether it applies to this release.</td>
+</tr>
+<tr>
+<td>Proposals on record</td>
+<td>Suggestions waiting for a person.</td>
+</tr>
+<tr>
+<td>Similar past decisions</td>
+<td>Earlier decisions on similar Findings. No AI is involved.</td>
+</tr>
+</tbody></table>
+<p>Press <strong>Decide…</strong> to open the decision page.</p>
+<h3 id="64-other-cards-on-the-release-page">6.4 Other cards on the release page</h3>
+<table>
+<thead>
+<tr>
+<th>Card</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>What the latest SBOM changed</td>
+<td>New, no longer present, unchanged, after the newest upload.</td>
+</tr>
+<tr>
+<td>Scans</td>
+<td>Each scanner report. Open one to see every claim beside what Themis did with it.</td>
+</tr>
+<tr>
+<td>Rebuild recommendation</td>
+<td>Shown when the rebuild policy recommends a rebuild (<a href="#14-image-rebuilds">section 14</a>).</td>
+</tr>
+<tr>
+<td>Remediation plan</td>
+<td>Ask the AI to group the open Findings into package upgrades.</td>
+</tr>
+<tr>
+<td>Customer VEX document</td>
+<td>Preview, publish or republish (<a href="#13-publishing-vex-documents">section 13</a>).</td>
+</tr>
+<tr>
+<td>Publications</td>
+<td>What was published, and what is ready to publish.</td>
+</tr>
+</tbody></table>
+<h3 id="65-reading-a-scan-report">6.5 Reading a scan report</h3>
+<p>On the <strong>Scans</strong> card open a report. The counts are:</p>
+<table>
+<thead>
+<tr>
+<th>Count</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Asserted</td>
+<td>Claims in the report.</td>
+</tr>
+<tr>
+<td>Matched</td>
+<td>Claims that have a Finding on this release.</td>
+</tr>
+<tr>
+<td>Decided</td>
+<td>Of those, how many carry a decision.</td>
+</tr>
+<tr>
+<td>No Finding</td>
+<td>Claims Themis filtered: version could not be read, out of range, or already fixed by the vendor. The claim stays in the stored report.</td>
+</tr>
+</tbody></table>
+<h2 id="7-deciding-a-vulnerability">7. Deciding a vulnerability</h2>
+<p>Deciding always happens on the full <strong>decision page</strong>, never in the drawer.</p>
+<h3 id="71-record-a-decision">7.1 Record a decision</h3>
+<ol>
+<li><p>Open the Finding and press <strong>Decide…</strong>.</p>
+</li>
+<li><p>Read <strong>The facts</strong> at the right: packages, vendor fix, exploit signals.</p>
+</li>
+<li><p>Pick the <strong>Decision</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Use it when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Affected</td>
+<td>It applies here and needs fixing.</td>
+</tr>
+<tr>
+<td>Not affected</td>
+<td>The flaw cannot be reached here. Suppresses the Finding.</td>
+</tr>
+<tr>
+<td>Mitigated</td>
+<td>A compensating control is in place.</td>
+</tr>
+<tr>
+<td>Accepted risk</td>
+<td>The company carries the risk. Suppresses the Finding until the review date.</td>
+</tr>
+<tr>
+<td>Under investigation</td>
+<td>Still being looked at.</td>
+</tr>
+<tr>
+<td>Deferred</td>
+<td>The fix comes in a later release.</td>
+</tr>
+</tbody></table>
+</li>
+<li><p>Write the <strong>Rationale</strong>. It is required: it is the audit record.</p>
+</li>
+<li><p>For <strong>Accepted risk</strong>, name the <strong>accountable owner</strong>. You may add a disposition (accept,
+transfer, avoid, mitigate later), a link to proof and a <strong>review date</strong>.</p>
+</li>
+<li><p>Press <strong>Record decision</strong>. It is recorded in your name.</p>
+</li>
+</ol>
+<p>To leave the decision to someone else, press <strong>Only propose</strong> instead. The proposal then waits
+under <em>Proposals waiting</em>.</p>
+<p>Nothing is overwritten. A new decision becomes the next version, and the earlier versions stay
+in the history.</p>
+<h3 id="72-proposals">7.2 Proposals</h3>
+<p>A Finding can carry proposals from four places:</p>
+<table>
+<thead>
+<tr>
+<th>From</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A version rule</td>
+<td>The installed version is outside the affected range.</td>
+</tr>
+<tr>
+<td>A vendor statement</td>
+<td>The vendor says not affected, will not fix, or out of support.</td>
+</tr>
+<tr>
+<td>A sibling release</td>
+<td>Another release of the same project was already decided by a person.</td>
+</tr>
+<tr>
+<td>The AI</td>
+<td>Its reading of the evidence.</td>
+</tr>
+</tbody></table>
+<p>On the decision page, under <strong>Proposals waiting</strong>, press <strong>Accept</strong> or <strong>Reject</strong> on each.
+An AI or vendor proposal is never accepted by a rule: a person decides.</p>
+<h3 id="73-copy-a-decision-to-other-releases">7.3 Copy a decision to other releases</h3>
+<p>On the decision page open the list <em>other releases of this product that have this CVE</em>.</p>
+<ol>
+<li>Tick the releases the decision should also apply to.</li>
+<li>A release that already has a decision says <strong>will be replaced</strong>. The page asks before it
+replaces anything.</li>
+<li>A release that has the CVE on a different package is listed but cannot be ticked.</li>
+<li>Record the decision. It is copied once to each ticked release, in your name.</li>
+</ol>
+<p>With nothing ticked the decision stays on this release only.</p>
+<h3 id="74-ask-the-ai-for-a-second-reading">7.4 Ask the AI for a second reading</h3>
+<p>See <a href="#12-ai-assistance">section 12</a>. The AI&#39;s answer goes into the form only when you say so,
+and you can change anything before recording.</p>
+<h3 id="75-when-a-decision-comes-back">7.5 When a decision comes back</h3>
+<p>A suppressing decision (not affected, accepted risk) records the facts it rested on. Themis
+re-opens the question, without changing the decision, when:</p>
+<ul>
+<li>the CVE enters KEV,</li>
+<li>an exploit becomes public,</li>
+<li>the EPSS probability rises past the configured threshold,</li>
+<li>the review date passes,</li>
+<li>a vendor that said &quot;will not fix&quot; later publishes a fix.</li>
+</ul>
+<p>The Finding then shows <strong>stale</strong> and returns to the queue. Record a new decision to answer it.</p>
+<h2 id="8-severity-and-deadlines">8. Severity and deadlines</h2>
+<h3 id="81-three-severities">8.1 Three severities</h3>
+<table>
+<thead>
+<tr>
+<th>Severity</th>
+<th>Who sets it</th>
+<th>Where it shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Original</td>
+<td>The source (CVE.org, NVD, the vendor).</td>
+<td>Column <em>Original severity</em>.</td>
+</tr>
+<tr>
+<td>Expert</td>
+<td>Themis, from the sources and the release&#39;s own facts.</td>
+<td>Column <em>Expert severity</em>.</td>
+</tr>
+<tr>
+<td>Owner-set</td>
+<td>A product owner (administrator), with a reason.</td>
+<td>Badge <em>owner-set</em>.</td>
+</tr>
+</tbody></table>
+<p>The severity that counts for priority and deadline is the owner-set one when there is one.</p>
+<p>A score marked <strong>provisional</strong> is still open on a condition, which the drawer names. A score
+is never shown as 0 when it is unknown: it says <em>unavailable</em>.</p>
+<h3 id="82-set-the-severity-for-a-product-administrator">8.2 Set the severity for a product (administrator)</h3>
+<p>On the decision page, card <strong>Severity</strong>:</p>
+<ol>
+<li>Press <strong>Set severity</strong> (or <strong>Change severity</strong>).</li>
+<li>Choose how: pick a <strong>level</strong>, or change individual <strong>CVSS metrics</strong>.</li>
+<li>Themis computes the score and shows it before anything is saved.</li>
+<li>Write the <strong>Reason</strong>. It is required.</li>
+<li>Optionally tick other releases of the product that have the same CVE.</li>
+<li>Save. Priority and deadline use the new severity from now on.</li>
+</ol>
+<p>The original score stays visible beside it. If the original later changes, the card says
+<strong>Severity to review</strong>. The owner-set severity stays in force until a person keeps it, changes
+it or removes it. Every change is in the history.</p>
+<h3 id="83-deadlines-sla">8.3 Deadlines (SLA)</h3>
+<table>
+<thead>
+<tr>
+<th>Severity</th>
+<th>Days to fix (default)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Critical</td>
+<td>7</td>
+</tr>
+<tr>
+<td>High</td>
+<td>30</td>
+</tr>
+<tr>
+<td>Medium</td>
+<td>90</td>
+</tr>
+<tr>
+<td>Low</td>
+<td>180</td>
+</tr>
+</tbody></table>
+<ul>
+<li>For a KEV CVE, CISA&#39;s due date applies when it is earlier.</li>
+<li>Accepted risk pauses the clock. When the Finding comes back, the clock runs again.</li>
+<li>A Finding cleared by a vendor fix has no running clock.</li>
+<li>A breach changes no decision. It is shown, counted in Reports, and can raise a notification.</li>
+<li>An administrator can change the days through the Governance API (<code>/api/v1/sla-policy</code>).</li>
+</ul>
+<h2 id="9-the-estate-products-projects-releases">9. The Estate: products, projects, releases</h2>
+<p><strong>Estate</strong> shows three columns: Products, Projects, Releases. Click a row to open the next
+column. Click a version to open its vulnerabilities.</p>
+<h3 id="91-tags">9.1 Tags</h3>
+<p>A tag is a <code>key:value</code> label, for example <code>team:payments</code> or <code>env:prod</code>.</p>
+<ul>
+<li>Set tags from the <strong>…</strong> button of a product, project or release.</li>
+<li>A release also carries its project&#39;s and product&#39;s tags.</li>
+<li>Tags only filter: Estate, What&#39;s new and Reports each have a tag box. A tag never changes a
+priority.</li>
+<li>Three tags are read by the rebuild policy: <code>rebuild:auto</code>, <code>rebuild:ask</code>, <code>rebuild:off</code>
+(<a href="#14-image-rebuilds">section 14</a>).</li>
+</ul>
+<h3 id="92-group-projects">9.2 Group projects</h3>
+<p>In the Projects column choose how to show the projects of a product:</p>
+<table>
+<thead>
+<tr>
+<th>Choice</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>as one list</td>
+<td>Every project in one list (default).</td>
+</tr>
+<tr>
+<td>grouped by name before /</td>
+<td>Projects named <code>group/name</code> are folded under <code>group</code>.</td>
+</tr>
+<tr>
+<td>grouped by a tag key</td>
+<td>Projects are folded by the value of that tag.</td>
+</tr>
+</tbody></table>
+<p>Each group shows one severity chart. Click a slice to list that group&#39;s Findings at that
+severity. Grouping is a view only: nothing about a project changes.</p>
+<h3 id="93-rename-or-merge-a-project-administrator">9.3 Rename or merge a project (administrator)</h3>
+<ol>
+<li>In Estate, open the <strong>…</strong> of the project and find <strong>Rename project</strong>.</li>
+<li>Type the new name and press <strong>Rename</strong>. The page asks you to confirm
+&quot;<em>old</em> will be renamed to <em>new</em>&quot;.</li>
+<li>Only the name changes. Releases, Findings and decisions stay.</li>
+</ol>
+<p>If the new name already belongs to another project of the same product, Themis offers to
+<strong>merge</strong>: it shows which releases would move, then moves them after you confirm. A version
+both projects have is kept twice; the moved one gets the suffix <code>-merged</code>.</p>
+<h3 id="94-build-settings">9.4 Build settings</h3>
+<p>From the <strong>…</strong> button of a product, project or release you also reach the build profile, the
+build connection and the rebuild policy (<a href="#14-image-rebuilds">section 14</a>).</p>
+<h2 id="10-comparing-tracking-and-reporting">10. Comparing, tracking and reporting</h2>
+<h3 id="101-overview">10.1 Overview</h3>
+<table>
+<thead>
+<tr>
+<th>Card</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Find a CVE</td>
+<td>Type a CVE id to open its card and the releases it is on.</td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Products, healthy feeds, exploit signals, degraded feeds.</td>
+</tr>
+<tr>
+<td>Estate risk</td>
+<td>All Findings by exploit band and by severity. Click a slice for the list.</td>
+</tr>
+<tr>
+<td>Quick links</td>
+<td>Releases, upload, feed health.</td>
+</tr>
+<tr>
+<td>PSIRT early alert</td>
+<td>See <a href="#11-psirt-early-alert-cases-bulletins">section 11</a>.</td>
+</tr>
+</tbody></table>
+<h3 id="102-compare-two-releases">10.2 Compare two releases</h3>
+<ol>
+<li><p>Open <strong>Compare</strong>. Pick the product, the project, the <strong>baseline</strong> and the <strong>candidate</strong>.</p>
+</li>
+<li><p>Read the three lists:</p>
+<table>
+<thead>
+<tr>
+<th>List</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fixed</td>
+<td>On the baseline, no Finding on the candidate.</td>
+</tr>
+<tr>
+<td>New</td>
+<td>On the candidate only.</td>
+</tr>
+<tr>
+<td>Persisting</td>
+<td>Open on both: the update did not cover these.</td>
+</tr>
+</tbody></table>
+</li>
+</ol>
+<p>&quot;Fixed&quot; is proven by the candidate&#39;s own evidence. If one side has no evidence, Themis refuses
+the comparison and says so. <strong>Narrate this comparison</strong> asks the AI for a short summary.</p>
+<h3 id="103-whats-new">10.3 What&#39;s new</h3>
+<ul>
+<li><strong>What&#39;s new</strong>: the newest CVEs that entered the estate, with severity, signals, published
+fix and stage. Filter by tag.</li>
+<li><strong>Latest published</strong>: what the world published in the last days, read live from NVD and not
+stored. Press <strong>Gather</strong> on a row to bring that CVE into Themis.</li>
+<li><strong>Find a CVE</strong>: opens one CVE&#39;s card, with its source ratings and every release it is on.</li>
+</ul>
+<h3 id="104-watches">10.4 Watches</h3>
+<p>A watch follows a named set of CVEs and Red Hat advisories (RHSA) across the whole estate, for
+example during a wave of urgent CVEs.</p>
+<ol>
+<li>Open <strong>Watches</strong>. Type a name and paste the identifiers, with any separator.</li>
+<li>Press <strong>Create watch</strong>, then open it.</li>
+<li>Read one table: product, project and version, CVE, state, decision, packages, vendor fix,
+last proof.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>open, fix available</td>
+<td>Open, and the vendor published a fix. Update, then re-scan to prove it.</td>
+</tr>
+<tr>
+<td>open, no fix</td>
+<td>Open, no vendor fix known.</td>
+</tr>
+<tr>
+<td>accepted</td>
+<td>A person accepted, mitigated or deferred it.</td>
+</tr>
+<tr>
+<td>fixed</td>
+<td>Every copy is cleared by evidence newer than the fix.</td>
+</tr>
+<tr>
+<td>not affected</td>
+<td>No package matches, or a not affected decision stands.</td>
+</tr>
+<tr>
+<td>unknown</td>
+<td>Themis has no card for the CVE yet. Gather it from What&#39;s new.</td>
+</tr>
+</tbody></table>
+<p>&quot;Fix available&quot; is the vendor&#39;s statement. &quot;Fixed&quot; is proven only by a new SBOM or scan of the
+release. A watch only grows: more identifiers can be added, none is dropped. A watch stores
+and decides nothing.</p>
+<h3 id="105-reports">10.5 Reports</h3>
+<p><strong>Reports</strong> shows remediation numbers for the estate and per product:</p>
+<ul>
+<li>open Findings, share within SLA, breached now,</li>
+<li>days to decision, days to remediation, days to resolution,</li>
+<li>open Findings by age.</li>
+</ul>
+<p>Type a tag to limit every figure to releases with that tag.</p>
+<h2 id="11-psirt-early-alert-cases-bulletins">11. PSIRT: early alert, cases, bulletins</h2>
+<h3 id="111-the-early-alert-overview">11.1 The early alert (Overview)</h3>
+<p>The PSIRT card lists new CVEs from the world that <strong>may</strong> hit your components, before Themis
+has judged them. It opens on Critical CVEs of the last 30 days.</p>
+<p>Drop-downs at the top:</p>
+<table>
+<thead>
+<tr>
+<th>Drop-down</th>
+<th>Choices</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Severity</td>
+<td>Critical only, or Critical and High.</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>The number of days.</td>
+</tr>
+<tr>
+<td>View</td>
+<td>Our products, All world, Awaiting investigation, Known exploited, Unscored or incomplete, Recently updated, Newly associated, Bulletins.</td>
+</tr>
+<tr>
+<td>Product</td>
+<td>One product, or all.</td>
+</tr>
+<tr>
+<td>Engine verdict</td>
+<td>What the version check says.</td>
+</tr>
+<tr>
+<td>Position</td>
+<td>What a person or policy decided.</td>
+</tr>
+</tbody></table>
+<p>The engine&#39;s verdict and the Position are two different answers and are never mixed.</p>
+<p>Each row shows the original score, the CVE, the issue type, the dates, the product and
+component it may touch, whether it is in Themis, its triage state and case, and a bulletin.</p>
+<p><strong>How strong is a match?</strong></p>
+<table>
+<thead>
+<tr>
+<th>Strength</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Themis</td>
+<td>The engine matched it, with the version compared.</td>
+</tr>
+<tr>
+<td>Same package</td>
+<td>The package identity is the same. No version compared yet.</td>
+</tr>
+<tr>
+<td>Confirmed name</td>
+<td>An administrator said the source&#39;s name means this component.</td>
+</tr>
+<tr>
+<td>Name only</td>
+<td>Only the names look alike.</td>
+</tr>
+</tbody></table>
+<p>Only <strong>Themis</strong> means the version was compared. The other three mean &quot;may be present&quot;. Beside
+the strength the engine&#39;s answer appears when it has one: <em>Affected</em>, <em>Not affected</em> or
+<em>Cannot tell</em>. That answer is never a decision.</p>
+<p>An administrator can press:</p>
+<ul>
+<li><strong>Confirm</strong>: this source name means our component, for every CVE and every product.</li>
+<li><strong>Not ours</strong>: it does not.</li>
+<li><strong>Check</strong> (on a name-only match): fetch the CVE record and let the engine compare versions.</li>
+</ul>
+<p>Notes at the top of the card say when the list is not complete: a source is behind, checks
+are waiting, or matching has not finished. &quot;Not covered&quot; is never shown as &quot;no match&quot;.</p>
+<h3 id="112-cases">11.2 Cases</h3>
+<p>A case holds the investigation of one CVE across products. A case decides nothing about a
+release: only a decision on a Finding does.</p>
+<p><strong>Open a case</strong> (administrator): on a row of the alert, or under <strong>PSIRT cases</strong>, <strong>Open a
+case</strong>, with the CVE id and a note.</p>
+<p><strong>Work a case</strong>:</p>
+<ol>
+<li>Set the <strong>Case owner</strong> and the <strong>State</strong>: Intake, Investigation, Assessment, Remediation
+coordination, Closed.</li>
+<li>Each product tied to the CVE has a <strong>workstream</strong>: product owner, progress, ticket.</li>
+<li>Under each workstream the <strong>exposures</strong> list the release, the component, how it came in,
+the engine&#39;s answer and the link to the Finding.</li>
+<li><strong>Refresh</strong> reads again what the CVE is tied to.</li>
+</ol>
+<p><strong>Close a case</strong>: give the reason (no exposure confirmed, all not affected, remediation in
+tickets, duplicate) and the evidence in your words. A workstream that is not done needs an
+account with a code: work in tickets, out of support, exposure not confirmed, superseded by
+release, covered by position, no action required. A case with no owner cannot be closed.</p>
+<p>A closed case can be <strong>reopened</strong> with the new evidence. Every act is in the case <strong>History</strong>.</p>
+<p><strong>Case rule</strong>: on the PSIRT cases page an administrator can switch on <em>Open cases by rule</em>.
+The table <em>What happened, and what came of it</em> shows each signal and its result.</p>
+<p><strong>Customer reports</strong>: a report from a customer is filed through the Governance API
+(<code>/api/v1/psirt/reports</code>), as a new issue (its case opens at once) or onto an existing one.</p>
+<h3 id="113-bulletins">11.3 Bulletins</h3>
+<p>The bulletin register holds your team&#39;s own write-ups. Pick the view <strong>Bulletins</strong> on the
+PSIRT card. Everyone signed in can read. An administrator adds, edits and removes, and every
+change is kept in a history with the person&#39;s name.</p>
+<p>Fields: CVE (empty for a risk with no CVE), vulnerability name, report date, bulletin link,
+alert link, additional information, technology area. The type is set by Themis: a bulletin
+with a CVE is a <em>Vulnerability</em>.</p>
+<h3 id="114-aliases">11.4 Aliases</h3>
+<p><strong>Settings</strong>, <strong>PSIRT aliases</strong> (administrator) lists every &quot;this name means that component&quot;
+statement in force, with who, when and why, and each pair&#39;s history. <strong>State the opposite</strong>
+is the way back from a wrong statement.</p>
+<h2 id="12-ai-assistance">12. AI assistance</h2>
+<p>AI is optional. When it is off, its sections simply do not appear.</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What the AI does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Details drawer, <em>What it means here</em></td>
+<td>Explains the CVE for these packages. Not stored.</td>
+</tr>
+<tr>
+<td>Decision page, <strong>Ask the AI</strong></td>
+<td>Proposes a decision with its reasons. Recorded as a proposal.</td>
+</tr>
+<tr>
+<td>Release page, <strong>Draft a remediation plan</strong></td>
+<td>Groups open Findings into package upgrades. Not stored.</td>
+</tr>
+<tr>
+<td>Compare, <strong>Narrate this comparison</strong></td>
+<td>Summarises the comparison. Not stored.</td>
+</tr>
+</tbody></table>
+<p>How to use <strong>Ask the AI</strong>:</p>
+<ol>
+<li>Press <strong>Ask the AI</strong> on the decision page. It is never asked automatically.</li>
+<li>Keep working: a local model can take a few minutes.</li>
+<li>Read the answer. To use it, press <strong>Use this in the form</strong>. Values you already typed are
+replaced only after you confirm.</li>
+<li>Record it as it is (this accepts the AI&#39;s proposal in your name) or change it first (then
+it is your own decision).</li>
+</ol>
+<p>Good to know:</p>
+<ul>
+<li>The AI never decides. No rule can accept an AI proposal.</li>
+<li>The model runs on your own infrastructure. Prompts do not leave it.</li>
+<li>An identifier in the answer that was not in the evidence given to the model is highlighted:
+verify it before acting.</li>
+<li>A read-only user may ask and read, never record.</li>
+</ul>
+<p>When the AI gives no answer, the page states the reason:</p>
+<table>
+<thead>
+<tr>
+<th>Shown</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>declined honestly</td>
+<td>Not enough evidence to answer. This is the safety check working.</td>
+<td>Decide yourself; look at similar past decisions.</td>
+</tr>
+<tr>
+<td>not asked: no carrier</td>
+<td>No installed package is evidenced to carry the flaw.</td>
+<td>Nothing.</td>
+</tr>
+<tr>
+<td>AI disabled</td>
+<td>AI is switched off.</td>
+<td>Ask an administrator.</td>
+</tr>
+<tr>
+<td>Intelligence unreachable</td>
+<td>The AI service did not answer.</td>
+<td>Ask an administrator.</td>
+</tr>
+<tr>
+<td>provider error</td>
+<td>The model failed or took too long.</td>
+<td>Try again; ask an administrator if it repeats.</td>
+</tr>
+<tr>
+<td>budget exhausted</td>
+<td>The token budget for this period is spent.</td>
+<td>Wait for the next period.</td>
+</tr>
+<tr>
+<td>failed grounding / malformed answer</td>
+<td>The model&#39;s answer failed a check and was refused.</td>
+<td>Try again or decide yourself.</td>
+</tr>
+</tbody></table>
+<h2 id="13-publishing-vex-documents">13. Publishing VEX documents</h2>
+<p>Publishing is always a person&#39;s act.</p>
+<ol>
+<li>Open the release. Find the card <strong>Customer VEX document</strong>.</li>
+<li>The status says: <em>none published yet</em>, matches the published document, or <em>differs</em> (the
+decisions changed since the last publication).</li>
+<li><strong>Preview</strong> shows the document and records nothing.</li>
+<li><strong>Publish</strong> creates it. <strong>Republish</strong> replaces the current one; the earlier one is marked
+superseded and kept.</li>
+</ol>
+<p>The <strong>Publications</strong> card lists what was published (format, CVE, decision, delivery) and the
+<strong>Publishable queue</strong>: decisions ready to publish, each with a preview.</p>
+<p>Formats: CycloneDX-VEX, OpenVEX, CSAF.</p>
+<h2 id="14-image-rebuilds">14. Image rebuilds</h2>
+<p>Themis can recommend, or request, a rebuild of an image when a rebuild would remove
+vulnerabilities. Themis decides whether to ask; your build system builds.</p>
+<h3 id="141-the-rebuild-policy">14.1 The rebuild policy</h3>
+<p><strong>Settings</strong>, <strong>Rebuild policy</strong> holds the policy of the installation. A product or a release
+can store its own from the <strong>…</strong> button in Estate; the nearest one applies as a whole.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mode</td>
+<td><code>off</code>: never. <code>ask</code>: recommend, a person starts it. <code>auto</code>: request without asking.</td>
+</tr>
+<tr>
+<td>Floor</td>
+<td>The lowest severity that counts.</td>
+</tr>
+<tr>
+<td>Fix required</td>
+<td>Count a Finding only when a fixed version is known.</td>
+</tr>
+<tr>
+<td>Count known exploited</td>
+<td>A KEV Finding counts whatever its severity.</td>
+</tr>
+<tr>
+<td>Skip decided</td>
+<td>Do not count Findings decided not affected or accepted risk.</td>
+</tr>
+<tr>
+<td>Carrier only</td>
+<td>Count only the package that carries the flaw.</td>
+</tr>
+<tr>
+<td>Cool-down</td>
+<td>The shortest time between two requests for one release.</td>
+</tr>
+</tbody></table>
+<p>The mode of a product or release can never be higher than the installation&#39;s. A tag can lower
+or select the mode for one item: <code>rebuild:ask</code>, <code>rebuild:auto</code>; <code>rebuild:off</code> always wins.
+Saving mode <code>auto</code> asks you to confirm. Every version of a policy is kept in its history.</p>
+<h3 id="142-build-profile-and-build-connection">14.2 Build profile and build connection</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>On</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Build connection</td>
+<td>Product</td>
+<td>The build server address, the jobs the product may start, and each job&#39;s parameters with their rules.</td>
+</tr>
+<tr>
+<td>Build profile</td>
+<td>Project or release</td>
+<td>A JSON object that tells the build system how to rebuild this image.</td>
+</tr>
+</tbody></table>
+<p><strong>No secrets in either.</strong> The user and token of the build server stay with the build
+connector. A field named like a secret is refused. With no build profile, no rebuild can be
+requested.</p>
+<h3 id="143-start-a-rebuild-mode-ask">14.3 Start a rebuild (mode ask)</h3>
+<ol>
+<li>Open the release. The <strong>Rebuild recommendation</strong> card appears when the policy recommends
+one, with the components it targets.</li>
+<li>Press <strong>Start rebuild</strong> and confirm.</li>
+<li>Themis sends the request to the build side and the card shows the result.</li>
+</ol>
+<p>If it says <em>Not started</em>, the reason is given: a newer recommendation replaced it, it expired,
+the mode changed, or no build profile applies.</p>
+<p>After the rebuild, the pipeline uploads the new SBOM to the same release. Themis then shows
+what the new SBOM changed. A Finding is closed only by that new evidence.</p>
+<p>Setting up the build connector is described in
+<code>connectors/jenkins-rebuild/README.md</code>.</p>
+<h2 id="15-notifications">15. Notifications</h2>
+<p>Notifications are off until an administrator switches them on. Each kind goes to an
+<strong>audience</strong>, a named list of receivers.</p>
+<table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>What can be sent</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mail</td>
+<td>Release posture after an upload, fix available, decisions, reviews due, rebuild results, the daily PSIRT mail, failed deliveries.</td>
+</tr>
+<tr>
+<td>Microsoft Teams (webhook)</td>
+<td>Release evaluated, SLA breached, review due soon, decision stale, fix available, PSIRT summaries, PSIRT case opened.</td>
+</tr>
+<tr>
+<td>Jira</td>
+<td>A ticket per release that needs work, updated as the release changes.</td>
+</tr>
+<tr>
+<td>Generic webhook</td>
+<td>The same events as signed JSON.</td>
+</tr>
+</tbody></table>
+<ul>
+<li>The daily PSIRT mail lists, per release, the CVEs newly tied to it, and the day&#39;s new
+High and Critical CVEs tied to nothing.</li>
+<li>Links in a message open the matching screen in the GUI.</li>
+<li><strong>Settings</strong>, <strong>Feeds</strong>, <strong>Outbound webhooks</strong> shows each destination&#39;s health. A
+destination that keeps failing is paused.</li>
+</ul>
+<p>Configuration is in <code>INSTALLATION.md</code> and <code>deploy/node.env.example</code>.</p>
+<h2 id="16-uploading-from-a-ci-pipeline">16. Uploading from a CI pipeline</h2>
+<h3 id="161-what-the-administrator-prepares-once">16.1 What the administrator prepares, once</h3>
+<ol>
+<li>Create the product (SBOM manager, or the Registry API).</li>
+<li>Create a key with the scope <code>product:&lt;id&gt;</code> for the pipeline
+(<a href="#181-authadmin-api-keys">section 18.1</a>). Store the token as a secret in the CI system.</li>
+<li>Give the pipeline the Themis address and, if Themis uses a private certificate, its root
+certificate.</li>
+</ol>
+<p>A <code>product:&lt;id&gt;</code> key can create projects and releases under its product, never a product.</p>
+<h3 id="162-the-upload">16.2 The upload</h3>
+<p>One request files one document. Send the <strong>SBOM first</strong>, then the scanner report.</p>
+<p>The simplest form names the build as <code>project:image:tag</code>. Themis files it under the project
+<code>project/image</code> and the release <code>tag</code>, and creates both when missing.</p>
+<pre><code class="language-sh"># THEMIS_URL = the Themis address
+THEMIS_URL=&#39;https://&lt;themis-host&gt;&#39;
+# THEMIS_API_KEY = the product key, from the CI secret store
+# PRODUCT = the product name, exactly as created in Themis
+PRODUCT=&#39;example-product&#39;
+# BUILD_ID = this build, as project:image:tag
+BUILD_ID=&#39;project-a:api-server:1.4.0&#39;
+# SBOM_FILE = the SBOM the build produced
+SBOM_FILE=&#39;sbom.cdx.json&#39;
+# REPORT_FILE = the scanner report of the same build
+REPORT_FILE=&#39;scan.json&#39;
+# 1. the SBOM
+curl -sS --fail-with-body -X POST &quot;$THEMIS_URL/evidence/api/v1/intake?product=$PRODUCT&amp;build_id=$BUILD_ID&quot; -H &quot;X-API-Key: $THEMIS_API_KEY&quot; -H &#39;Content-Type: application/json&#39; --data-binary @&quot;$SBOM_FILE&quot; -o receipt.json
+# 2. the scanner report, same build_id
+curl -sS --fail-with-body -X POST &quot;$THEMIS_URL/evidence/api/v1/intake?product=$PRODUCT&amp;build_id=$BUILD_ID&quot; -H &quot;X-API-Key: $THEMIS_API_KEY&quot; -H &#39;Content-Type: application/json&#39; --data-binary @&quot;$REPORT_FILE&quot;
+</code></pre>
+<p>Other forms:</p>
+<table>
+<thead>
+<tr>
+<th>Parameters</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>product</code>, <code>project</code>, <code>version</code>, <code>create_release=true</code></td>
+<td>Name the three parts yourself. The project must exist; the version is created.</td>
+</tr>
+<tr>
+<td><code>release_id</code></td>
+<td>Upload to a release you already know by id.</td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td>Your own labels: one URL-encoded JSON object of strings. Stored beside the document.</td>
+</tr>
+<tr>
+<td><code>observed_at</code></td>
+<td>The scan date (RFC 3339), required for a CSV report.</td>
+</tr>
+</tbody></table>
+<p>When <code>release_id</code>, <code>project</code> or <code>version</code> is sent, that place wins and <code>build_id</code> is only a
+label.</p>
+<h3 id="163-answers">16.3 Answers</h3>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>Meaning</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>201</code></td>
+<td>Filed.</td>
+<td>Nothing.</td>
+</tr>
+<tr>
+<td><code>200</code>, <code>created=false</code></td>
+<td>The same bytes were already filed for this release.</td>
+<td>Nothing.</td>
+</tr>
+<tr>
+<td><code>400 no_inventory_for_release</code></td>
+<td>A report came before the SBOM.</td>
+<td>Send the SBOM first.</td>
+</tr>
+<tr>
+<td><code>400 build_id_invalid</code></td>
+<td>A <code>build_id</code> with <code>:</code> that is not three non-empty parts, or longer than 256 characters.</td>
+<td>Fix the value.</td>
+</tr>
+<tr>
+<td><code>400 metadata_invalid</code></td>
+<td><code>metadata</code> is not a JSON object of strings.</td>
+<td>Fix the value.</td>
+</tr>
+<tr>
+<td><code>401</code></td>
+<td>The key is missing, wrong, expired or revoked.</td>
+<td>Check the secret; create a new key.</td>
+</tr>
+<tr>
+<td><code>403</code></td>
+<td>The key is not for this product. It never says &quot;product not found&quot;.</td>
+<td>Check the product name and the key.</td>
+</tr>
+<tr>
+<td><code>404 unknown_release</code></td>
+<td>The product or project name is wrong.</td>
+<td>Fix the name.</td>
+</tr>
+<tr>
+<td><code>409 duplicate_other_release</code></td>
+<td>The same bytes are filed for another release.</td>
+<td>Each release needs its own SBOM.</td>
+</tr>
+</tbody></table>
+<p>The receipt (the JSON answer) carries <code>release_id</code>, <code>evidence_id</code>, and the counts of what was
+read.</p>
+<h2 id="17-settings-and-administration">17. Settings and administration</h2>
+<table>
+<thead>
+<tr>
+<th>Tab</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>General</td>
+<td>The running version (version, commit, date). Quote it when you report a problem.</td>
+</tr>
+<tr>
+<td>Feeds</td>
+<td>Each vulnerability source: tier, status, failures in a row, last success. Outbound webhooks.</td>
+</tr>
+<tr>
+<td>Rebuild policy</td>
+<td>The installation&#39;s rebuild policy (<a href="#14-image-rebuilds">section 14</a>).</td>
+</tr>
+<tr>
+<td>PSIRT aliases</td>
+<td>Administrator only (<a href="#114-aliases">section 11.4</a>).</td>
+</tr>
+<tr>
+<td>Admin</td>
+<td>Administrator only: change the GUI sign-in password.</td>
+</tr>
+</tbody></table>
+<p><strong>Feeds.</strong> A feed that is behind means some numbers may be missing or old. OSV is always on.
+NVD, EPSS and KEV, Red Hat, Alpine and vendor VEX feeds are switched on by an administrator.</p>
+<p><strong>First sign-in.</strong> The GUI ships with a default administrator password. Change it under
+<strong>Admin</strong> before anything else. Changing it signs out every other browser of that user.</p>
+<h2 id="18-command-line-tools">18. Command-line tools</h2>
+<p>These run on the Themis host and are for administrators. Paths and connection settings are in
+<code>INSTALLATION.md</code>.</p>
+<h3 id="181-authadmin-api-keys">18.1 <code>authadmin</code>: API keys</h3>
+<pre><code class="language-sh"># KEY_NAME = a label that says who holds the key
+KEY_NAME=&#39;ci-example-product&#39;
+# KEY_SCOPE = admin | read | product:&lt;id&gt; | delivery:callback
+KEY_SCOPE=&#39;read&#39;
+# KEY_TTL = how long the key lives (720h = 30 days)
+KEY_TTL=&#39;720h&#39;
+./bin/authadmin create-key --name &quot;$KEY_NAME&quot; --scopes &quot;$KEY_SCOPE&quot; --ttl &quot;$KEY_TTL&quot;
+</code></pre>
+<p>The token is printed once. Only its hash is stored, so a lost token cannot be read back:
+create a new key. <code>./bin/authadmin revoke-key --id &lt;key-id&gt;</code> disables a key.</p>
+<h3 id="182-deliveryctl-notifications-that-gave-up">18.2 <code>deliveryctl</code>: notifications that gave up</h3>
+<pre><code class="language-sh"># deliveries that gave up in the last 7 days, newest first
+./bin/deliveryctl list-deadletters --since 168h
+# INTENT_ID = the id from the list
+INTENT_ID=&#39;&lt;intent-id&gt;&#39;
+# send one again
+./bin/deliveryctl retry --id &quot;$INTENT_ID&quot;
+# AUDIENCE = a paused webhook destination
+AUDIENCE=&#39;&lt;audience&gt;&#39;
+# set it back to active
+./bin/deliveryctl webhook-enable --destination &quot;$AUDIENCE&quot;
+</code></pre>
+<h3 id="183-scripts">18.3 Scripts</h3>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>scripts/gf-upload-sbom.sh</code></td>
+<td>Register a release and upload its SBOM from a shell.</td>
+</tr>
+<tr>
+<td><code>scripts/release-posture.sh</code></td>
+<td>The posture of one release in the terminal.</td>
+</tr>
+<tr>
+<td><code>scripts/list-open-vulns.sh</code></td>
+<td>Open vulnerabilities, with a day-over-day difference.</td>
+</tr>
+<tr>
+<td><code>scripts/vm-verify.sh</code></td>
+<td>One read-only health report of a running installation.</td>
+</tr>
+</tbody></table>
+<h2 id="19-troubleshooting">19. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Likely cause</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The release shows no Findings after an upload.</td>
+<td>Matching is still running, or the upload was a report without an SBOM.</td>
+<td>Wait a few minutes. Check SBOM manager: the release needs an SBOM.</td>
+</tr>
+<tr>
+<td>A package you patched still shows as vulnerable.</td>
+<td>The SBOM or scan on file is older than the patch.</td>
+<td>Upload a fresh SBOM or scan. Compare the version in the drawer with the installed one.</td>
+</tr>
+<tr>
+<td>Many open rows say the fix is in another stream.</td>
+<td>The vendor fixed a different module stream than the one installed.</td>
+<td>Decide per product: move to the fixed stream, or record accepted risk with a review date.</td>
+</tr>
+<tr>
+<td>The same CVE is on many releases.</td>
+<td>Each release carries its own copy.</td>
+<td>Decide once and copy the decision (<a href="#73-copy-a-decision-to-other-releases">section 7.3</a>).</td>
+</tr>
+<tr>
+<td>A decided Finding is back with <strong>stale</strong>.</td>
+<td>The facts changed or the review date passed.</td>
+<td>Record a new decision (<a href="#75-when-a-decision-comes-back">section 7.5</a>).</td>
+</tr>
+<tr>
+<td>Numbers are missing or marked stale.</td>
+<td>A feed is behind.</td>
+<td>Settings, Feeds. Tell an administrator.</td>
+</tr>
+<tr>
+<td>The AI box shows a reason instead of an answer.</td>
+<td>See the table in <a href="#12-ai-assistance">section 12</a>.</td>
+<td>Follow that table.</td>
+</tr>
+<tr>
+<td>A button is grey.</td>
+<td>Your key is read only, or the action needs an administrator.</td>
+<td>Hover over the button: it says why.</td>
+</tr>
+<tr>
+<td>The upload is refused with 409.</td>
+<td>The same file is filed for another release.</td>
+<td>Upload the SBOM that belongs to this release.</td>
+</tr>
+<tr>
+<td>The browser warns about the certificate.</td>
+<td>Themis uses a private certificate.</td>
+<td>Ask the administrator for the root certificate and trust it.</td>
+</tr>
+<tr>
+<td>No mail or Teams message arrives.</td>
+<td>Delivery is off, the destination is paused, or the mail relay refuses the sender.</td>
+<td>Settings, Feeds, Outbound webhooks. An administrator runs <code>deliveryctl list-deadletters</code>.</td>
+</tr>
+</tbody></table>
+<p>When you report a problem, include: the version from <strong>Settings</strong>, <strong>General</strong>; the release
+(product, project, version); the CVE; and the exact message on the screen.</p>
+<h2 id="20-rules-themis-always-keeps">20. Rules Themis always keeps</h2>
+<ol>
+<li>Evidence is never edited or deleted. A wrong upload is withdrawn and kept.</li>
+<li>A Finding is never deleted. Decisions are added on top, each as a new version.</li>
+<li>Vendor statements and AI answers are proposals. A person, or an approved rule, decides.</li>
+<li>Every recorded act names the person who did it.</li>
+<li>Unknown is never shown as zero, and &quot;not checked&quot; is never shown as &quot;not affected&quot;.</li>
+<li>Nothing leaves the installation (mail, Teams, Jira, webhook, rebuild request) unless an
+administrator switched it on.</li>
+</ol>
+<h2 id="21-read-more">21. Read more</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>INSTALLATION.md</code></td>
+<td>Install, configure, upgrade, switch features on.</td>
+</tr>
+<tr>
+<td><code>API.md</code></td>
+<td>The HTTP APIs of every service.</td>
+</tr>
+<tr>
+<td><code>CHANGELOG.md</code></td>
+<td>What changed in each version.</td>
+</tr>
+<tr>
+<td><code>TESTING.md</code></td>
+<td>How Themis is tested.</td>
+</tr>
+<tr>
+<td><code>docs/BACKLOG.md</code></td>
+<td>Known gaps and planned work.</td>
+</tr>
+<tr>
+<td><code>docs/engineering/decisions/</code></td>
+<td>The reason of record for each design choice.</td>
+</tr>
+</tbody></table>
+</main>
+</body>
+</html>
