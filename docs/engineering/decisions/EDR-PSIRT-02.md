@@ -5685,9 +5685,12 @@ to none of the releases. On the card the owner chose the floor "Critical and Hig
 
 1. **A table per release.** Columns: CVE, Component, Version, Verdict. The component and its
    version are read from the stored tie's evidence (the purl: name after the last `/`, version
-   after the last `@`; other evidence: its first word, no version). Rows with the same CVE,
-   version and verdict are merged and list their component names together (for example
-   `glibc, glibc-common`), sorted by CVE, version, verdict. At most 50 rows per release; the rest
+   after the last `@`; other evidence: its first word, no version). Since 2026-12-23 (owner's
+   ask) the CVEs that hit the same component, version and verdict are ONE row, all of them in
+   the CVE column in CVE-number order ("stdlib 1.27.4 affected" with its six CVEs, not six
+   rows); components whose CVE list, version and verdict are all the same then share a row and
+   list their names together (for example `glibc, glibc-common`). Rows sort by their first CVE,
+   then version, verdict, components. (Before: one row per CVE, version and verdict.) At most 50 rows per release; the rest
    is counted ("... and N more row(s)"). The verdict reads: the version-range answer of a match
    ("affected", "not affected", "cannot tell"), "now X (was Y)" for a verdict that got worse,
    "tied by name, not judged" for a candidate, with "; sent again" when an admin re-announced.
