@@ -1400,6 +1400,12 @@ three angles, and two of them proposed fixes that would not have worked.
     **Estate re-ask 2026-12-22: two of three.** The answer names the advisory beside the fix
     build (the installed vendor's own id) and now says the configuration state "is unknown and
     cannot be assumed". It did NOT lower its confidence: still 0.95. See AI-ANSWER-3.
+  - [x] **AI-EVAL-1** (found and fixed 2026-12-27, defect): `intelligence-eval` passed every
+    decline and never read the expected answer, so a model that never helps scored 100%. It now
+    compares the stance with the expected one (`promote --expect` states it when the logged one
+    was wrong), replays the frozen precedents, and prints what an always-declining model would
+    pass. Entries promoted earlier hold no stance and need promoting again. Not yet run against
+    a live model or the estate's golden set.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.
