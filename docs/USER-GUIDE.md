@@ -620,6 +620,9 @@ How to use **Ask the AI**:
    replaced only after you confirm.
 4. Record it as it is (this accepts the AI's proposal in your name) or change it first (then
    it is your own decision).
+5. A saved answer does not change when Themis or the model is updated. Press **Ask the AI
+   again** for a fresh one. The page then shows the newest answer; the earlier one stays under
+   **Proposals waiting** until you reject it.
 
 Good to know:
 
