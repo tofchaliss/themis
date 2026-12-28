@@ -636,3 +636,29 @@ This does not make Rocky a second authority (EDR-VEX-01 D11 stands): no statemen
 applicability comes from it. Only the per-CVE Rocky sweep supplies the id today. The discovery
 feed's Rocky and AlmaLinux records are advisories too and are not read for it yet, because
 restating every such record would re-propose them all at once (backlog AI-FIX-DATA-5).
+
+### D26 — `not_affected` is proposed only when the vendor settles the WHOLE Finding (VEX-PARTIAL-1, 2026-12-28)
+
+A vendor statement is about one package; a proposal's stance is about the Finding. The raise
+proposed `not_affected` as soon as one applicable statement covered any one component. Measured
+2026-12-28 on two openssl Findings: a fix build newer than the installed one was on the card, and
+the standing proposal still offered to close the Finding.
+
+The `not_affected` proposal SHALL be raised only when every LIVE component is settled. A
+component is live when it is installed, its verdict is open, and its claim class is not `scope`
+(unknown counts as live). It is settled when an applicable `not_affected` statement names it
+(D23, D24) and nothing contradicts that statement:
+
+- no other applicable statement for its package has a different status. A `fixed` one does not
+  contradict when its build is of the other kind (module or plain), or is one these files carry;
+- no fix build of the same kind and the same EL major, newer than the installed one, is published
+  for it. An upstream version number is no contradiction: a distro backport sits below it.
+
+A bare package name speaks for the plain build, not for a module build, which is a separate
+product of the vendor. A statement that names the component's PURL speaks for either.
+
+This amends D18: a Finding with one package `not_affected` and another `will_not_fix` now receives
+the `accepted_risk` proposal alone. The `accepted_risk` raise is otherwise unchanged. Every doubt
+withholds the suggestion; it never decides, and a person can still record `not_affected`.
+
+Proposals raised before this rule stand as they are.

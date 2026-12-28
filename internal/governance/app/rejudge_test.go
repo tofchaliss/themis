@@ -192,7 +192,7 @@ func TestRangeRejudge_RaisesVendorStatementsToo(t *testing.T) {
 
 func TestRejudgeApplicability_NoStatementsIsANoop(t *testing.T) {
 	svc := writeSvc(newRepo(), domain.AutoAcceptObservedNotAffectedPolicy())
-	if n, err := svc.RejudgeApplicability(context.Background(), "fl-none", nil); n != 0 || err != nil {
+	if n, err := svc.RejudgeApplicability(context.Background(), "fl-none", nil, nil); n != 0 || err != nil {
 		t.Fatalf("got %d, %v; want 0, nil", n, err)
 	}
 }

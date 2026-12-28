@@ -346,7 +346,8 @@ OpenVEX / CSAF out.
   kept, not only its `not_affected` rows (EDR-VEX-02 D13–D17, 2026-10-14): every per-package,
   per-product statement with its real status from a closed set (`not_affected | affected | fixed |
   under_investigation | will_not_fix | fix_deferred | out_of_support`), a `fixed` one carrying the
-  advisory and build; Governance acts on an applicable `not_affected` (proposes `not_affected`)
+  advisory and build; Governance acts on an applicable `not_affected` (proposes `not_affected`, and since D26 only
+  when every live component is settled and nothing contradicts it)
   and, since VEX-WNF-1 (2026-10-16, D18–D21), on an applicable `will_not_fix` / `fix_deferred` /
   `out_of_support` (proposes **`accepted_risk`**, Asserted, never auto-accepted; a later applicable
   `fixed` for the same package re-surfaces that acceptance); the rest is shown. Since VEX-RAISE-2

@@ -1442,7 +1442,8 @@ three angles, and two of them proposed fixes that would not have worked.
     case). Estate step: point `THEMIS_INTELLIGENCE_MODEL` at the copy. Code step, open: the
     Gateway should refuse or flag an answer whose prompt was cut. AI answers on long prompts
     given while the limit was 4,096 are suspect.
-  - [ ] **VEX-PARTIAL-1** (found 2026-12-28 while building eval cases, open, **HIGH**): the raise
+  - [ ] **VEX-PARTIAL-1** (found 2026-12-28 while building eval cases, **HIGH**; the raise rule is
+    fixed the same day, EDR-VEX-02 D26; the proposals raised before it are still standing): the raise
     rule proposes `not_affected` for the WHOLE Finding when an applicable statement covers any
     one component (`coveringStatement`). It does not look at the other components, or at a
     statement or same-stream fix that disagrees. Measured on two openssl Findings: the fix build
