@@ -657,6 +657,11 @@ component is live when it is installed, its verdict is open, and its claim class
 A bare package name speaks for the plain build, not for a module build, which is a separate
 product of the vendor. A statement that names the component's PURL speaks for either.
 
+At least one component must be live. A Finding whose components are all withdrawn, already fixed or
+in a rebuild set only has nothing for the vendor to clear, and "every live component is settled" is
+trivially true of none (added 2026-12-28: three openssl Findings with no installed component read as
+settled beside an `affected` statement).
+
 This amends D18: a Finding with one package `not_affected` and another `will_not_fix` now receives
 the `accepted_risk` proposal alone. The `accepted_risk` raise is otherwise unchanged. Every doubt
 withholds the suggestion; it never decides, and a person can still record `not_affected`.

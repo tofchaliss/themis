@@ -1448,7 +1448,8 @@ three angles, and two of them proposed fixes that would not have worked.
     one component (`coveringStatement`). It does not look at the other components, or at a
     statement or same-stream fix that disagrees. Measured on two openssl Findings: the fix build
     is newer than the installed one, yet `vex-accept-applicable.sh` lists both for acceptance.
-    The script now skips those. Estate step: dry-run it after the upgrade and reject the marked ones.
+    The script now skips those. The first live dry run found the rule also true of a Finding with no
+    live component at all; corrected the same day (D26). Estate step: dry-run it after the upgrade and reject the marked ones.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.
