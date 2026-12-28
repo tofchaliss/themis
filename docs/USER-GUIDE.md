@@ -720,8 +720,9 @@ Notifications are off until an administrator switches them on. Each kind goes to
 | Jira | A ticket per release that needs work, updated as the release changes. |
 | Generic webhook | The same events as signed JSON. |
 
-- The daily PSIRT mail lists, per release, the CVEs newly tied to it, and the day's new
-  High and Critical CVEs tied to nothing.
+- The daily PSIRT mail lists, per release, the CVEs newly tied to it, then the day's new
+  High and Critical CVEs tied to a release by a name only (these wait for a person on the
+  PSIRT page), then the day's new High and Critical CVEs tied to nothing.
 - Links in a message open the matching screen in the GUI.
 - **Settings**, **Feeds**, **Outbound webhooks** shows each destination's health. A
   destination that keeps failing is paused.

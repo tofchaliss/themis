@@ -60,6 +60,9 @@ type Communication struct {
 	// PSIRTNew is Knowledge's PSIRT alert read, for the daily PSIRT mail's list of new CVEs no
 	// release is tied to (EDR-PSIRT-02 section 26). Nil leaves that part out.
 	PSIRTNew app.PSIRTNewCVEReader
+	// PSIRTNameOnly is the same read, for the mail's list of new CVEs tied to a release by a
+	// name only, which wait for a person (EDR-PSIRT-02 26.3). Nil leaves that part out.
+	PSIRTNameOnly app.PSIRTNameOnlyReader
 }
 
 // Wire builds the Communication components over the given pool, Governance read-API base
@@ -184,6 +187,9 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 		psirt.WithDailyMail(h, m, loc)
 		if comm.PSIRTNew != nil {
 			psirt.WithNewCVEs(comm.PSIRTNew)
+		}
+		if comm.PSIRTNameOnly != nil {
+			psirt.WithNameOnlyCVEs(comm.PSIRTNameOnly)
 		}
 	}
 	comm.Consumer.WithPSIRTDigest(psirt)

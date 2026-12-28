@@ -629,7 +629,7 @@ func TestPSIRTDigest_DailyMailBeforeSlotAndCap(t *testing.T) {
 func TestPSIRTComponentOfAndTable(t *testing.T) {
 	for _, c := range []struct{ in, name, version string }{
 		{"pkg:rpm/rocky/glibc-common@2.28-251.el8_10.40?arch=x86_64&distro=rocky-8.10 matched by the engine", "glibc-common", "2.28-251.el8_10.40"},
-		{"pkg:golang/stdlib@v1.26.4 matched by the engine", "stdlib", "v1.26.4"},
+		{"pkg:golang/stdlib@v1.26.3 matched by the engine", "stdlib", "v1.26.3"},
 		{"pkg:npm/%40scope/a%2Bb@1.0.0#sub tied on rung 2 by x", "a+b", "1.0.0"},
 		{"pkg:generic/noversion", "noversion", ""},
 		{"openssl tied on rung 4 by redhat:openssl", "openssl", ""},
@@ -801,5 +801,79 @@ func TestHTMLPayloadRoundTrip(t *testing.T) {
 		if s, text, html := app.SplitHTMLPayload([]byte(bad)); s != "s" || string(text) != "short" || html != nil {
 			t.Fatalf("%q = %q %q %q", bad, s, text, html)
 		}
+	}
+}
+
+// fakeNameOnly is the Knowledge read of new CVEs tied by a name only.
+type fakeNameOnly struct {
+	list     []app.PSIRTNameOnlyCVE
+	err      error
+	from, to time.Time
+}
+
+func (f *fakeNameOnly) NameOnlyCVEs(_ context.Context, from, to time.Time) ([]app.PSIRTNameOnlyCVE, error) {
+	f.from, f.to = from, to
+	return f.list, f.err
+}
+
+// The name-only part (owner's ask 2026-12-28): a day with no tie told and no untied CVE still
+// sends the mail when new CVEs wait for a person; the list is capped and the count stays whole;
+// a failed read says so and alone sends nothing.
+func TestPSIRTDigest_DailyMailNameOnlyCVEs(t *testing.T) {
+	ctx := context.Background()
+	slot := time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC)
+	var many []app.PSIRTNameOnlyCVE
+	for i := 0; i < app.PSIRTDailyNameOnlyLimit+2; i++ {
+		many = append(many, app.PSIRTNameOnlyCVE{CVE: fmt.Sprintf("CVE-%03d", i), Severity: "High", Score: 7.5, Published: slot.Add(-time.Hour), Components: "P1: alpha"})
+	}
+	named := &fakeNameOnly{list: many}
+	intents := newIntentStore()
+	clock := &psirtClock{now: slot.Add(5 * time.Minute)}
+	d := app.NewPSIRTDigest(newPSIRTStore(), intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).
+		WithDailyMail(8, 0, time.UTC).WithNameOnlyCVEs(named)
+	if _, err := d.Run(ctx); err != nil || len(intents.created) != 1 {
+		t.Fatalf("run = %v (%d intents)", err, len(intents.created))
+	}
+	if !named.from.Equal(slot.AddDate(0, 0, -1)) || !named.to.Equal(slot) {
+		t.Fatalf("window = %v..%v", named.from, named.to)
+	}
+	s := intents.created[0].Snapshot
+	if got := app.DecodePSIRTNameOnlyCVEs(s[app.SnapshotPSIRTDailyNameOnly]); len(got) != app.PSIRTDailyNameOnlyLimit || got[0].Components != "P1: alpha" ||
+		s[app.SnapshotPSIRTDailyNameOnlyMore] != "2" || s[app.SnapshotPSIRTDailyNameOnlyNote] != "" {
+		t.Fatalf("snapshot = %v", s)
+	}
+	if app.DecodePSIRTNameOnlyCVEs("not json") != nil {
+		t.Fatal("bad json read as CVEs")
+	}
+
+	// Next day: under the cap there is no "more"; the day after, the read fails and nothing else
+	// is new, so no mail.
+	clock.now = clock.now.AddDate(0, 0, 1)
+	named.list = many[:1]
+	if _, err := d.Run(ctx); err != nil || len(intents.created) != 2 {
+		t.Fatalf("run = %v (%d intents)", err, len(intents.created))
+	}
+	if s := intents.created[1].Snapshot; s[app.SnapshotPSIRTDailyNameOnlyMore] != "" || len(app.DecodePSIRTNameOnlyCVEs(s[app.SnapshotPSIRTDailyNameOnly])) != 1 {
+		t.Fatalf("snapshot = %v", s)
+	}
+	clock.now = clock.now.AddDate(0, 0, 1)
+	named.list, named.err = nil, errors.New("knowledge down")
+	if _, err := d.Run(ctx); err != nil || len(intents.created) != 2 {
+		t.Fatalf("failed read alone sent a mail: %v %d", err, len(intents.created))
+	}
+
+	// With a tie told the mail goes, and the part says why it is missing.
+	ps := newPSIRTStore()
+	n := notice("e1", "rel-1", "CVE-1", "match", "match")
+	n.SentAt = clock.now.Add(-time.Hour)
+	ps.rows = append(ps.rows, n)
+	ps.sent[n.EventID] = "d"
+	again := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).
+		WithDailyMail(8, 0, time.UTC).WithNameOnlyCVEs(named)
+	if _, err := again.Run(ctx); err != nil || len(intents.created) != 3 {
+		t.Fatalf("run = %v %d", err, len(intents.created))
+	}
+	if s := intents.created[2].Snapshot; s[app.SnapshotPSIRTDailyNameOnlyNote] != "could not be read from Knowledge: knowledge down" || s[app.SnapshotPSIRTDailyNameOnly] != "" {
+		t.Fatalf("snapshot = %v", s)
 	}
 }

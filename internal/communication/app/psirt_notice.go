@@ -164,7 +164,8 @@ type PSIRTDigest struct {
 	dailyAt   int
 	loc       *time.Location
 	lastDaily time.Time
-	news      PSIRTNewCVEReader // the untied part of the daily mail; nil = left out
+	news      PSIRTNewCVEReader   // the untied part of the daily mail; nil = left out
+	nameOnly  PSIRTNameOnlyReader // the name-only part of the daily mail; nil = left out
 }
 
 // notificationPSIRTDaily marks the daily PSIRT mail.
@@ -277,7 +278,8 @@ func (d *PSIRTDigest) Run(ctx context.Context) (PSIRTDigestPass, error) {
 }
 
 // runDaily sends the daily mail of the latest slot once: every summary sent in the day that ends
-// at the slot, grouped by release. A day with nothing sent sends no mail. The mail is keyed on
+// at the slot, grouped by release. A day with nothing sent, no new untied CVE and no new CVE
+// tied by name only sends no mail. The mail is keyed on
 // the slot, so a restart, or a second node, cannot send it twice.
 func (d *PSIRTDigest) runDaily(ctx context.Context, now time.Time) (int, error) {
 	slot := d.dailySlot(now)
@@ -290,11 +292,15 @@ func (d *PSIRTDigest) runDaily(ctx context.Context, now time.Time) (int, error) 
 		return 0, fmt.Errorf("read sent PSIRT notices: %w", err)
 	}
 	part, news := d.newCVEPart(ctx, from, slot)
-	if len(rows) > 0 || news > 0 {
+	namePart, named := d.nameOnlyPart(ctx, from, slot)
+	if len(rows) > 0 || news > 0 || named > 0 {
 		day := slot.Format("2006-01-02")
 		origin := "psirt-daily:" + day
 		snap := psirtDailySnapshot(rows)
 		for k, v := range part {
+			snap[k] = v
+		}
+		for k, v := range namePart {
 			snap[k] = v
 		}
 		snap[SnapshotPSIRTDailyDay] = day
