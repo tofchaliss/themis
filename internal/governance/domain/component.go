@@ -72,6 +72,18 @@ const ClaimScope = "scope"
 // fail-safe direction as the range gate's undecidable verdict.
 func (c MatchedComponent) ActsAsCarrier() bool { return c.ClaimClass != ClaimScope }
 
+// NamedBy reports whether a vendor statement's package names THIS component: its PURL, with or
+// without the version, its bare name, or — for an rpm — the source package it was built from
+// (EDR-VEX-01 D4, EDR-VEX-02 D24).
+func (c MatchedComponent) NamedBy(pkg string) bool {
+	pkg = strings.TrimSpace(pkg)
+	if pkg == "" {
+		return false
+	}
+	return c.PURL == pkg || c.Name == pkg || strings.HasPrefix(c.PURL, pkg+"@") ||
+		(c.Ecosystem == "rpm" && c.Source == pkg)
+}
+
 // FixKey returns the names this component may be published under, most specific first: the
 // source package, then `namespace:name` (Maven's groupId:artifactId), then the bare name.
 //

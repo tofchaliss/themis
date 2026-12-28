@@ -112,7 +112,7 @@ func (r *RangeRejudge) Run(ctx context.Context) (RangeRejudgeResult, error) {
 			return res, fmt.Errorf("rejudge %s: %w", fl, err)
 		}
 		res.Raised += n
-		v, err := r.svc.RejudgeApplicability(ctx, fl, k.Applicabilities)
+		v, err := r.svc.RejudgeApplicability(ctx, fl, k.Applicabilities, k.Fixes)
 		if err != nil {
 			return res, fmt.Errorf("rejudge vendor statements %s: %w", fl, err)
 		}

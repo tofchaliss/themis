@@ -367,6 +367,21 @@ describe("Decision page: the AI recommendation", () => {
     expect(await screen.findByText(/returned 500: no detail/)).toBeInTheDocument();
   });
 
+  it("warns on a waiting vendor suggestion that does not settle the finding, and only there", async () => {
+    const vendor = { id: "p-v", stance: "not_affected", proposer_kind: "system", proposer_id: "vex-applicability", status: "proposed" };
+    const body = (settles_finding: boolean, gap?: string) => ({ ...undecided([vendor, aiProposal]), vendor_not_affected: { settles_finding, gap } });
+    mockFetch({ ...base, [ASSESS]: [200, body(false, "no vendor statement clears openssl-libs")] });
+    const first = render();
+    expect(await screen.findAllByRole("note")).toHaveLength(1);
+    expect(screen.getByRole("note")).toHaveTextContent("Does not clear this finding: no vendor statement clears openssl-libs.");
+    first.unmount();
+
+    mockFetch({ ...base, [ASSESS]: [200, body(true)] });
+    render();
+    await screen.findByText("Proposals waiting");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("asks again while an earlier answer waits, and shows the newest", async () => {
     const older = { ...aiProposal, id: "p-old", stance: "affected", rationale: "Older than the fix.", raised_at: "2026-12-28T11:28:00Z" };
     let state: unknown[] = [older];

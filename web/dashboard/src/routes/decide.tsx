@@ -363,6 +363,8 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
   const pos = f.current_position;
   const comps = f.components ?? [];
   const pending = (f.proposals ?? []).filter(isWaiting);
+  // A vendor not_affected raised before EDR-VEX-02 D26 may rest on one package of several.
+  const vendorGap = a.data?.vendor_not_affected?.gap;
 
   return (
     <div className="flex flex-col gap-4">
@@ -568,6 +570,11 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
                         {p.evidence_trust && <Badge tone={p.evidence_trust === "inferred" ? "warn" : "neutral"}>{p.evidence_trust}</Badge>}
                       </div>
                       {p.rationale && <p className="mt-1 text-xs text-ink-2">{p.rationale}</p>}
+                      {vendorGap && p.proposer_id === "vex-applicability" && p.stance === "not_affected" && (
+                        <p role="note" className="mt-1.5 rounded-md bg-warn/10 p-2 text-xs">
+                          <strong>Does not clear this finding:</strong> {vendorGap}. Themis would not suggest this today. Reject it unless you checked it yourself.
+                        </p>
+                      )}
                       {canWrite && (
                         <div className="mt-2 flex gap-2">
                           <Button size="sm" disabled={busy} onClick={() => void act(p.id ?? "", p.stance ?? "", "accept")}>

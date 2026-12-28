@@ -1625,7 +1625,14 @@ export interface components {
             };
             /** @description The card's vendor VEX statements, each beside Themis's own determination of whether it covers THIS release (EDR-VEX-02 D2). Present so a BLOCKED statement still reaches the reviewer: a statement whose scope does not cover the release raises no Proposal, and without this it would vanish from the view rather than being visibly inapplicable. */
             vendor_statements?: components["schemas"]["VendorStatement"][];
+            vendor_not_affected?: components["schemas"]["VendorNotAffected"];
             attribution?: components["schemas"]["Attribution"];
+        };
+        /** @description Whether the vendor's `not_affected` statements settle the WHOLE Finding (EDR-VEX-02 D26/D27), by the same rule that decides if a proposal is raised. Present only when an applicable `not_affected` statement names a component of this Finding. A waiting vendor proposal beside `settles_finding: false` was raised before the rule existed and would not be raised today. Read-only and advisory; it decides nothing. */
+        VendorNotAffected: {
+            settles_finding: boolean;
+            /** @description What stands in the way, in plain language. Absent when `settles_finding` is true. */
+            gap?: string;
         };
         /** @description BOTH SIDES of the carrier question for this Finding (EDR-ATTRIBUTION-01 D10/D11/D14): what the card says carries the flaw, what is installed here, and whether Themis could relate the two. A read-time PROJECTION over facts both contexts already hold — no column, no event, nothing stored (D3). Absent when Knowledge's enrichment was unavailable when the projection was built. */
         Attribution: {

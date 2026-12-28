@@ -198,6 +198,12 @@ func toFindingAssessment(a app.FindingAssessment) gen.FindingAssessment {
 		}
 		out.VendorStatements = &vs
 	}
+	if v := a.VendorNotAffected; v != nil {
+		out.VendorNotAffected = &gen.VendorNotAffected{SettlesFinding: v.SettlesFinding}
+		if v.Gap != "" {
+			out.VendorNotAffected.Gap = strptr(v.Gap)
+		}
+	}
 	// Attribution rides beside the vendor statements and for the same reason: an unresolved
 	// attribution is precisely the case where the rest of the drawer has least to say, so it
 	// must not depend on anything else resolving (EDR-ATTRIBUTION-01 D10). Omitted only when it

@@ -554,12 +554,13 @@ func (s *FindingService) reactToApplicability(ctx context.Context, sig Enrichmen
 // needs, beside RejudgeVersionRange: a Finding born after the statement arrived, or judged
 // unplaceable before its release could be placed from its own component (VEX-SCOPE-2), had
 // no trigger — measured: 174 open compat-libtiff3 Findings with a Red Hat not_affected for
-// RHEL 8 on the card and no proposal.
-func (s *FindingService) RejudgeApplicability(ctx context.Context, faultlineID string, statements []Applicability) (int, error) {
+// RHEL 8 on the card and no proposal. The card's fixes come along because a fix build can
+// contradict a statement (EDR-VEX-02 D26).
+func (s *FindingService) RejudgeApplicability(ctx context.Context, faultlineID string, statements []Applicability, fixes []FixedVersion) (int, error) {
 	if len(statements) == 0 {
 		return 0, nil
 	}
-	return s.reactToApplicabilityCounted(ctx, EnrichmentSignal{FaultlineID: faultlineID, Applicabilities: statements})
+	return s.reactToApplicabilityCounted(ctx, EnrichmentSignal{FaultlineID: faultlineID, Applicabilities: statements, Fixes: fixes})
 }
 
 // reactToApplicabilityCounted is reactToApplicability reporting how many proposals it raised,
@@ -586,16 +587,19 @@ func (s *FindingService) reactToApplicabilityCounted(ctx context.Context, sig En
 	}
 	raised := 0
 	// Two selections, one gate each: an applicable not_affected proposes not_affected (D4/D15),
-	// an applicable will_not_fix / fix_deferred / out_of_support proposes accepted_risk (D18). A
-	// Finding may receive both — the vendor can say not_affected for one of its packages and
-	// will_not_fix for another — and a person picks.
+	// an applicable will_not_fix / fix_deferred / out_of_support proposes accepted_risk (D18).
+	// Only the first needs the WHOLE Finding settled (D26): not_affected says there is nothing
+	// here, so one package's statement cannot carry it while another package is still open.
+	wholeFinding := func(f *domain.Finding, release value.ProductScope) bool {
+		return notAffectedGap(f, release, sig.Applicabilities, sig.Fixes) == ""
+	}
 	for _, id := range ids {
-		n, err := s.raiseVendorProposal(ctx, id, notAffected, "vex:", domain.StanceNotAffected)
+		n, err := s.raiseVendorProposal(ctx, id, notAffected, "vex:", domain.StanceNotAffected, wholeFinding)
 		if err != nil {
 			return raised, err
 		}
 		raised += n
-		n, err = s.raiseVendorProposal(ctx, id, noFix, vexNoFixProposalPrefix, domain.StanceAcceptedRisk)
+		n, err = s.raiseVendorProposal(ctx, id, noFix, vexNoFixProposalPrefix, domain.StanceAcceptedRisk, nil)
 		if err != nil {
 			return raised, err
 		}
@@ -610,8 +614,8 @@ func (s *FindingService) reactToApplicabilityCounted(ctx context.Context, sig En
 // it awaits a human. The vendor justification is carried into the rationale so a suppression is
 // explainable (D6). Idempotent — the proposal id derives from the Finding + a path-safe hash of
 // the covered package (so it never embeds the PURL's '/', which would 404 the accept/reject REST
-// path), and a re-delivery dedups.
-func (s *FindingService) raiseVendorProposal(ctx context.Context, id domain.FindingID, statements []Applicability, prefix string, stance domain.Stance) (int, error) {
+// path), and a re-delivery dedups. `holds` is the last gate on the whole Finding; nil asks nothing.
+func (s *FindingService) raiseVendorProposal(ctx context.Context, id domain.FindingID, statements []Applicability, prefix string, stance domain.Stance, holds func(*domain.Finding, value.ProductScope) bool) (int, error) {
 	if len(statements) == 0 {
 		return 0, nil
 	}
@@ -641,6 +645,9 @@ func (s *FindingService) raiseVendorProposal(ctx context.Context, id domain.Find
 		// carrier: absent evidence must never suppress.
 		if applicabilityOf(release, covered) != value.ScopeApplicable {
 			return nil, errNoop
+		}
+		if holds != nil && !holds(f, release) {
+			return nil, errNoop // the statement is true and does not settle the Finding (D26)
 		}
 		pid := domain.ProposalID(prefix + string(id) + ":" + packageKey(covered.Package))
 		// A vendor VEX statement is Asserted: the vendor is the sole authority on their own

@@ -323,6 +323,11 @@ A Finding can carry proposals from four places:
 On the decision page, under **Proposals waiting**, press **Accept** or **Reject** on each.
 An AI or vendor proposal is never accepted by a rule: a person decides.
 
+A vendor proposal may carry the warning **Does not clear this finding**, with the reason: the
+vendor spoke about one package while another is still open, or published a newer fix build. It was
+raised by an older version of Themis, which would not suggest it today. Press **Reject** unless
+you checked the Finding yourself.
+
 ### 7.3 Copy a decision to other releases
 
 On the decision page open the list *other releases of this product that have this CVE*.
