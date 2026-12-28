@@ -1424,6 +1424,9 @@ three angles, and two of them proposed fixes that would not have worked.
     vendor named. Themis now does that match itself (`FindingAssessment.ComponentLines`) and
     labels each component SETTLED, CONFLICTING EVIDENCE, TO CHECK or OPEN. **Live 2026-12-28:
     12 of 12** (`num_ctx 32768`, `json_schema`), the conflicting openssl case still not cleared.
+  - [x] **AI-ASKAGAIN-1** (owner, 2026-12-28): the decision page hid the ask button while an AI
+    proposal waited, so an answer from before an update could only be replaced by rejecting it
+    first. The button now stays, and the page says when the answer was given.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.
