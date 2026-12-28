@@ -1412,7 +1412,7 @@ three angles, and two of them proposed fixes that would not have worked.
     was wrong), replays the frozen precedents, and prints what an always-declining model would
     pass. Entries promoted earlier hold no stance and need promoting again. First estate
     baseline 2026-12-28: 9 of 11 (always `affected`: 5 of the 10 `recommend_position` cases).
-  - [ ] **AI-EVAL-2** (from the baseline, code done 2026-12-28, live re-run pending): the two
+  - [x] **AI-EVAL-2** (from the baseline, done 2026-12-28): the two
     failures were a vendor `not_affected` overruled by comparing a plain rpm with a module fix
     build (CVE-2020-14343), and a stance argued from a component of a past decision, not of the
     Finding (CVE-2023-47038). `recommend_position` now says that an applicable vendor
@@ -1422,12 +1422,15 @@ three angles, and two of them proposed fixes that would not have worked.
     **Second step 2026-12-28:** with the whole prompt read, prompt rules alone still failed the
     perl case: the model did not see that the sub-packages are built from the source package the
     vendor named. Themis now does that match itself (`FindingAssessment.ComponentLines`) and
-    labels each component SETTLED, CONFLICTING EVIDENCE, TO CHECK or OPEN. Live re-run pending.
+    labels each component SETTLED, CONFLICTING EVIDENCE, TO CHECK or OPEN. **Live 2026-12-28:
+    12 of 12** (`num_ctx 32768`, `json_schema`), the conflicting openssl case still not cleared.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.
     An answer is now limited to 4,096 tokens and a cut one is a `provider_error` that says so.
-    To test: `THEMIS_LLM_RESPONSE_FORMAT=json_schema`, which holds the model to the exact shape.
+    `THEMIS_LLM_RESPONSE_FORMAT=json_schema` holds the model to the exact shape. Live
+    2026-12-28: the case did not hang again in either mode (34 s and 13 s), so the cause stays
+    unconfirmed. Close when the live node has run with the limit and no hang is seen.
   - [ ] **AI-CTX-2** (found 2026-12-28 by the eval, **HIGH**): the estate model ran with a
     context of 4,096 tokens. Ollama cuts a longer prompt and says nothing, so on a Finding with
     many packages the model never saw the Finding and argued from the past decisions at the end
