@@ -19,6 +19,8 @@
 // Subcommands:
 //
 //	intelligence-eval run                     — replay the golden set, score, store + print a report
+//	intelligence-eval run --only <text> [--show-prompt] — replay the cases whose label contains the
+//	                                            text; a partial run is printed, never stored
 //	intelligence-eval promote <corr> --label [--expect] — copy a logged invocation into the
 //	                                            durable golden set, with its expected answer
 package main
@@ -63,7 +65,7 @@ func main() {
 
 	switch os.Args[1] {
 	case "run":
-		if err := runEval(ctx, st); err != nil {
+		if err := runEval(ctx, st, os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "eval: %v\n", err)
 			os.Exit(1)
 		}
@@ -115,14 +117,31 @@ type entryResult struct {
 	Expected string          `json:"expected,omitempty"`
 	Stance   string          `json:"stance,omitempty"`
 	Detail   string          `json:"detail,omitempty"`
+	// Why is what a person needs to diagnose a case that did not pass: the Gateway's own detail
+	// and the model's reasoning.
+	Why     string  `json:"why,omitempty"`
+	Seconds float64 `json:"seconds"`
 	// DeclinePasses: an always-declining model would pass this case too.
 	DeclinePasses bool `json:"decline_passes"`
 }
 
-func runEval(ctx context.Context, st *store.Store) error {
+func runEval(ctx context.Context, st *store.Store, args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	only := fs.String("only", "", "replay only the cases whose label contains this text; the report is not stored")
+	showPrompt := fs.Bool("show-prompt", false, "print each case's prompt as the model receives it")
+	_ = fs.Parse(args)
+	timeout, err := llmTimeout()
+	if err != nil {
+		return err
+	}
 	golden, err := st.ListGolden(ctx)
 	if err != nil {
 		return err
+	}
+	if *only != "" {
+		if golden = matching(golden, *only); len(golden) == 0 {
+			return fmt.Errorf("no golden case has %q in its label", *only)
+		}
 	}
 	if len(golden) == 0 {
 		fmt.Println("golden set is empty — promote some invocations first (intelligence-eval promote <corr> --label ...)")
@@ -148,7 +167,10 @@ func runEval(ctx context.Context, st *store.Store) error {
 
 	results := make([]entryResult, 0, len(golden))
 	for _, g := range golden {
-		res, rerr := replay(ctx, g, pr, llm)
+		if *showPrompt {
+			printPrompt(g, pr)
+		}
+		res, rerr := replay(ctx, g, pr, llm, timeout)
 		if rerr != nil {
 			return rerr
 		}
@@ -156,6 +178,10 @@ func runEval(ctx context.Context, st *store.Store) error {
 	}
 	sum := summarize(results)
 
+	if *only != "" {
+		printTable(results, sum)
+		return nil // a partial run in the history would read as a full one
+	}
 	report := map[string]any{
 		"note":    "Decision capabilities score the answer against the expected one. Information capabilities score groundedness/well-formedness, NOT answer quality (D-Δ4a-2). Live-model eval; run-it-yourself.",
 		"summary": sum,
@@ -171,7 +197,7 @@ func runEval(ctx context.Context, st *store.Store) error {
 }
 
 // replay runs one golden entry through the real Gateway and scores it against its expectation.
-func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm app.Engine) (entryResult, error) {
+func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm app.Engine, timeout time.Duration) (entryResult, error) {
 	res := entryResult{ID: g.ID, Label: g.Label, Capability: g.Capability, Verdict: app.EvalFail}
 	reg := domain.DefaultRegistry()
 	capb, ok := reg.Lookup(g.Capability)
@@ -195,6 +221,8 @@ func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm
 		Precedents: app.NewPrecedentService(nil, nil, frozenPrecedents(ac.Precedents), 0),
 		Prompt:     pr,
 		Engines:    []app.Engine{llm},
+		// The node's own deadline: a case the node would have answered must not fail here.
+		ProviderTimeout: timeout,
 	})
 	if err != nil {
 		return res, err
@@ -208,6 +236,10 @@ func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm
 	}
 	res.Verdict, res.Detail = app.ScoreEval(capb, exp, oc, res.Stance)
 	res.Pass = res.Verdict == app.EvalPass
+	res.Seconds = oc.Duration.Seconds()
+	if !res.Pass {
+		res.Why = why(oc)
+	}
 
 	decline := app.Outcome{Reason: app.ReasonInsufficient}
 	if oc.Reason == app.ReasonNoSubject {
@@ -216,6 +248,51 @@ func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm
 	dv, _ := app.ScoreEval(capb, exp, decline, "")
 	res.DeclinePasses = dv == app.EvalPass
 	return res, nil
+}
+
+// why joins the Gateway's detail with the reasoning in the model's last reply.
+func why(oc app.Outcome) string {
+	parts := make([]string, 0, 2)
+	if oc.Detail != "" {
+		parts = append(parts, oc.Detail)
+	}
+	if out, err := domain.ParseOutput([]byte(oc.Output)); err == nil && out.Reasoning != "" {
+		parts = append(parts, "model: "+out.Reasoning)
+	}
+	return strings.Join(parts, " | ")
+}
+
+// matching keeps the entries whose label contains text, ignoring case.
+func matching(golden []store.GoldenEntry, text string) []store.GoldenEntry {
+	var out []store.GoldenEntry
+	for _, g := range golden {
+		if strings.Contains(strings.ToLower(g.Label), strings.ToLower(text)) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func printPrompt(g store.GoldenEntry, pr app.PromptRenderer) {
+	var ac domain.AssembledContext
+	if err := json.Unmarshal(g.ContextJSON, &ac); err != nil {
+		return // replay reports it
+	}
+	text, err := pr.Render(g.Capability, ac)
+	if err != nil {
+		text = err.Error()
+	}
+	fmt.Printf("\n===== prompt: %s\n%s\n===== end of prompt\n", g.Label, text)
+}
+
+// llmTimeout reads THEMIS_LLM_TIMEOUT, the node's own setting (default 60s).
+func llmTimeout() (time.Duration, error) {
+	v := envDefault("THEMIS_LLM_TIMEOUT", "60s")
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("THEMIS_LLM_TIMEOUT %q is not a positive duration such as 300s", v)
+	}
+	return d, nil
 }
 
 // summary is the run's aggregate. AlwaysDecline is what a model that never helps would score on
@@ -312,9 +389,12 @@ func printTable(results []entryResult, sum summary) {
 	fmt.Println("Information capabilities: groundedness/well-formedness, NOT answer quality.")
 	fmt.Println("---------------------------------------------------------------")
 	for _, r := range results {
-		fmt.Printf("  %-8s  %-22s  %-14s  %s\n", r.Verdict, r.Capability, r.Reason, r.Label)
+		fmt.Printf("  %-8s  %-22s  %-14s  %4.0fs  %s\n", r.Verdict, r.Capability, r.Reason, r.Seconds, r.Label)
 		if r.Detail != "" {
 			fmt.Printf("            %s\n", r.Detail)
+		}
+		if r.Why != "" {
+			fmt.Printf("            why: %s\n", r.Why)
 		}
 	}
 }

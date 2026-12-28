@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/themis-project/themis/internal/intelligence/adapters/engine"
 	"github.com/themis-project/themis/internal/intelligence/adapters/provider"
@@ -26,7 +27,7 @@ func replayWith(t *testing.T, prov app.Provider, golden ...store.GoldenEntry) su
 	llm := engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil))
 	results := make([]entryResult, 0, len(golden))
 	for _, g := range golden {
-		r, err := replay(context.Background(), g, pr, llm)
+		r, err := replay(context.Background(), g, pr, llm, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,6 +71,48 @@ func TestEvalTellsAGoodModelFromAUselessOne(t *testing.T) {
 		if got := replayWith(t, provider.NewFakeProvider(reply(stance)), golden...); got != want {
 			t.Errorf("always %q: got %+v, want %+v", stance, got, want)
 		}
+	}
+}
+
+// slowProvider answers only after the deadline it is given.
+type slowProvider struct{ *provider.FakeProvider }
+
+func (slowProvider) Complete(ctx context.Context, _ app.CompletionRequest) (app.CompletionResult, error) {
+	<-ctx.Done()
+	return app.CompletionResult{}, ctx.Err()
+}
+
+// A case that does not pass says why: the model's reasoning, or the deadline that ended it.
+func TestReplayExplainsAFailure(t *testing.T) {
+	pr, err := engine.NewPromptRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := goldenFinding(t, `{"reason":"ok","stance":"not_affected"}`)
+	for want, prov := range map[string]app.Provider{
+		"model: r":                   provider.NewFakeProvider(reply("affected")),
+		"did not answer within 20ms": slowProvider{provider.NewFakeProvider("")},
+	} {
+		res, err := replay(context.Background(), g, pr, engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil)), 20*time.Millisecond)
+		if err != nil || res.Pass || !strings.Contains(res.Why, want) {
+			t.Errorf("why = %q (err %v), want it to contain %q", res.Why, err, want)
+		}
+	}
+}
+
+func TestLLMTimeout(t *testing.T) {
+	for in, want := range map[string]time.Duration{"": time.Minute, "300s": 5 * time.Minute, "300": 0, "-1s": 0} {
+		t.Setenv("THEMIS_LLM_TIMEOUT", in)
+		if got, err := llmTimeout(); got != want || (err != nil) != (want == 0) {
+			t.Errorf("%q: got %v, %v", in, got, err)
+		}
+	}
+}
+
+func TestMatchingIgnoresCase(t *testing.T) {
+	got := matching([]store.GoldenEntry{{Label: "PyYAML: a"}, {Label: "perl: b"}}, "pyyaml")
+	if len(got) != 1 || got[0].Label != "PyYAML: a" {
+		t.Errorf("got %+v", got)
 	}
 }
 
