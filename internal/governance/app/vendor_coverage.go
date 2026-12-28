@@ -7,6 +7,27 @@ import (
 	"github.com/themis-project/themis/internal/kernel/value"
 )
 
+// VendorNotAffected is the raise rule's answer, readable: whether the vendor's not_affected
+// statements settle the whole Finding, and if not, what stands in the way (EDR-VEX-02 D27). A
+// proposal raised before the rule existed is still waiting on many Findings; this is what tells a
+// reader, and the bulk-accept script, that it would not be raised today.
+type VendorNotAffected struct {
+	SettlesFinding bool
+	Gap            string // plain language; "" when it settles the Finding
+}
+
+// vendorNotAffectedFor derives it at read time from the same rule the raise uses, so the two
+// cannot disagree. nil when no applicable not_affected statement names a component here.
+func vendorNotAffectedFor(f *domain.Finding, release value.ProductScope, statements []Applicability, fixes []FixedVersion) *VendorNotAffected {
+	for _, a := range statements {
+		if a.Status == vexStatusNotAffected && applicabilityOf(release, a) == value.ScopeApplicable && f.CoversPackage(a.Package) {
+			gap := notAffectedGap(f, release, statements, fixes)
+			return &VendorNotAffected{SettlesFinding: gap == "", Gap: gap}
+		}
+	}
+	return nil
+}
+
 // notAffectedGap says why the vendor's not_affected statements do NOT settle a whole Finding,
 // or "" when they do (EDR-VEX-02 D26, VEX-PARTIAL-1).
 //

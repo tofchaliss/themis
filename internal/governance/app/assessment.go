@@ -101,6 +101,9 @@ type FindingAssessment struct {
 	// BLOCKED still reaches the reviewer: a non-applicable statement raises no Proposal, and
 	// without this it would disappear from the drawer instead of being visibly inapplicable.
 	VendorStatements []VendorStatement
+	// VendorNotAffected says whether the vendor's not_affected settles the WHOLE Finding
+	// (EDR-VEX-02 D27); nil when no applicable not_affected names a component of it.
+	VendorNotAffected *VendorNotAffected
 	// Attribution states BOTH SIDES of the carrier question for this Finding — what the card
 	// says carries the flaw, what is actually installed, and whether Themis could relate the
 	// two (EDR-ATTRIBUTION-01 D10/D11/D14).
@@ -215,6 +218,7 @@ func (s *ReadService) GetFindingAssessment(ctx context.Context, id domain.Findin
 		release := releaseScopeFor(ctx, s.repo, &f)
 		out.ReleaseScope = release
 		out.VendorStatements = vendorStatements(&f, release, k.Applicabilities)
+		out.VendorNotAffected = vendorNotAffectedFor(&f, release, k.Applicabilities, k.Fixes)
 		out.Knowledge.Fixes = chooseAdvisories(out.Knowledge.Fixes, active, out.VendorStatements)
 		out.Attribution = attributionFor(active, k.CarrierProducts)
 	}

@@ -1442,13 +1442,13 @@ three angles, and two of them proposed fixes that would not have worked.
     case). Estate step: point `THEMIS_INTELLIGENCE_MODEL` at the copy. Code step, open: the
     Gateway should refuse or flag an answer whose prompt was cut. AI answers on long prompts
     given while the limit was 4,096 are suspect.
-  - [ ] **VEX-PARTIAL-1** (found 2026-12-28 while building eval cases, **HIGH**; the raise rule is
-    fixed the same day, EDR-VEX-02 D26; the proposals raised before it are still standing): the raise
+  - [x] **VEX-PARTIAL-1** (found and fixed 2026-12-28, **HIGH**, EDR-VEX-02 D26/D27; proposals
+    raised before the rule stay until a person rejects them, and are marked): the raise
     rule proposes `not_affected` for the WHOLE Finding when an applicable statement covers any
     one component (`coveringStatement`). It does not look at the other components, or at a
     statement or same-stream fix that disagrees. Measured on two openssl Findings: the fix build
     is newer than the installed one, yet `vex-accept-applicable.sh` lists both for acceptance.
-    Do not run it with `--apply` until this is decided.
+    The script now skips those. Estate step: dry-run it after the upgrade and reject the marked ones.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.

@@ -661,4 +661,12 @@ This amends D18: a Finding with one package `not_affected` and another `will_not
 the `accepted_risk` proposal alone. The `accepted_risk` raise is otherwise unchanged. Every doubt
 withholds the suggestion; it never decides, and a person can still record `not_affected`.
 
-Proposals raised before this rule stand as they are.
+### D27 — The rule's answer is readable, so a proposal raised before it can be told apart (2026-12-28)
+
+Proposals raised before D26 stand; nothing withdraws a proposal but a person or a policy. The
+assessment projection SHALL carry `vendor_not_affected {settles_finding, gap}`, derived at read
+time from the one rule of D26, whenever an applicable `not_affected` statement names a component of
+the Finding. The decision page shows the gap on a waiting vendor `not_affected`, and
+`scripts/vex-accept-applicable.sh` accepts one only when `settles_finding` is true; a missing field
+reads as "not settled". Alternatives refused: an automatic rejection by the system (D9, only a
+person or a policy decides), and repeating the rule inside the script.

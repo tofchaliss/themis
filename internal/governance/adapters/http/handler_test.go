@@ -1076,6 +1076,20 @@ func TestGetFindingAssessment_VendorStatementOutcomes(t *testing.T) {
 			t.Errorf("the other-package statement = %+v, want applicable (scope matches) with covers_component false", got[1])
 		}
 	})
+	// EDR-VEX-02 D27: whether the vendor's not_affected settles the finding, and what is missing.
+	t.Run("vendor_not_affected on the wire", func(t *testing.T) {
+		for want, apps := range map[string][]app.Applicability{
+			`"vendor_not_affected":{"settles_finding":true}`:              {el("git-lfs", "not_affected", "8")},
+			`"vendor_not_affected":{"gap":"the vendor also says affected`: {el("git-lfs", "not_affected", "8"), el("git-lfs", "affected", "8")},
+		} {
+			if _, body := do(t, http.MethodGet, newSrv(t, apps).URL+"/findings/fnd-1/assessment", nil); !strings.Contains(string(body), want) {
+				t.Errorf("body = %s, want %s", body, want)
+			}
+		}
+		if _, body := do(t, http.MethodGet, newSrv(t, []app.Applicability{el("git", "not_affected", "8")}).URL+"/findings/fnd-1/assessment", nil); strings.Contains(string(body), "vendor_not_affected") {
+			t.Errorf("body = %s, want no vendor_not_affected when no statement names a component", body)
+		}
+	})
 	t.Run("no statement at all", func(t *testing.T) {
 		if got := fetch(t, newSrv(t, nil)); len(got) != 0 {
 			t.Fatalf("statements = %+v, want none", got)

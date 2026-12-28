@@ -81,6 +81,15 @@ func TestReactToEnrichment_NotAffectedNeedsTheWholeFinding(t *testing.T) {
 			if got := len(repo.byID["fnd-1"].Proposals()) == 1; got != tc.raised {
 				t.Fatalf("raised = %v, want %v", got, tc.raised)
 			}
+			// D27: the projection gives the raise rule's own answer, with the reason.
+			kn := stubKnowledge{k: app.FaultlineKnowledge{FaultlineID: "fl-1", Applicabilities: tc.statements, Fixes: tc.fixes}}
+			a, err := app.NewReadService(repo, nil, nil, 0).WithKnowledge(kn).GetFindingAssessment(context.Background(), "fnd-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v := a.VendorNotAffected; v == nil || v.SettlesFinding != tc.raised || (v.Gap == "") != tc.raised {
+				t.Fatalf("vendor_not_affected = %+v, want settles %v", v, tc.raised)
+			}
 		})
 	}
 }

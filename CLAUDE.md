@@ -434,7 +434,8 @@ OpenVEX / CSAF out.
   fix-only contributor before the grading was fixed). Nothing a vendor or the AI said is touched.
 - `scripts/vex-accept-applicable.sh` — the mirror of the reject script below (VEX-RAISE-1):
   accepts the standing vendor-VEX `not_affected` proposals whose statement the assessment
-  projection marks `applicable` to the release. Vendor evidence is Asserted, so no policy may
+  projection marks `applicable` to the release and which settle the whole Finding
+  (`vendor_not_affected.settles_finding`, EDR-VEX-02 D27). Vendor evidence is Asserted, so no policy may
   auto-accept it; this lets one named person sign the batch. Dry-run by default; `--apply`
   requires `THEMIS_ACTOR_ID`. Run it after `THEMIS_GOVERNANCE_REJUDGE_RANGES=1`, which since
   VEX-RAISE-1 also raises the vendor proposals a Finding born after the statement never got.
