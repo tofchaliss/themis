@@ -45,6 +45,10 @@ func TestReactToEnrichment_NotAffectedNeedsTheWholeFinding(t *testing.T) {
 		"the other one already carries its fix":   {components: []domain.MatchedComponent{libs, with(other, func(c *domain.MatchedComponent) { c.VerdictState = "cleared_vendor_fix" })}, statements: []app.Applicability{foo}, raised: true},
 		"the other one is not installed any more": {components: []domain.MatchedComponent{libs, with(other, func(c *domain.MatchedComponent) { c.Retired = true })}, statements: []app.Applicability{foo}, raised: true},
 
+		"no component is installed any more":      {components: []domain.MatchedComponent{with(libs, func(c *domain.MatchedComponent) { c.Retired = true })}, statements: []app.Applicability{foo}},
+		"every component carries its fix already": {components: []domain.MatchedComponent{with(libs, func(c *domain.MatchedComponent) { c.VerdictState = "cleared_vendor_fix" })}, statements: []app.Applicability{foo}},
+		"every component is only a rebuild set":   {components: []domain.MatchedComponent{with(libs, func(c *domain.MatchedComponent) { c.ClaimClass = domain.ClaimScope })}, statements: []app.Applicability{foo}},
+
 		"the vendor also says affected":                 {components: []domain.MatchedComponent{libs}, statements: []app.Applicability{foo, st("foo", "affected", "")}},
 		"another status for another release":            {components: []domain.MatchedComponent{libs}, statements: []app.Applicability{foo, scopedStatement("foo", "affected", value.FamilyEnterpriseLinux, "9")}, raised: true},
 		"another status for another package":            {components: []domain.MatchedComponent{libs}, statements: []app.Applicability{foo, st("bar", "affected", ""), st("", "affected", "")}, raised: true},

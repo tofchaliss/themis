@@ -46,6 +46,7 @@ func notAffectedGap(f *domain.Finding, release value.ProductScope, statements []
 			applicable = append(applicable, a)
 		}
 	}
+	settled := 0
 	for _, c := range f.ActiveComponents() {
 		if !c.VerdictIsOpen() || !c.ActsAsCarrier() {
 			continue
@@ -53,6 +54,11 @@ func notAffectedGap(f *domain.Finding, release value.ProductScope, statements []
 		if gap := componentGap(c, applicable, fixes); gap != "" {
 			return gap
 		}
+		settled++
+	}
+	if settled == 0 {
+		// "Every live component is settled" is trivially true of none, and says nothing.
+		return "none of its packages is still open to the flaw, so the vendor statement clears nothing"
 	}
 	return ""
 }
