@@ -935,7 +935,8 @@ ran 24 threads. Give the model its own cores and the same thread count:
 printf '[Service]\nCPUAffinity=0-15\n'  | sudo tee /etc/systemd/system/ollama.service.d/cpus.conf
 printf '[Service]\nCPUAffinity=16-23\n' | sudo tee /etc/systemd/system/themis@.service.d/cpus.conf
 # a copy of the model with the thread count built in (shares the model files)
-printf 'FROM <ollama-model:tag>\nPARAMETER num_thread 16\n' > model-t16.Modelfile
+# num_ctx: without it a CPU host reads 4096 tokens and silently cuts a longer prompt (AI-CTX-2)
+printf 'FROM <ollama-model:tag>\nPARAMETER num_thread 16\nPARAMETER num_ctx 32768\n' > model-t16.Modelfile
 ollama create <model>-t16 -f model-t16.Modelfile
 # then set THEMIS_INTELLIGENCE_MODEL=<model>-t16, daemon-reload, restart ollama and every node
 ```

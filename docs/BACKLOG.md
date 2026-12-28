@@ -1419,6 +1419,14 @@ three angles, and two of them proposed fixes that would not have worked.
     `not_affected` settles the components it names, unless the vendor's evidence conflicts, and
     that only the Finding's own OPEN components count. Accept when both cases pass and no other
     case regresses.
+  - [ ] **AI-CTX-2** (found 2026-12-28 by the eval, **HIGH**): the estate model ran with a
+    context of 4,096 tokens. Ollama cuts a longer prompt and says nothing, so on a Finding with
+    many packages the model never saw the Finding and argued from the past decisions at the end
+    of the prompt. Measured: a question with 7 times the context used fewer tokens (2,310
+    against 2,537). A model copy with `num_ctx 32768` reads all of it (152 s for the longest
+    case). Estate step: point `THEMIS_INTELLIGENCE_MODEL` at the copy. Code step, open: the
+    Gateway should refuse or flag an answer whose prompt was cut. AI answers on long prompts
+    given while the limit was 4,096 are suspect.
   - [ ] **VEX-PARTIAL-1** (found 2026-12-28 while building eval cases, open, **HIGH**): the raise
     rule proposes `not_affected` for the WHOLE Finding when an applicable statement covers any
     one component (`coveringStatement`). It does not look at the other components, or at a

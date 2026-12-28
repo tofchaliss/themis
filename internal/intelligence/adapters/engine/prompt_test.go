@@ -647,9 +647,12 @@ func TestRecommendPromptStatesVendorAndScopeRules(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Foo \u2014 vendor status: not_affected",
-		"do not overrule the statement because the version is below an upstream fix",
+		"do not overrule it because the version is below an upstream fix",
 		"settle EVERY OPEN component",
 		"when the evidence conflicts",
+		"a fix or a statement for a MODULE build says nothing about a PLAIN component",
+		"do not dismiss one because another company made the build",
+		"for the SAME kind of build as the component",
 		"Then do not recommend not_affected",
 		`Reason only about the OPEN components listed under "## Finding"`,
 		"belong to OTHER findings, not to this one",
