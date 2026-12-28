@@ -1205,6 +1205,12 @@ three angles, and two of them proposed fixes that would not have worked.
   cards only. Each further vendor is one more reader behind the same port (`app.WorldSource`)
   and one more name of the setting. EDR-PSIRT-02 section 17.4.
 
+- [ ] **The daily PSIRT mail does not say how many name-only ties wait in all** (id
+  `PSIRT-MAIL-NAME-TOTAL-1`, 2026-12-28, S4). Since EDR-PSIRT-02 26.3 the mail lists the day's
+  new High and Critical CVEs tied by a name only. The ties in force of older or lower-rated CVEs
+  (several hundred on the estate) are counted nowhere in the mail. It needs a count read on
+  Knowledge (an API change) and one line in the mail.
+
 - [x] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
   on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an
   alias from a row ("Confirm", "Not ours"). The list in force and its history are on

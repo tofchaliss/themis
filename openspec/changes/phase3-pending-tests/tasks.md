@@ -351,6 +351,12 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
 - [ ] B.7 VM: Estate shows what can be clicked (EDR-GUI-02 D19): column hints, bordered rows with
   a chevron, the version link and the Settings button; no short ids in the rows.
 
+## Section 3g — name-only CVEs in the daily PSIRT mail (EDR-PSIRT-02 26.3)
+
+- [ ] N.1 VM: after the next 08:00 mail, the mail has the part "New CVEs at High or above tied
+  to your releases by name only" with a count and rows, or "None in this day."
+- [ ] N.2 VM: the subject names the count when it is above zero.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

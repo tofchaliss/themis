@@ -127,7 +127,8 @@ func main() {
 
 	comm := wiring.Wire(pool, cfg.governanceURL, cfg.registryURL, cfg.readAPIKey,
 		delivery.NewLogDeliverer(logger.Component("delivery")), delivery.PassThroughRedactor{}, publisher)
-	comm.PSIRTNew = knowclient.NewClient(cfg.knowledgeURL, nil).WithAPIKey(cfg.readAPIKey)
+	psirtAlert := knowclient.NewClient(cfg.knowledgeURL, nil).WithAPIKey(cfg.readAPIKey)
+	comm.PSIRTNew, comm.PSIRTNameOnly = psirtAlert, psirtAlert
 
 	// Whether the read seams carry a credential is the difference between a working pipeline and a
 	// 401 loop on an auth-enabled estate, so it is said once at startup — as a BOOLEAN. The key

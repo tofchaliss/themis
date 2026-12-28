@@ -110,3 +110,43 @@ func TestNewUntiedCVEsFutureWindow(t *testing.T) {
 		t.Fatalf("got = %v %v %s", got, err, seen.URL)
 	}
 }
+
+// The name-only read keeps the CVEs published inside (from, to] whose every match is on rung 4,
+// highest score first, with the components they look like as "product: component", sorted and
+// without repeats. A CVE with any stronger match, or with none, is left out.
+func TestNameOnlyCVEs(t *testing.T) {
+	to := time.Now().UTC().Truncate(time.Second)
+	from := to.Add(-24 * time.Hour)
+	in := to.Add(-time.Hour).Format(time.RFC3339)
+	body := `{"alerts":[
+	 {"cve":"CVE-A","published":"` + in + `","original_score":7.5,"original_severity":"HIGH","matches":[
+	   {"product_name":"P1","component":"zlib","rung":4},{"product_name":"P1","component":"alpha","rung":4},
+	   {"product_name":"P1","component":"zlib","rung":4},{"component":"bare","rung":4}]},
+	 {"cve":"CVE-B","published":"` + in + `","original_score":9.8,"original_severity":"critical","matches":[{"product_name":"P2","component":"beta","rung":4}]},
+	 {"cve":"CVE-C","published":"` + in + `","original_score":9.9,"matches":[{"component":"x","rung":4},{"component":"y","rung":1}]},
+	 {"cve":"CVE-D","published":"` + in + `","original_score":9.9,"matches":[]},
+	 {"cve":"CVE-E","published":"` + from.Format(time.RFC3339) + `","original_score":9.0,"matches":[{"component":"x","rung":4}]},
+	 {"cve":"CVE-F","published":"` + to.Add(time.Hour).Format(time.RFC3339) + `","original_score":9.0,"matches":[{"component":"x","rung":4}]},
+	 {"cve":"CVE-0","published":"` + in + `","original_score":7.5,"matches":[{"component":"x","rung":4}]}]}`
+	var seen http.Request
+	srv := serve(t, http.StatusOK, body, &seen)
+	got, err := knowledge.NewClient(srv.URL, srv.Client()).NameOnlyCVEs(context.Background(), from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, c := range got {
+		ids = append(ids, c.CVE)
+	}
+	if strings.Join(ids, ",") != "CVE-B,CVE-0,CVE-A" {
+		t.Fatalf("order = %v", ids)
+	}
+	if got[0].Severity != "Critical" || got[0].Components != "P2: beta" || got[2].Components != "P1: alpha, P1: zlib, bare" {
+		t.Errorf("rows = %+v", got)
+	}
+	// A failed read is an error, never an empty list.
+	bad := serve(t, http.StatusForbidden, `{}`, &seen)
+	if _, err := knowledge.NewClient(bad.URL, nil).NameOnlyCVEs(context.Background(), from, to); err == nil || !strings.Contains(err.Error(), "THEMIS_API_KEY") {
+		t.Fatalf("err = %v", err)
+	}
+}

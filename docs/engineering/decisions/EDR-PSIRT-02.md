@@ -5719,6 +5719,38 @@ to none of the releases. On the card the owner chose the floor "Critical and Hig
    the next morning's mail shows the tables and the untied part. To see it at once, the day's
    mail intent can be set back to `pending` and its payload rendered again (block in the thread).
 
+### 26.3 New CVEs tied by a name only are said in the daily mail (2026-12-28)
+
+Found on the estate, 2026-12-28. The owner got three daily mails with no release table and asked
+whether new CVEs had stopped. Nothing had stopped: the sources were read, the outbox was empty,
+every reader was at the newest event, and the matching pass ran. In those days the matching made
+126 and 691 new ties, all on rung 4 (a name that looks alike), and none on rungs 1 to 3; the
+vendor published no advisory in the holiday days.
+
+The gap was in what the mail says. A rung 4 tie is never announced (D9) and nothing is fetched or
+judged for it until a person asks (D5), so it is in no release table. The untied part lists only
+CVEs with no match at all, so a CVE with a name-only match was not there either. Such a CVE was
+in no part of the mail, and a quiet mail read as "nothing new" while work waited for a person.
+
+Decision (owner's go, 2026-12-28): the daily mail gets a third part, before the untied one: the
+CVEs published in the mail's day at High or above whose every match is on rung 4. It states how
+many wait for a person and lists them (CVE, severity, score, published, the components the name
+looks like as "product: component"), at most 50; the count stays whole and is in the subject.
+
+- It is read from the same `GET /psirt/alerts` answer the untied part reads. No API change, no
+  new table, no new setting.
+- A day with only such CVEs now sends the mail.
+- A read that fails says "This part is missing" and never "none"; alone it sends no mail.
+- A CVE with any match on rungs 1 to 3 is left out of this part: the engine answers for it and
+  the release's table tells it.
+- The part tells and decides nothing. A rung 4 tie stays unannounced on the event path, and the
+  Teams card is unchanged.
+
+Not done here: the count of ALL name-only ties in force, whatever their CVE's date and severity
+(backlog `PSIRT-MAIL-NAME-TOTAL-1`); it needs a new read on Knowledge.
+
+VM check: pending-tests section 3g.
+
 ## Appendix A — Review record
 
 Traceability kept out of the decisions, on the owner's editorial note of revision 10. **Nothing
