@@ -928,10 +928,21 @@ make eval-llm   # builds bin/intelligence-eval
 THEMIS_DATABASE_DSN=<intelligence-dsn> \
   ./bin/intelligence-eval promote <correlation_id> --label "merged-module-stream plan"
 
+# when the logged recommendation was wrong, or the run failed: state the right answer
+# (affected | not_affected | mitigated | insufficient)
+THEMIS_DATABASE_DSN=<intelligence-dsn> \
+  ./bin/intelligence-eval promote <correlation_id> --label "backport read as affected" --expect not_affected
+
 # evaluate: replay the golden set through the live model, score, store + print a report
 THEMIS_DATABASE_DSN=<intelligence-dsn> THEMIS_LLM_URL=http://localhost:11434 \
   THEMIS_LLM_MODEL=cyberpal20b:latest ./bin/intelligence-eval run
 ```
+
+A `recommend_position` case passes only when the model gives the **expected** answer: the same
+stance, or a decline where a decline was expected. `UNSCORED` means the case records no usable
+expected answer (it was promoted before 2026-12-27, or it froze a failed run): promote it again,
+with `--expect` if needed. The report also says how many cases a model that always declines would
+pass. If that is close to the total, add cases with a real answer.
 
 **Three honest limits, by design (D-Δ4a-2/4/6):**
 - **Information capabilities** (`plan_remediation`, `explain_vulnerability`, `compare_releases`)
