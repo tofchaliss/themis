@@ -936,7 +936,15 @@ THEMIS_DATABASE_DSN=<intelligence-dsn> \
 # evaluate: replay the golden set through the live model, score, store + print a report
 THEMIS_DATABASE_DSN=<intelligence-dsn> THEMIS_LLM_URL=http://localhost:11434 \
   THEMIS_LLM_MODEL=cyberpal20b:latest ./bin/intelligence-eval run
+
+# diagnose: only the cases whose label contains the text, with the prompt the model receives
+# (a partial run is printed and not stored)
+THEMIS_DATABASE_DSN=<intelligence-dsn> THEMIS_LLM_URL=http://localhost:11434 \
+  THEMIS_LLM_MODEL=cyberpal20b:latest ./bin/intelligence-eval run --only perl --show-prompt
 ```
+
+A case that does not pass prints why: the Gateway's detail and the model's reasoning. The run
+uses the node's `THEMIS_LLM_TIMEOUT` (default 60s) for each case.
 
 A `recommend_position` case passes only when the model gives the **expected** answer: the same
 stance, or a decline where a decline was expected. `UNSCORED` means the case records no usable

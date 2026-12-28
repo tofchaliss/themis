@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/themis-project/themis/internal/intelligence/app"
@@ -240,4 +241,22 @@ func TestOllamaProviderErrors(t *testing.T) {
 func mustJSONString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// AI-RUNAWAY-1: an answer is bounded, and one cut at the bound is an error that says so.
+func TestOllamaProviderBoundsTheAnswer(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"a\":1   "},"finish_reason":"length"}],"usage":{"total_tokens":9000}}`))
+	}))
+	defer srv.Close()
+	_, err := NewOllamaProvider(srv.URL, "m", srv.Client()).Complete(context.Background(), app.CompletionRequest{Prompt: "p"})
+	if err == nil || !strings.Contains(err.Error(), "did not finish its answer") ||
+		!strings.Contains(err.Error(), "9 characters written, 6 without trailing blanks") {
+		t.Fatalf("err = %v", err)
+	}
+	if sent["max_tokens"] != float64(maxOutputTokens) {
+		t.Errorf("max_tokens = %v", sent["max_tokens"])
+	}
 }

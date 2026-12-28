@@ -1410,8 +1410,41 @@ three angles, and two of them proposed fixes that would not have worked.
     decline and never read the expected answer, so a model that never helps scored 100%. It now
     compares the stance with the expected one (`promote --expect` states it when the logged one
     was wrong), replays the frozen precedents, and prints what an always-declining model would
-    pass. Entries promoted earlier hold no stance and need promoting again. Not yet run against
-    a live model or the estate's golden set.
+    pass. Entries promoted earlier hold no stance and need promoting again. First estate
+    baseline 2026-12-28: 9 of 11 (always `affected`: 5 of the 10 `recommend_position` cases).
+  - [x] **AI-EVAL-2** (from the baseline, done 2026-12-28): the two
+    failures were a vendor `not_affected` overruled by comparing a plain rpm with a module fix
+    build (CVE-2020-14343), and a stance argued from a component of a past decision, not of the
+    Finding (CVE-2023-47038). `recommend_position` now says that an applicable vendor
+    `not_affected` settles the components it names, unless the vendor's evidence conflicts, and
+    that only the Finding's own OPEN components count. Accept when both cases pass and no other
+    case regresses.
+    **Second step 2026-12-28:** with the whole prompt read, prompt rules alone still failed the
+    perl case: the model did not see that the sub-packages are built from the source package the
+    vendor named. Themis now does that match itself (`FindingAssessment.ComponentLines`) and
+    labels each component SETTLED, CONFLICTING EVIDENCE, TO CHECK or OPEN. **Live 2026-12-28:
+    12 of 12** (`num_ctx 32768`, `json_schema`), the conflicting openssl case still not cleared.
+  - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
+    32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
+    the small context. Suspected: in `json_object` mode a model can write blanks without end.
+    An answer is now limited to 4,096 tokens and a cut one is a `provider_error` that says so.
+    `THEMIS_LLM_RESPONSE_FORMAT=json_schema` holds the model to the exact shape. Live
+    2026-12-28: the case did not hang again in either mode (34 s and 13 s), so the cause stays
+    unconfirmed. Close when the live node has run with the limit and no hang is seen.
+  - [ ] **AI-CTX-2** (found 2026-12-28 by the eval, **HIGH**): the estate model ran with a
+    context of 4,096 tokens. Ollama cuts a longer prompt and says nothing, so on a Finding with
+    many packages the model never saw the Finding and argued from the past decisions at the end
+    of the prompt. Measured: a question with 7 times the context used fewer tokens (2,310
+    against 2,537). A model copy with `num_ctx 32768` reads all of it (152 s for the longest
+    case). Estate step: point `THEMIS_INTELLIGENCE_MODEL` at the copy. Code step, open: the
+    Gateway should refuse or flag an answer whose prompt was cut. AI answers on long prompts
+    given while the limit was 4,096 are suspect.
+  - [ ] **VEX-PARTIAL-1** (found 2026-12-28 while building eval cases, open, **HIGH**): the raise
+    rule proposes `not_affected` for the WHOLE Finding when an applicable statement covers any
+    one component (`coveringStatement`). It does not look at the other components, or at a
+    statement or same-stream fix that disagrees. Measured on two openssl Findings: the fix build
+    is newer than the installed one, yet `vex-accept-applicable.sh` lists both for acceptance.
+    Do not run it with `--apply` until this is decided.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.
