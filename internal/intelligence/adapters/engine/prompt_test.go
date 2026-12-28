@@ -623,3 +623,39 @@ func TestPromptRendererNamesFixPackagesAndAdvisory(t *testing.T) {
 		t.Errorf("empty-fix prompt wrong:\n%s", out)
 	}
 }
+
+// AI-EVAL-2 (2026-12-28): the live eval caught two confident wrong answers — a vendor's
+// not_affected overruled by a version comparison against a module build, and a stance argued
+// from a component that belonged to a precedent. The prompt must state the rule for each, and
+// keep the exception that stops the first rule from clearing a conflicting finding.
+func TestRecommendPromptStatesVendorAndScopeRules(t *testing.T) {
+	r, err := NewPromptRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.Render("recommend_position", domain.AssembledContext{
+		Projection: domain.FindingAssessment{
+			Finding: domain.FindingView{ID: "F1", CVE: "CVE-2024-0001", Components: []string{"pkg:rpm/alpha/python3-foo@3.12-12.el8?upstream=Foo-3.12-12.el8.src.rpm"}},
+			VendorStatements: []domain.VendorStatementView{
+				{Package: "Foo", Status: "not_affected", Applicability: "applicable", CoversComponent: true},
+			},
+		},
+		Precedents: []domain.PrecedentPosition{{ReleaseID: "R0", Stance: "affected", Component: "bar"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Foo \u2014 vendor status: not_affected",
+		"do not overrule the statement because the version is below an upstream fix",
+		"settle EVERY OPEN component",
+		"when the evidence conflicts",
+		"Then do not recommend not_affected",
+		`Reason only about the OPEN components listed under "## Finding"`,
+		"belong to OTHER findings, not to this one",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("prompt missing %q", want)
+		}
+	}
+}
