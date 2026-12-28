@@ -647,14 +647,12 @@ func TestRecommendPromptStatesVendorAndScopeRules(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Foo \u2014 vendor status: not_affected",
+		"upstream=Foo-3.12-12.el8.src.rpm \u2014 SETTLED by the vendor: not_affected, stated for Foo",
 		"do not overrule it because the version is below an upstream fix",
-		"settle EVERY OPEN component",
-		"when the evidence conflicts",
+		"When no component is OPEN and at least one is SETTLED, recommend not_affected",
+		`marked "OPEN, CONFLICTING EVIDENCE", do not recommend not_affected`,
 		"a fix or a statement for a MODULE build says nothing about a PLAIN component",
-		"do not dismiss one because another company made the build",
-		"for the SAME kind of build as the component",
-		"Then do not recommend not_affected",
-		`Reason only about the OPEN components listed under "## Finding"`,
+		`Reason only about the components listed under "## Finding"`,
 		"belong to OTHER findings, not to this one",
 	} {
 		if !strings.Contains(out, want) {

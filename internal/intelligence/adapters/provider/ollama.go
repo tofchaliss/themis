@@ -74,6 +74,11 @@ func (p *OllamaProvider) Name() string { return "ollama" }
 // Model identifies the pinned model for telemetry.
 func (p *OllamaProvider) Model() string { return p.model }
 
+// maxOutputTokens bounds one answer (AI-RUNAWAY-1). Without it a model that never closes its
+// JSON writes until its context is full: with a 32,768-token context that held one case for
+// 15 minutes. Every capability answers in one short JSON object, far below this.
+const maxOutputTokens = 4096
+
 type openAIMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -94,12 +99,14 @@ type openAIRequest struct {
 	Messages       []openAIMessage       `json:"messages"`
 	Temperature    float64               `json:"temperature"`
 	Stream         bool                  `json:"stream"`
+	MaxTokens      int                   `json:"max_tokens"`
 	ResponseFormat *openAIResponseFormat `json:"response_format,omitempty"`
 }
 
 type openAIResponse struct {
 	Choices []struct {
-		Message openAIMessage `json:"message"`
+		Message      openAIMessage `json:"message"`
+		FinishReason string        `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
 		TotalTokens int `json:"total_tokens"`
@@ -115,6 +122,7 @@ func (p *OllamaProvider) Complete(ctx context.Context, req app.CompletionRequest
 		Messages:    []openAIMessage{{Role: "user", Content: req.Prompt}},
 		Temperature: req.Temperature,
 		Stream:      false,
+		MaxTokens:   maxOutputTokens,
 	}
 	body.ResponseFormat = p.responseFormatFor(req.JSONSchema)
 
@@ -152,6 +160,13 @@ func (p *OllamaProvider) Complete(ctx context.Context, req app.CompletionRequest
 	}
 	if len(parsed.Choices) == 0 {
 		return app.CompletionResult{}, fmt.Errorf("ollama: no choices in response")
+	}
+	if c := parsed.Choices[0]; c.FinishReason == "length" {
+		// Asking again at temperature 0 would run away again, so this is an error and not a
+		// malformed answer to retry. The two sizes tell blank filler from a long answer.
+		return app.CompletionResult{}, fmt.Errorf(
+			"ollama: the model did not finish its answer (limit %d tokens; %d tokens used with the prompt; %d characters written, %d without trailing blanks)",
+			maxOutputTokens, parsed.Usage.TotalTokens, len(c.Message.Content), len(strings.TrimSpace(c.Message.Content)))
 	}
 	return app.CompletionResult{
 		Text:       stripCodeFences(parsed.Choices[0].Message.Content),
