@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/themis-project/themis/internal/intelligence/domain"
 )
@@ -28,6 +29,11 @@ type CompletionRequest struct {
 type CompletionResult struct {
 	Text       string
 	TokensUsed int
+	// PromptTokens and OutputTokens split TokensUsed; both 0 when the server gives no split.
+	PromptTokens int
+	OutputTokens int
+	// PromptCut: the model server read only part of the prompt (AI-CTX-2).
+	PromptCut bool
 }
 
 // ModelTier is the runtime routing decision the Gateway makes per invocation
@@ -92,6 +98,10 @@ type EngineResult struct {
 	Provider   string
 	Model      string
 	TokensUsed int
+	// PromptTokens, OutputTokens and PromptCut are CompletionResult's, passed through.
+	PromptTokens int
+	OutputTokens int
+	PromptCut    bool
 	// Precedents, when set by the Knowledge engine (Δ3a), are the semantically similar past
 	// Positions the Gateway merges into the grounding before the LLM step.
 	Precedents []domain.PrecedentPosition
@@ -130,6 +140,17 @@ type CapturedInvocation struct {
 	Reason        string
 	DeclineClass  string
 	Tokens        int
+
+	// What monitoring reads. They are columns and not part of the frozen JSON, because that
+	// text is redacted and cannot be queried.
+	SubjectID    string // the Finding or Release asked about; joins to the decision that followed
+	Duration     time.Duration
+	InputBytes   int
+	PromptTokens int
+	OutputTokens int
+	PromptCut    bool
+	Stance       string  // the stance the model gave; "" when it gave none
+	Confidence   float64 // meaningful only when Stance is set
 }
 
 // ProjectionReader fetches the Domain Projection for a Selection (EDR-TRUST-01 T10).

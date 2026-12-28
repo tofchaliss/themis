@@ -411,6 +411,10 @@ OpenVEX / CSAF out.
   CVEs for a version `value.VersionParsable` cannot read is FLAGGED — `correlation_sanity`,
   `GET /sanity`, census section 0, the reason on its open verdicts — and nothing is dropped or
   decided. The KN-GO-1 shape, caught on day one.
+- `scripts/ai-monitor.sh` — **read-only AI monitoring report** (AI-MON-1): speed, failures,
+  declines, cut questions and tokens per prompt version, and how often a person accepted what the
+  AI proposed (the invocation log joined to Governance's proposals by Finding, stance and time).
+  Limits are env settings; exit 1 on a warning. `PGBASE=… ./scripts/ai-monitor.sh [DAYS]`.
 - `scripts/match-census.sh` — **read-only census of the match table for the SHAPE of a false-positive
   class** (KN-GO-1 taught this: one Go component spelled `go1.27.1` opened 165 CVEs, 155 false, and
   the shape was visible all along). Four signs: fan-out per component, purl-version vs

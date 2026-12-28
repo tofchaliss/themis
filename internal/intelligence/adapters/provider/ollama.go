@@ -109,7 +109,9 @@ type openAIResponse struct {
 		FinishReason string        `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
-		TotalTokens int `json:"total_tokens"`
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
 	} `json:"usage"`
 }
 
@@ -169,8 +171,11 @@ func (p *OllamaProvider) Complete(ctx context.Context, req app.CompletionRequest
 			maxOutputTokens, parsed.Usage.TotalTokens, len(c.Message.Content), len(strings.TrimSpace(c.Message.Content)))
 	}
 	return app.CompletionResult{
-		Text:       stripCodeFences(parsed.Choices[0].Message.Content),
-		TokensUsed: parsed.Usage.TotalTokens,
+		Text:         stripCodeFences(parsed.Choices[0].Message.Content),
+		TokensUsed:   parsed.Usage.TotalTokens,
+		PromptTokens: parsed.Usage.PromptTokens,
+		OutputTokens: parsed.Usage.CompletionTokens,
+		PromptCut:    promptWasCut(req.Prompt, parsed.Usage.PromptTokens),
 	}, nil
 }
 

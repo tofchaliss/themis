@@ -1434,13 +1434,16 @@ three angles, and two of them proposed fixes that would not have worked.
     `THEMIS_LLM_RESPONSE_FORMAT=json_schema` holds the model to the exact shape. Live
     2026-12-28: the case did not hang again in either mode (34 s and 13 s), so the cause stays
     unconfirmed. Close when the live node has run with the limit and no hang is seen.
-  - [ ] **AI-CTX-2** (found 2026-12-28 by the eval, **HIGH**): the estate model ran with a
+  - [x] **AI-CTX-2** (found 2026-12-28 by the eval, code done the same day, **HIGH**): the estate model ran with a
     context of 4,096 tokens. Ollama cuts a longer prompt and says nothing, so on a Finding with
     many packages the model never saw the Finding and argued from the past decisions at the end
     of the prompt. Measured: a question with 7 times the context used fewer tokens (2,310
     against 2,537). A model copy with `num_ctx 32768` reads all of it (152 s for the longest
-    case). Estate step: point `THEMIS_INTELLIGENCE_MODEL` at the copy. Code step, open: the
-    Gateway should refuse or flag an answer whose prompt was cut. AI answers on long prompts
+    case). Estate step, done: `THEMIS_INTELLIGENCE_MODEL` points at the copy. Code step, done: the
+    Gateway compares the prompt size the server reports with an estimate made from the text, and
+    refuses the answer (`provider_error`, the detail says the question was cut). Ollama keeps
+    about half the context when it cuts, so the gap is wide; a server that cuts to exactly its
+    context, on a prompt barely over it, would not be noticed. AI answers on long prompts
     given while the limit was 4,096 are suspect.
   - [x] **VEX-PARTIAL-1** (found and fixed 2026-12-28, **HIGH**, EDR-VEX-02 D26/D27; proposals
     raised before the rule stay until a person rejects them, and are marked): the raise
@@ -1450,6 +1453,13 @@ three angles, and two of them proposed fixes that would not have worked.
     is newer than the installed one, yet `vex-accept-applicable.sh` lists both for acceptance.
     The script now skips those. The first live dry run found the rule also true of a Finding with no
     live component at all; corrected the same day (D26). Estate step: dry-run it after the upgrade and reject the marked ones.
+  - [ ] **AI-MON-1** (owner 2026-12-28, plan step "monitoring"): what each AI call cost and
+    answered is now stored per call (time, prompt and output tokens, stance, confidence,
+    subject; migration 000006), exposed on `/metrics` (`themis_ai_invocation_duration_seconds`,
+    `themis_ai_tokens_total`, `themis_ai_prompt_cut_total`) and reported by
+    `scripts/ai-monitor.sh`, which joins it to what a person decided: accepted and rejected per
+    prompt version, with limits that make it exit 1. Open: a page or dashboard for the same
+    numbers (owner to choose), and a run on a schedule so a warning reaches someone.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.
