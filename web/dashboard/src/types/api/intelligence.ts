@@ -46,10 +46,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the AI is doing - speed, failures, declines, tokens and acceptance per prompt version.
+         * @description Read-only numbers behind the dashboard's AI health page (AI-MON-1). The calls come from this node's invocation log. What people decided is read from Governance for the Findings the AI answered in the period, and nothing is stored.
+         */
+        get: operations["getMonitoring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Monitoring: {
+            days: number;
+            /** @description Limit - 95 of 100 recommendations should finish within this many seconds. */
+            max_p95_seconds: number;
+            /** @description Limit - the share of calls that may fail. */
+            max_error_percent: number;
+            calls: number;
+            /** @description Calls the model did not answer, or answered in a shape that could not be used. */
+            failed: number;
+            /** @description Questions the model server cut because they did not fit its context. Their answers were refused. */
+            cut: number;
+            /**
+             * Format: double
+             * @description 95 of 100 recommendations finished within this time. Absent when none was timed.
+             */
+            recommend_p95_seconds?: number;
+            /** @description One row per capability, prompt version and model, the most recently used first within a capability. */
+            prompts: components["schemas"]["PromptUse"][];
+            /** @description What people decided on the AI's proposals, per prompt version. */
+            decisions: components["schemas"]["PromptDecisions"][];
+            /** @description Findings whose decisions are missing from `decisions`, because Governance did not answer or there were too many. */
+            findings_unread: number;
+            /** @description The limits that were passed. Empty means all good. */
+            warnings: components["schemas"]["MonitoringWarning"][];
+        };
+        PromptUse: {
+            capability: string;
+            /** @description Content hash of the prompt template. Empty when no prompt was sent. */
+            prompt_version: string;
+            /** @description Empty when no model answered. */
+            model: string;
+            calls: number;
+            answered: number;
+            /** @description The model said it could not tell, or there was nothing to ask about. */
+            declined: number;
+            failed: number;
+            cut: number;
+            /**
+             * Format: double
+             * @description Half of the calls were faster than this.
+             */
+            typical_seconds?: number;
+            /** Format: double */
+            p95_seconds?: number;
+            /** Format: double */
+            average_tokens?: number;
+            /** Format: date-time */
+            last_used: string;
+        };
+        PromptDecisions: {
+            prompt_version: string;
+            proposed: number;
+            accepted: number;
+            rejected: number;
+            waiting: number;
+            /**
+             * Format: double
+             * @description The model's average stated confidence on the accepted proposals.
+             */
+            confidence_accepted?: number;
+            /** Format: double */
+            confidence_rejected?: number;
+        };
+        MonitoringWarning: {
+            /** @enum {string} */
+            code: "cut" | "failures" | "slow" | "budget";
+            message: string;
+        };
         SimilarFindings: {
             /** @description The subject Finding the query was composed from. */
             finding_id: string;
@@ -225,6 +313,32 @@ export interface operations {
                     "application/json": components["schemas"]["SimilarFindings"];
                 };
             };
+            404: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    getMonitoring: {
+        parameters: {
+            query?: {
+                /** @description How many days back to look (1-90, default 7). */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. A period without calls has empty lists. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Monitoring"];
+                };
+            };
+            400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

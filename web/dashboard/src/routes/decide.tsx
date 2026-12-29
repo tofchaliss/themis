@@ -8,7 +8,9 @@
 // usable while the AI works. Its answer (recommend_position, recorded as an advisory proposal)
 // goes into the form only when the person says so, and replacing values they already typed
 // asks first. A read-only key may ask and read the answer, never record. Recording an unchanged AI fill accepts the AI's proposal; a changed form is the
-// person's own proposal. The AI never decides.
+// person's own proposal. The AI never decides. An answer already waiting does not hide the button:
+// "Ask the AI again" records a new proposal, the box shows the newest, and the older one stays
+// for a person to reject (owner, 2026-12-28).
 //
 // Copying (EDR-SYNC-01 revision 2, owner 2026-11-25): the person may tick other releases of the
 // same product that carry the same CVE; the decision is then copied to each, once, in their
@@ -30,6 +32,7 @@ import { PackageCell, StanceBadge, allCarriersCleared, isCleared } from "@/compo
 import { ErrorPanel } from "@/components/states";
 import { CopyPicker, copySummary, type CopyTarget } from "@/components/copy-picker";
 import { SeverityCard } from "@/components/severity-card";
+import { when } from "@/components/when";
 import { apiPost, apiRaw } from "@/lib/api";
 import { useAssessment, useCveReleases, useWhoAmI } from "@/lib/queries";
 import { releaseHash } from "@/lib/router";
@@ -87,6 +90,7 @@ function Elapsed() {
 
 function AiBox({
   proposal,
+  older,
   asking,
   asked,
   error,
@@ -96,6 +100,7 @@ function AiBox({
   onUse,
 }: {
   proposal?: Proposal;
+  older: number;
   asking: boolean;
   asked?: Asked;
   error?: Error | null;
@@ -129,16 +134,29 @@ function AiBox({
               {proposal.evidence_trust && <Badge tone={proposal.evidence_trust === "inferred" ? "warn" : "neutral"}>{proposal.evidence_trust}</Badge>}
             </div>
             {proposal.rationale && <p className="leading-relaxed whitespace-pre-wrap">{proposal.rationale}</p>}
-            {filled ? (
-              <p className="text-xs text-ink-2">In the form below. Record it as is, or change anything first.</p>
+            {proposal.raised_at && <p className="text-xs text-ink-2">Answered {when(proposal.raised_at)}. A saved answer does not change when Themis or the model is updated; ask again for a fresh one.</p>}
+            {filled && <p className="text-xs text-ink-2">In the form below. Record it as is, or change anything first.</p>}
+            {error ? (
+              <p role="alert" className="text-crit">
+                {error.message} The earlier answer is still shown.
+              </p>
             ) : (
-              canUse && (
-                <div>
-                  <Button size="sm" variant="outline" onClick={onUse}>
-                    Use this in the form
-                  </Button>
-                </div>
-              )
+              asked?.kind === "none" && <AiOutcome reason={asked.reason} detail={asked.detail} />
+            )}
+            <div className="flex flex-wrap gap-2">
+              {canUse && !filled && (
+                <Button size="sm" variant="outline" onClick={onUse}>
+                  Use this in the form
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={onAsk}>
+                Ask the AI again
+              </Button>
+            </div>
+            {older > 0 && (
+              <p className="text-xs text-ink-2">
+                {older === 1 ? "1 earlier AI answer still waits" : `${older} earlier AI answers still wait`} under Proposals waiting. Reject what you no longer need.
+              </p>
             )}
           </>
         ) : (
@@ -195,7 +213,8 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
   // Setting a severity is admin only (OS4); with no scopes stated (auth off) whoever may write.
   const isAdmin = who.data ? (who.data.scopes ? who.data.scopes.includes("admin") : who.data.can_write) : false;
   // The newest AI proposal still waiting: the one the box shows and the form fills from.
-  const aiProposal = (f?.proposals ?? []).filter((p) => isWaiting(p) && p.proposer_kind === "ai").at(-1);
+  const aiWaiting = (f?.proposals ?? []).filter((p) => isWaiting(p) && p.proposer_kind === "ai");
+  const aiProposal = aiWaiting.at(-1);
   // Asked only on the button (ask.refetch), never on opening: the person chooses when a model
   // call is worth it. A read-only key may ask too (owner, 2026-11-25): the ask records an
   // advisory proposal only, and recording a decision stays blocked for that key.
@@ -344,6 +363,8 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
   const pos = f.current_position;
   const comps = f.components ?? [];
   const pending = (f.proposals ?? []).filter(isWaiting);
+  // A vendor not_affected raised before EDR-VEX-02 D26 may rest on one package of several.
+  const vendorGap = a.data?.vendor_not_affected?.gap;
 
   return (
     <div className="flex flex-col gap-4">
@@ -373,6 +394,7 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
         <div className="flex flex-col gap-4">
         <AiBox
           proposal={aiProposal}
+          older={Math.max(aiWaiting.length - 1, 0)}
           asking={asking}
           asked={ask.data}
           error={ask.error}
@@ -548,6 +570,11 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
                         {p.evidence_trust && <Badge tone={p.evidence_trust === "inferred" ? "warn" : "neutral"}>{p.evidence_trust}</Badge>}
                       </div>
                       {p.rationale && <p className="mt-1 text-xs text-ink-2">{p.rationale}</p>}
+                      {vendorGap && p.proposer_id === "vex-applicability" && p.stance === "not_affected" && (
+                        <p role="note" className="mt-1.5 rounded-md bg-warn/10 p-2 text-xs">
+                          <strong>Does not clear this finding:</strong> {vendorGap}. Themis would not suggest this today. Reject it unless you checked it yourself.
+                        </p>
+                      )}
                       {canWrite && (
                         <div className="mt-2 flex gap-2">
                           <Button size="sm" disabled={busy} onClick={() => void act(p.id ?? "", p.stance ?? "", "accept")}>

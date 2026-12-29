@@ -137,6 +137,7 @@ describe("App shell", () => {
       ["#/reports", "Overview/Reports"],
       ["#/settings", "Settings"],
       ["#/feeds", "Settings/Feeds"],
+      ["#/ai-health", "Settings/AI health"],
       ["#/admin", "Settings/Admin"],
       ["#/guide", "Help/User guide"],
       ["#/faq", "Help/FAQ"],

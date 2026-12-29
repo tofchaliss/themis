@@ -95,6 +95,9 @@ type Config struct {
 	AutoMinScore   float64
 	AutoMinOverlap float64
 	AutoMaxPerPass int
+	// The AI health page's limits (AI-MON-1); 0 takes the app defaults (30 s, 2%).
+	MonitorMaxP95Seconds   int
+	MonitorMaxErrorPercent int
 }
 
 // Intelligence is the wired Gateway surface. Index and Consumer are non-nil only when a Store
@@ -262,8 +265,12 @@ func Wire(cfg Config) (Intelligence, error) {
 			sweep = sweep.WithVolumeControls(cfg.AutoMinScore, cfg.AutoMinOverlap, maxPass)
 		}
 	}
+	handler := intelhttp.NewHandler(gw, cfg.Logger).WithPrecedents(precedents, redactor)
+	if cfg.Store != nil && cfg.Store.HasPool() {
+		handler = handler.WithMonitor(app.NewMonitoringService(cfg.Store, prc, cfg.MonitorMaxP95Seconds, cfg.MonitorMaxErrorPercent))
+	}
 	return Intelligence{
-		Handler:    intelhttp.NewHandler(gw, cfg.Logger).WithPrecedents(precedents, redactor).Routes(),
+		Handler:    handler.Routes(),
 		Gateway:    gw,
 		Index:      idx,
 		Consumer:   consumer,

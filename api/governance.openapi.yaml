@@ -3029,8 +3029,25 @@ components:
             and without this it would vanish from the view rather than being visibly inapplicable.
           items:
             $ref: '#/components/schemas/VendorStatement'
+        vendor_not_affected:
+          $ref: '#/components/schemas/VendorNotAffected'
         attribution:
           $ref: '#/components/schemas/Attribution'
+    VendorNotAffected:
+      type: object
+      description: >-
+        Whether the vendor's `not_affected` statements settle the WHOLE Finding (EDR-VEX-02
+        D26/D27), by the same rule that decides if a proposal is raised. Present only when an
+        applicable `not_affected` statement names a component of this Finding. A waiting vendor
+        proposal beside `settles_finding: false` was raised before the rule existed and would not
+        be raised today. Read-only and advisory; it decides nothing.
+      required: [settles_finding]
+      properties:
+        settles_finding:
+          type: boolean
+        gap:
+          type: string
+          description: What stands in the way, in plain language. Absent when `settles_finding` is true.
     Attribution:
       type: object
       description: >-

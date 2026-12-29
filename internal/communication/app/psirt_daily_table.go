@@ -257,3 +257,71 @@ func (d *PSIRTDigest) newCVEPart(ctx context.Context, from, to time.Time) (map[s
 	out[SnapshotPSIRTDailyNew] = string(b)
 	return out, len(list)
 }
+
+// The third part of the daily mail (owner's ask 2026-12-28: "name only ties wait for a person"):
+// the day's new CVEs at High or above whose only tie to the estate is a name that looks alike
+// (rung 4). Such a tie is never announced and the engine judges nothing for it until a person
+// asks, and a CVE with one is not "tied to nothing" either, so without this part it was in no
+// part of the mail: three quiet days read as "nothing new" while several hundred of them waited.
+
+// Snapshot keys of the name-only part.
+const (
+	SnapshotPSIRTDailyNameOnly     = "psirt_daily_name_only"      // JSON []PSIRTNameOnlyCVE, capped
+	SnapshotPSIRTDailyNameOnlyMore = "psirt_daily_name_only_more" // how many past the cap
+	SnapshotPSIRTDailyNameOnlyNote = "psirt_daily_name_only_note" // why the part is missing; empty when read
+)
+
+// PSIRTDailyNameOnlyLimit caps the name-only CVEs one mail lists; the count stays whole.
+const PSIRTDailyNameOnlyLimit = 50
+
+// PSIRTNameOnlyCVE is one new CVE tied to the estate by a name alone.
+type PSIRTNameOnlyCVE struct {
+	CVE        string    `json:"cve"`
+	Severity   string    `json:"severity"`
+	Score      float64   `json:"score,omitempty"`
+	Published  time.Time `json:"published"`
+	Components string    `json:"components"` // "product: component", comma separated, sorted
+}
+
+// PSIRTNameOnlyReader reads the CVEs published in (from, to] at High or above whose every tie
+// is by name only, highest score first.
+type PSIRTNameOnlyReader interface {
+	NameOnlyCVEs(ctx context.Context, from, to time.Time) ([]PSIRTNameOnlyCVE, error)
+}
+
+// WithNameOnlyCVEs adds the name-only part to the daily mail.
+func (d *PSIRTDigest) WithNameOnlyCVEs(r PSIRTNameOnlyReader) *PSIRTDigest {
+	d.nameOnly = r
+	return d
+}
+
+// DecodePSIRTNameOnlyCVEs reads the name-only part back from a snapshot; nil when absent or
+// unreadable.
+func DecodePSIRTNameOnlyCVEs(s string) []PSIRTNameOnlyCVE {
+	var out []PSIRTNameOnlyCVE
+	if json.Unmarshal([]byte(s), &out) != nil {
+		return nil
+	}
+	return out
+}
+
+// nameOnlyPart reads the name-only part into snapshot entries, and how many CVEs it holds in
+// all. A read that fails leaves the part out and says so, never "none".
+func (d *PSIRTDigest) nameOnlyPart(ctx context.Context, from, to time.Time) (map[string]string, int) {
+	if d.nameOnly == nil {
+		return nil, 0
+	}
+	list, err := d.nameOnly.NameOnlyCVEs(ctx, from, to)
+	if err != nil {
+		return map[string]string{SnapshotPSIRTDailyNameOnlyNote: "could not be read from Knowledge: " + err.Error()}, 0
+	}
+	total := len(list)
+	out := map[string]string{}
+	if total > PSIRTDailyNameOnlyLimit {
+		out[SnapshotPSIRTDailyNameOnlyMore] = strconv.Itoa(total - PSIRTDailyNameOnlyLimit)
+		list = list[:PSIRTDailyNameOnlyLimit]
+	}
+	b, _ := json.Marshal(list)
+	out[SnapshotPSIRTDailyNameOnly] = string(b)
+	return out, total
+}

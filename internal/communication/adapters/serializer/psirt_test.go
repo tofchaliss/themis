@@ -162,3 +162,41 @@ func TestRenderPSIRTDailyEmail(t *testing.T) {
 		t.Errorf("bare = %q\n%s", subject, text)
 	}
 }
+
+// The name-only part (owner's ask 2026-12-28): the new CVEs tied to a release by a name alone
+// are counted in the subject and listed before the untied ones, with what they look like; a
+// failed read says so, an empty day says none, and a node that does not read it says nothing.
+func TestRenderPSIRTDailyEmailNameOnly(t *testing.T) {
+	named := `[{"cve":"CVE-7","severity":"Critical","score":9.8,"published":"2026-12-27T01:00:00Z","components":"P1: <i>alpha</i>"},{"cve":"CVE-6","severity":"","score":0,"published":"2026-12-27T01:00:00Z","components":""}]`
+	subject, text, h := serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{
+		app.SnapshotPSIRTDailyDay: "2026-12-28", app.SnapshotPSIRTDailyNameOnly: named, app.SnapshotPSIRTDailyNameOnlyMore: "3"}})
+	if subject != "Themis PSIRT daily: 0 change(s) on 0 release(s), 2026-12-28, 5 tied by name only" {
+		t.Fatalf("subject = %q", subject)
+	}
+	for _, want := range []string{"tied to your releases by name only", "5 CVE(s) wait for a person.",
+		"  CVE-7 | Critical | 9.8 | 2026-12-27 | P1: <i>alpha</i>", "  CVE-6 | - | - | 2026-12-27 | -", "and 3 more on the PSIRT alert page"} {
+		if !strings.Contains(string(text), want) {
+			t.Errorf("text lacks %q:\n%s", want, text)
+		}
+	}
+	for _, want := range []string{">Looks like</th>", "P1: &lt;i&gt;alpha&lt;/i&gt;", "5 CVE(s) wait for a person.", "3 more on the PSIRT alert page"} {
+		if !strings.Contains(string(h), want) {
+			t.Errorf("html lacks %q:\n%s", want, h)
+		}
+	}
+	if strings.Contains(string(text), "tied to none of your releases") {
+		t.Error("the untied part was not asked but is in the mail")
+	}
+	_, text, h = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{app.SnapshotPSIRTDailyNameOnlyNote: "down"}})
+	if !strings.Contains(string(text), "This part is missing: down.") || !strings.Contains(string(h), "This part is missing: down.") {
+		t.Errorf("note:\n%s\n%s", text, h)
+	}
+	_, text, h = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{app.SnapshotPSIRTDailyNameOnly: "[]"}})
+	if !strings.Contains(string(text), "None in this day.") || strings.Contains(string(h), "Looks like") {
+		t.Errorf("empty:\n%s\n%s", text, h)
+	}
+	_, text, _ = serializer.RenderPSIRTDailyEmail(app.Intent{Snapshot: map[string]string{}})
+	if strings.Contains(string(text), "by name only") {
+		t.Errorf("not asked:\n%s", text)
+	}
+}

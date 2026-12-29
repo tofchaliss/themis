@@ -410,15 +410,8 @@ func (f Finding) ActiveComponents() []MatchedComponent {
 // `pkg` never matches. The match is intentionally conservative: a broader/looser heuristic
 // could suppress the wrong Finding, and suppression is a governed, human-overridable step.
 func (f Finding) CoversPackage(pkg string) bool {
-	pkg = strings.TrimSpace(pkg)
-	if pkg == "" {
-		return false
-	}
 	for _, c := range f.components {
-		if c.PURL == pkg || c.Name == pkg || strings.HasPrefix(c.PURL, pkg+"@") {
-			return true
-		}
-		if c.Ecosystem == "rpm" && c.Source != "" && c.Source == pkg {
+		if c.NamedBy(pkg) {
 			return true
 		}
 	}

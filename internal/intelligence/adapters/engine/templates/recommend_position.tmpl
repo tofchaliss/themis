@@ -6,7 +6,7 @@ affected by a specific vulnerability, and explain why.
 - release: {{.Finding.ReleaseID}}
 - cve: {{.Finding.CVE}}
 - components (each labeled with what the estate has already established about THAT copy):
-{{range .Finding.ComponentLines}}  - {{.}}
+{{range .Projection.ComponentLines}}  - {{.}}
 {{end}}
 ## Vulnerability enrichment (faultline {{.Faultline.ID}})
 {{if .Faultline.Summary}}- what_it_is: {{.Faultline.Summary}}
@@ -25,7 +25,7 @@ affected by a specific vulnerability, and explain why.
   set against this component and did not settle it — do not attempt to redo that comparison):
   {{capList .Faultline.AffectedRanges 12}}
 {{if .Precedents}}
-## Prior enterprise decisions on this or similar findings (consider for consistency, do not blindly copy — a different CVE may not be comparable)
+## Prior enterprise decisions on this or similar findings (consider for consistency, do not blindly copy — a different CVE may not be comparable; the components named here belong to OTHER findings, not to this one)
 {{range .Precedents}}- release {{.ReleaseID}}{{if .SourceCVE}} · cve {{.SourceCVE}}{{end}}{{if .Component}} · {{.Component}}{{end}}{{if gt .Score 0.0}} · similarity {{printf "%.2f" .Score}}{{end}}{{if .OverlapKnown}} · release-overlap {{printf "%.0f" (mul100 .ReleaseOverlap)}}% (how much that release's open surface matches this one — weigh low-overlap precedent less){{end}}: {{.Stance}} — {{.Rationale}}
 {{end}}{{end}}
 ## Instructions
@@ -38,8 +38,13 @@ unrecognised ref discards the whole recommendation.
 
 Rules:
 - recommended_stance must be one of: affected, not_affected, mitigated, or insufficient (use insufficient when the evidence is not enough to determine — an honest "no recommendation").
-- A component marked "CLEARED by vendor fix" provably ALREADY CARRIES its fix (a distro backport keeps the old version number, so its version comparing below an upstream fix is expected and means nothing). It is NOT evidence the release is affected and must not appear in your reasoning as if it were live. Ground an `affected` stance on OPEN components only; if no component is OPEN, the honest answer is not_affected or insufficient.
+- A component marked "CLEARED by vendor fix" provably ALREADY CARRIES its fix (a distro backport keeps the old version number, so its version comparing below an upstream fix is expected and means nothing). It is NOT evidence the release is affected and must not appear in your reasoning as if it were live. Ground an `affected` stance on OPEN components only; if no component is OPEN, recommend not_affected.
 - A fix build belongs to the package named on its line. Compare a component only with the fix build of ITS OWN package, and quote version strings exactly as written above — never state a component or fix version that does not appear above.
+- There are two kinds of build. A MODULE build has `module` in its version, or is written `name:stream-number` (for example `perl:5.32-8100…`). Any other version is a PLAIN build. The two are separate products of the vendor: a fix or a statement for a MODULE build says nothing about a PLAIN component, and the reverse. Never call a PLAIN component unpatched because it is older than a MODULE fix build.
+- The label after each component is worked out from the evidence above and is final: do not redo it and do not overrule it because the version is below an upstream fix, inside an affected range, or built by another company. SETTLED means the vendor says this package is not affected. TO CHECK means nothing shows this copy is affected: it does not stop a not_affected, but name it in your reasoning as "to check: <the component>". OPEN means not settled: judge it on its own evidence.
+- When no component is OPEN and at least one is SETTLED, recommend not_affected and quote the vendor.
+- When a component is marked "OPEN, CONFLICTING EVIDENCE", do not recommend not_affected; recommend affected or insufficient, and say what conflicts.
+- Reason only about the components listed under "## Finding". Never say this release contains a component that is not listed there, and never base the stance on one.
 - When a fix build line or a vendor statement above names an advisory, name that advisory id in your reasoning exactly as written, beside the fix build it shipped. Never write an advisory id that does not appear above.
 - The description may say the flaw needs a certain module, feature, protocol or setting. NOTHING above tells you how this release is configured or which modules are enabled. Never state that such a condition is met, matches, is enabled or is in use. When the stance depends on one, name it in your reasoning as "to check: <the condition>" and keep confidence at or below 0.7.
 - confidence is a number between 0 and 1.

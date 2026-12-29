@@ -101,6 +101,7 @@ func TestMetrics_NilReceiverIsSafe(t *testing.T) {
 	m.RecordFeedPoll("nvd", observability.FeedPollComplete)
 	m.RecordFeedRecords("nvd", observability.FeedRecordsFolded, 1)
 	m.RecordAIInvocation("c", "ok", true)
+	m.RecordAICall(observability.AICall{Capability: "c", Model: "m"})
 	m.RecordHTTPRequest(http.MethodGet, "/x", 200, time.Second)
 
 	rec := httptest.NewRecorder()
@@ -154,4 +155,31 @@ func TestMetrics_PSIRTEnrichQueueIsAGauge(t *testing.T) {
 	}
 	var none *observability.Metrics
 	none.SetPSIRTEnrichQueue(1, 1, 1) // nil-safe
+}
+
+// The cut counter exists at 0 from the first call, so an alert on its increase sees the first
+// cut; a call that never reached a model leaves no speed behind.
+func TestMetrics_AICallSpeedTokensAndCuts(t *testing.T) {
+	m := observability.NewMetrics("intelligence")
+	m.RecordAICall(observability.AICall{Capability: "no_model"})
+	call := observability.AICall{Capability: "c", Model: "m", Duration: 45 * time.Second, PromptTokens: 2000, OutputTokens: 60}
+	m.RecordAICall(call)
+	if body := scrape(t, m); !strings.Contains(body, `themis_ai_prompt_cut_total{capability="c",model="m",service="intelligence"} 0`) ||
+		strings.Contains(body, "no_model") {
+		t.Errorf("after one whole call:\n%s", body)
+	}
+	call.PromptCut = true
+	m.RecordAICall(call)
+	body := scrape(t, m)
+	for _, want := range []string{
+		`themis_ai_prompt_cut_total{capability="c",model="m",service="intelligence"} 1`,
+		`themis_ai_tokens_total{capability="c",kind="prompt",model="m",service="intelligence"} 4000`,
+		`themis_ai_tokens_total{capability="c",kind="output",model="m",service="intelligence"} 120`,
+		`themis_ai_invocation_duration_seconds_bucket{capability="c",model="m",service="intelligence",le="30"} 0`,
+		`themis_ai_invocation_duration_seconds_bucket{capability="c",model="m",service="intelligence",le="60"} 2`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scrape missing %q", want)
+		}
+	}
 }

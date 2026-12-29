@@ -116,6 +116,37 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /monitoring:
+    get:
+      operationId: getMonitoring
+      summary: How the AI is doing - speed, failures, declines, tokens and acceptance per prompt version.
+      description: >-
+        Read-only numbers behind the dashboard's AI health page (AI-MON-1). The calls come from
+        this node's invocation log. What people decided is read from Governance for the Findings
+        the AI answered in the period, and nothing is stored.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: How many days back to look (1-90, default 7).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 7
+      responses:
+        '200':
+          description: The report. A period without calls has empty lists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monitoring'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '500':
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:
@@ -125,6 +156,114 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    Monitoring:
+      type: object
+      required: [days, max_p95_seconds, max_error_percent, calls, failed, cut, prompts, decisions, findings_unread, warnings]
+      properties:
+        days:
+          type: integer
+        max_p95_seconds:
+          type: integer
+          description: Limit - 95 of 100 recommendations should finish within this many seconds.
+        max_error_percent:
+          type: integer
+          description: Limit - the share of calls that may fail.
+        calls:
+          type: integer
+        failed:
+          type: integer
+          description: Calls the model did not answer, or answered in a shape that could not be used.
+        cut:
+          type: integer
+          description: Questions the model server cut because they did not fit its context. Their answers were refused.
+        recommend_p95_seconds:
+          type: number
+          format: double
+          description: 95 of 100 recommendations finished within this time. Absent when none was timed.
+        prompts:
+          type: array
+          description: One row per capability, prompt version and model, the most recently used first within a capability.
+          items:
+            $ref: '#/components/schemas/PromptUse'
+        decisions:
+          type: array
+          description: What people decided on the AI's proposals, per prompt version.
+          items:
+            $ref: '#/components/schemas/PromptDecisions'
+        findings_unread:
+          type: integer
+          description: Findings whose decisions are missing from `decisions`, because Governance did not answer or there were too many.
+        warnings:
+          type: array
+          description: The limits that were passed. Empty means all good.
+          items:
+            $ref: '#/components/schemas/MonitoringWarning'
+    PromptUse:
+      type: object
+      required: [capability, prompt_version, model, calls, answered, declined, failed, cut, last_used]
+      properties:
+        capability:
+          type: string
+        prompt_version:
+          type: string
+          description: Content hash of the prompt template. Empty when no prompt was sent.
+        model:
+          type: string
+          description: Empty when no model answered.
+        calls:
+          type: integer
+        answered:
+          type: integer
+        declined:
+          type: integer
+          description: The model said it could not tell, or there was nothing to ask about.
+        failed:
+          type: integer
+        cut:
+          type: integer
+        typical_seconds:
+          type: number
+          format: double
+          description: Half of the calls were faster than this.
+        p95_seconds:
+          type: number
+          format: double
+        average_tokens:
+          type: number
+          format: double
+        last_used:
+          type: string
+          format: date-time
+    PromptDecisions:
+      type: object
+      required: [prompt_version, proposed, accepted, rejected, waiting]
+      properties:
+        prompt_version:
+          type: string
+        proposed:
+          type: integer
+        accepted:
+          type: integer
+        rejected:
+          type: integer
+        waiting:
+          type: integer
+        confidence_accepted:
+          type: number
+          format: double
+          description: The model's average stated confidence on the accepted proposals.
+        confidence_rejected:
+          type: number
+          format: double
+    MonitoringWarning:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [cut, failures, slow, budget]
+        message:
+          type: string
     SimilarFindings:
       type: object
       required: [finding_id, precedents]

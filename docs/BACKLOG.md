@@ -1205,6 +1205,12 @@ three angles, and two of them proposed fixes that would not have worked.
   cards only. Each further vendor is one more reader behind the same port (`app.WorldSource`)
   and one more name of the setting. EDR-PSIRT-02 section 17.4.
 
+- [ ] **The daily PSIRT mail does not say how many name-only ties wait in all** (id
+  `PSIRT-MAIL-NAME-TOTAL-1`, 2026-12-28, S4). Since EDR-PSIRT-02 26.3 the mail lists the day's
+  new High and Critical CVEs tied by a name only. The ties in force of older or lower-rated CVEs
+  (several hundred on the estate) are counted nowhere in the mail. It needs a count read on
+  Knowledge (an API change) and one line in the mail.
+
 - [x] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
   on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an
   alias from a row ("Confirm", "Not ours"). The list in force and its history are on
@@ -1400,6 +1406,63 @@ three angles, and two of them proposed fixes that would not have worked.
     **Estate re-ask 2026-12-22: two of three.** The answer names the advisory beside the fix
     build (the installed vendor's own id) and now says the configuration state "is unknown and
     cannot be assumed". It did NOT lower its confidence: still 0.95. See AI-ANSWER-3.
+  - [x] **AI-EVAL-1** (found and fixed 2026-12-27, defect): `intelligence-eval` passed every
+    decline and never read the expected answer, so a model that never helps scored 100%. It now
+    compares the stance with the expected one (`promote --expect` states it when the logged one
+    was wrong), replays the frozen precedents, and prints what an always-declining model would
+    pass. Entries promoted earlier hold no stance and need promoting again. First estate
+    baseline 2026-12-28: 9 of 11 (always `affected`: 5 of the 10 `recommend_position` cases).
+  - [x] **AI-EVAL-2** (from the baseline, done 2026-12-28): the two
+    failures were a vendor `not_affected` overruled by comparing a plain rpm with a module fix
+    build (CVE-2020-14343), and a stance argued from a component of a past decision, not of the
+    Finding (CVE-2023-47038). `recommend_position` now says that an applicable vendor
+    `not_affected` settles the components it names, unless the vendor's evidence conflicts, and
+    that only the Finding's own OPEN components count. Accept when both cases pass and no other
+    case regresses.
+    **Second step 2026-12-28:** with the whole prompt read, prompt rules alone still failed the
+    perl case: the model did not see that the sub-packages are built from the source package the
+    vendor named. Themis now does that match itself (`FindingAssessment.ComponentLines`) and
+    labels each component SETTLED, CONFLICTING EVIDENCE, TO CHECK or OPEN. **Live 2026-12-28:
+    12 of 12** (`num_ctx 32768`, `json_schema`), the conflicting openssl case still not cleared.
+  - [x] **AI-ASKAGAIN-1** (owner, 2026-12-28): the decision page hid the ask button while an AI
+    proposal waited, so an answer from before an update could only be replaced by rejecting it
+    first. The button now stays, and the page says when the answer was given.
+  - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
+    32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
+    the small context. Suspected: in `json_object` mode a model can write blanks without end.
+    An answer is now limited to 4,096 tokens and a cut one is a `provider_error` that says so.
+    `THEMIS_LLM_RESPONSE_FORMAT=json_schema` holds the model to the exact shape. Live
+    2026-12-28: the case did not hang again in either mode (34 s and 13 s), so the cause stays
+    unconfirmed. Close when the live node has run with the limit and no hang is seen.
+  - [x] **AI-CTX-2** (found 2026-12-28 by the eval, code done the same day, **HIGH**): the estate model ran with a
+    context of 4,096 tokens. Ollama cuts a longer prompt and says nothing, so on a Finding with
+    many packages the model never saw the Finding and argued from the past decisions at the end
+    of the prompt. Measured: a question with 7 times the context used fewer tokens (2,310
+    against 2,537). A model copy with `num_ctx 32768` reads all of it (152 s for the longest
+    case). Estate step, done: `THEMIS_INTELLIGENCE_MODEL` points at the copy. Code step, done: the
+    Gateway compares the prompt size the server reports with an estimate made from the text, and
+    refuses the answer (`provider_error`, the detail says the question was cut). Ollama keeps
+    about half the context when it cuts, so the gap is wide; a server that cuts to exactly its
+    context, on a prompt barely over it, would not be noticed. AI answers on long prompts
+    given while the limit was 4,096 are suspect.
+  - [x] **VEX-PARTIAL-1** (found and fixed 2026-12-28, **HIGH**, EDR-VEX-02 D26/D27; proposals
+    raised before the rule stay until a person rejects them, and are marked): the raise
+    rule proposes `not_affected` for the WHOLE Finding when an applicable statement covers any
+    one component (`coveringStatement`). It does not look at the other components, or at a
+    statement or same-stream fix that disagrees. Measured on two openssl Findings: the fix build
+    is newer than the installed one, yet `vex-accept-applicable.sh` lists both for acceptance.
+    The script now skips those. The first live dry run found the rule also true of a Finding with no
+    live component at all; corrected the same day (D26). Estate step: dry-run it after the upgrade and reject the marked ones.
+  - [ ] **AI-MON-1** (owner 2026-12-28, plan step "monitoring"): what each AI call cost and
+    answered is now stored per call (time, prompt and output tokens, stance, confidence,
+    subject; migration 000006), exposed on `/metrics` (`themis_ai_invocation_duration_seconds`,
+    `themis_ai_tokens_total`, `themis_ai_prompt_cut_total`) and reported by
+    `scripts/ai-monitor.sh`, which joins it to what a person decided: accepted and rejected per
+    prompt version, with limits that make it exit 1. The same numbers are on the GUI's
+    **Settings, AI health** page (owner's choice 2026-12-29), over `GET /monitoring` on the
+    Intelligence node; it reads the decisions from Governance per Finding (at most 200, newest
+    first, and says how many it could not read). Open: a run on a schedule so a warning reaches
+    someone, and adjusting the limits after two weeks of measuring.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.

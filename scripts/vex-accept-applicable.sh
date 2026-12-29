@@ -13,6 +13,9 @@
 # projection's `vendor_statements[].applicability`; a proposal is accepted only when a
 # not_affected statement about its package is `applicable` to this release — the same test the
 # raise path applies today. Anything else is left standing for the reject script or a human.
+# A not_affected proposal must also have `vendor_not_affected.settles_finding: true` (EDR-VEX-02
+# D27): a statement about one package does not clear a Finding whose other packages are open, or
+# whose fix is newer than what is installed. Where the field is missing nothing is accepted.
 # A card whose assessment cannot be read is skipped, never guessed at.
 #
 # Discovery is read-only SQL; every MUTATION goes through the API, so the event stream stays the
@@ -131,6 +134,15 @@ while IFS='|' read -r finding proposal pkg cve stance vstatus; do
       printf '  \033[33m=\033[0m %-24s %s  left standing [%s]\n' "$pkg" "$cve" "${VERDICTS:-no statement}"
       LEFT=$((LEFT + 1)); continue ;;
   esac
+  if [ "$stance" = "not_affected" ]; then
+    # `!= true` also catches an older Governance that does not state the field at all.
+    SETTLES="$(printf '%s' "$BODY" | jq -r '.vendor_not_affected.settles_finding // false' 2>/dev/null)"
+    if [ "$SETTLES" != "true" ]; then
+      GAP="$(printf '%s' "$BODY" | jq -r '.vendor_not_affected.gap // "Governance does not say it settles the finding"' 2>/dev/null)"
+      printf '  \033[33m=\033[0m %-24s %s  left standing — %s\n' "$pkg" "$cve" "$GAP"
+      LEFT=$((LEFT + 1)); continue
+    fi
+  fi
   printf '  \033[32m+\033[0m %-24s %s  accept %s — vendor %s applies to this release\n' "$pkg" "$cve" "$stance" "$vstatus"
   ACCEPT=$((ACCEPT + 1))
   [ "$APPLY" = "1" ] || continue

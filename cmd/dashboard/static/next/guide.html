@@ -627,6 +627,10 @@ in the history.</p>
 </tbody></table>
 <p>On the decision page, under <strong>Proposals waiting</strong>, press <strong>Accept</strong> or <strong>Reject</strong> on each.
 An AI or vendor proposal is never accepted by a rule: a person decides.</p>
+<p>A vendor proposal may carry the warning <strong>Does not clear this finding</strong>, with the reason: the
+vendor spoke about one package while another is still open, or published a newer fix build. It was
+raised by an older version of Themis, which would not suggest it today. Press <strong>Reject</strong> unless
+you checked the Finding yourself.</p>
 <h3 id="73-copy-a-decision-to-other-releases">7.3 Copy a decision to other releases</h3>
 <p>On the decision page open the list <em>other releases of this product that have this CVE</em>.</p>
 <ol>
@@ -1038,6 +1042,9 @@ is the way back from a wrong statement.</p>
 replaced only after you confirm.</li>
 <li>Record it as it is (this accepts the AI&#39;s proposal in your name) or change it first (then
 it is your own decision).</li>
+<li>A saved answer does not change when Themis or the model is updated. Press <strong>Ask the AI
+again</strong> for a fresh one. The page then shows the newest answer; the earlier one stays under
+<strong>Proposals waiting</strong> until you reject it.</li>
 </ol>
 <p>Good to know:</p>
 <ul>
@@ -1214,8 +1221,9 @@ what the new SBOM changed. A Finding is closed only by that new evidence.</p>
 </tr>
 </tbody></table>
 <ul>
-<li>The daily PSIRT mail lists, per release, the CVEs newly tied to it, and the day&#39;s new
-High and Critical CVEs tied to nothing.</li>
+<li>The daily PSIRT mail lists, per release, the CVEs newly tied to it, then the day&#39;s new
+High and Critical CVEs tied to a release by a name only (these wait for a person on the
+PSIRT page), then the day&#39;s new High and Critical CVEs tied to nothing.</li>
 <li>Links in a message open the matching screen in the GUI.</li>
 <li><strong>Settings</strong>, <strong>Feeds</strong>, <strong>Outbound webhooks</strong> shows each destination&#39;s health. A
 destination that keeps failing is paused.</li>
@@ -1352,6 +1360,10 @@ read.</p>
 <td>Each vulnerability source: tier, status, failures in a row, last success. Outbound webhooks.</td>
 </tr>
 <tr>
+<td>AI health</td>
+<td>How the AI is doing per prompt version: speed, failures, declines, tokens, and how often people accept its proposals.</td>
+</tr>
+<tr>
 <td>Rebuild policy</td>
 <td>The installation&#39;s rebuild policy (<a href="#14-image-rebuilds">section 14</a>).</td>
 </tr>
@@ -1366,6 +1378,10 @@ read.</p>
 </tbody></table>
 <p><strong>Feeds.</strong> A feed that is behind means some numbers may be missing or old. OSV is always on.
 NVD, EPSS and KEV, Red Hat, Alpine and vendor VEX feeds are switched on by an administrator.</p>
+<p><strong>AI health.</strong> Pick a period at the top. A red box names every limit that was passed: a question
+cut because it was too long for the model, too many failed calls, slow recommendations, or a
+used-up token budget. A green line means all is within the limits. The numbers start on the day
+the Intelligence node was updated to the version that measures them.</p>
 <p><strong>First sign-in.</strong> The GUI ships with a default administrator password. Change it under
 <strong>Admin</strong> before anything else. Changing it signs out every other browser of that user.</p>
 <h2 id="18-command-line-tools">18. Command-line tools</h2>

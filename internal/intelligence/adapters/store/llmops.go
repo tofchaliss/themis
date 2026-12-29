@@ -27,6 +27,16 @@ type LoggedInvocation struct {
 	Reason        string
 	DeclineClass  string
 	Tokens        int
+
+	// The monitoring columns (000006). A row from before them reads as zero values.
+	SubjectID    string
+	Duration     time.Duration
+	InputBytes   int
+	PromptTokens int
+	OutputTokens int
+	PromptCut    bool
+	Stance       string
+	Confidence   float64 // stored as NULL when Stance is empty
 }
 
 // AppendInvocation records one invocation. Best-effort by contract (the caller ignores the
@@ -37,13 +47,20 @@ func (s *Store) AppendInvocation(ctx context.Context, in LoggedInvocation) error
 	if in.OutputJSON != nil {
 		out = in.OutputJSON
 	}
+	var confidence any
+	if in.Stance != "" {
+		confidence = in.Confidence
+	}
 	_, err := s.exec(ctx).Exec(ctx, `
 		INSERT INTO invocation_log
-		  (correlation_id, capability, prompt_version, model, tier, context_json, output_json, reason, decline_class, tokens)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		  (correlation_id, capability, prompt_version, model, tier, context_json, output_json, reason, decline_class, tokens,
+		   subject_id, duration_ms, input_bytes, prompt_tokens, output_tokens, prompt_cut, stance, confidence)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (correlation_id) DO NOTHING`,
 		in.CorrelationID, in.Capability, in.PromptVersion, in.Model, in.Tier,
-		in.ContextJSON, out, in.Reason, in.DeclineClass, in.Tokens)
+		in.ContextJSON, out, in.Reason, in.DeclineClass, in.Tokens,
+		in.SubjectID, in.Duration.Milliseconds(), in.InputBytes, in.PromptTokens, in.OutputTokens,
+		in.PromptCut, in.Stance, confidence)
 	return err
 }
 
@@ -51,11 +68,16 @@ func (s *Store) AppendInvocation(ctx context.Context, in LoggedInvocation) error
 func (s *Store) GetInvocation(ctx context.Context, correlationID string) (LoggedInvocation, bool, error) {
 	var in LoggedInvocation
 	var output []byte
+	var durationMS int64
 	err := s.exec(ctx).QueryRow(ctx, `
-		SELECT correlation_id, capability, prompt_version, model, tier, context_json, output_json, reason, decline_class, tokens
+		SELECT correlation_id, capability, prompt_version, model, tier, context_json, output_json, reason, decline_class, tokens,
+		       subject_id, COALESCE(duration_ms, 0), COALESCE(input_bytes, 0), COALESCE(prompt_tokens, 0),
+		       COALESCE(output_tokens, 0), prompt_cut, stance, COALESCE(confidence, 0)
 		FROM invocation_log WHERE correlation_id = $1`, correlationID).
 		Scan(&in.CorrelationID, &in.Capability, &in.PromptVersion, &in.Model, &in.Tier,
-			&in.ContextJSON, &output, &in.Reason, &in.DeclineClass, &in.Tokens)
+			&in.ContextJSON, &output, &in.Reason, &in.DeclineClass, &in.Tokens,
+			&in.SubjectID, &durationMS, &in.InputBytes, &in.PromptTokens,
+			&in.OutputTokens, &in.PromptCut, &in.Stance, &in.Confidence)
 	if err == pgx.ErrNoRows {
 		return LoggedInvocation{}, false, nil
 	}
@@ -63,6 +85,7 @@ func (s *Store) GetInvocation(ctx context.Context, correlationID string) (Logged
 		return LoggedInvocation{}, false, err
 	}
 	in.OutputJSON = output
+	in.Duration = time.Duration(durationMS) * time.Millisecond
 	return in, true, nil
 }
 

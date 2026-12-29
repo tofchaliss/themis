@@ -323,6 +323,11 @@ A Finding can carry proposals from four places:
 On the decision page, under **Proposals waiting**, press **Accept** or **Reject** on each.
 An AI or vendor proposal is never accepted by a rule: a person decides.
 
+A vendor proposal may carry the warning **Does not clear this finding**, with the reason: the
+vendor spoke about one package while another is still open, or published a newer fix build. It was
+raised by an older version of Themis, which would not suggest it today. Press **Reject** unless
+you checked the Finding yourself.
+
 ### 7.3 Copy a decision to other releases
 
 On the decision page open the list *other releases of this product that have this CVE*.
@@ -620,6 +625,9 @@ How to use **Ask the AI**:
    replaced only after you confirm.
 4. Record it as it is (this accepts the AI's proposal in your name) or change it first (then
    it is your own decision).
+5. A saved answer does not change when Themis or the model is updated. Press **Ask the AI
+   again** for a fresh one. The page then shows the newest answer; the earlier one stays under
+   **Proposals waiting** until you reject it.
 
 Good to know:
 
@@ -720,8 +728,9 @@ Notifications are off until an administrator switches them on. Each kind goes to
 | Jira | A ticket per release that needs work, updated as the release changes. |
 | Generic webhook | The same events as signed JSON. |
 
-- The daily PSIRT mail lists, per release, the CVEs newly tied to it, and the day's new
-  High and Critical CVEs tied to nothing.
+- The daily PSIRT mail lists, per release, the CVEs newly tied to it, then the day's new
+  High and Critical CVEs tied to a release by a name only (these wait for a person on the
+  PSIRT page), then the day's new High and Critical CVEs tied to nothing.
 - Links in a message open the matching screen in the GUI.
 - **Settings**, **Feeds**, **Outbound webhooks** shows each destination's health. A
   destination that keeps failing is paused.
@@ -800,12 +809,18 @@ read.
 | --- | --- |
 | General | The running version (version, commit, date). Quote it when you report a problem. |
 | Feeds | Each vulnerability source: tier, status, failures in a row, last success. Outbound webhooks. |
+| AI health | How the AI is doing per prompt version: speed, failures, declines, tokens, and how often people accept its proposals. |
 | Rebuild policy | The installation's rebuild policy ([section 14](#14-image-rebuilds)). |
 | PSIRT aliases | Administrator only ([section 11.4](#114-aliases)). |
 | Admin | Administrator only: change the GUI sign-in password. |
 
 **Feeds.** A feed that is behind means some numbers may be missing or old. OSV is always on.
 NVD, EPSS and KEV, Red Hat, Alpine and vendor VEX feeds are switched on by an administrator.
+
+**AI health.** Pick a period at the top. A red box names every limit that was passed: a question
+cut because it was too long for the model, too many failed calls, slow recommendations, or a
+used-up token budget. A green line means all is within the limits. The numbers start on the day
+the Intelligence node was updated to the version that measures them.
 
 **First sign-in.** The GUI ships with a default administrator password. Change it under
 **Admin** before anything else. Changing it signs out every other browser of that user.

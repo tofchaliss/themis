@@ -63,7 +63,7 @@ func (r *ReleaseRejudge) ForRelease(ctx context.Context, releaseID string) (Rele
 			return res, fmt.Errorf("version range %s: %w", fl, err)
 		}
 		res.Raised += n
-		v, err := r.svc.RejudgeApplicability(ctx, fl, k.Applicabilities)
+		v, err := r.svc.RejudgeApplicability(ctx, fl, k.Applicabilities, k.Fixes)
 		if err != nil {
 			return res, fmt.Errorf("vendor statements %s: %w", fl, err)
 		}

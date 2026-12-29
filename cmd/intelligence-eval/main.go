@@ -6,9 +6,10 @@
 // run it post-deploy or pre-promotion, read the report, decide.
 //
 // It replays each golden entry's FROZEN assembled context through the real Gateway (real
-// provider calls), then scores the terminal Outcome deterministically: a produced/valid result
-// or an honest decline PASSES; a schema/business/grounding failure FAILS. For Information
-// capabilities that is groundedness + well-formedness, NOT answer quality (D-Δ4a-2) — the report
+// provider calls), then compares the result with the entry's expected answer (app.ScoreEval):
+// the expected stance, or a decline where a decline was expected, PASSES; anything else FAILS,
+// and an entry with no usable expected answer is UNSCORED. For Information capabilities the
+// expectation is groundedness + well-formedness, NOT answer quality (D-Δ4a-2) — the report
 // header says so.
 //
 // It is LIVE-ONLY by decision (no static/model-less mode): the eval is about model behavior, and
@@ -18,7 +19,10 @@
 // Subcommands:
 //
 //	intelligence-eval run                     — replay the golden set, score, store + print a report
-//	intelligence-eval promote <corr> --label  — copy a logged invocation into the durable golden set
+//	intelligence-eval run --only <text> [--show-prompt] — replay the cases whose label contains the
+//	                                            text; a partial run is printed, never stored
+//	intelligence-eval promote <corr> --label [--expect] — copy a logged invocation into the
+//	                                            durable golden set, with its expected answer
 package main
 
 import (
@@ -61,7 +65,7 @@ func main() {
 
 	switch os.Args[1] {
 	case "run":
-		if err := runEval(ctx, st); err != nil {
+		if err := runEval(ctx, st, os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "eval: %v\n", err)
 			os.Exit(1)
 		}
@@ -91,6 +95,14 @@ func (p replayProjection) GetReleaseComparison(context.Context, string, string) 
 	return p.ac.Comparison, nil
 }
 
+// frozenPrecedents hands the Gateway the precedents the entry was captured with. Without it the
+// replayed prompt lacks grounding the recorded answer had, and comparing the two is unfair.
+type frozenPrecedents []domain.PrecedentPosition
+
+func (p frozenPrecedents) GetPrecedents(context.Context, string, string) ([]domain.PrecedentPosition, error) {
+	return p, nil
+}
+
 // entryResult is one golden entry's scored outcome.
 type entryResult struct {
 	ID            string `json:"id"`
@@ -100,12 +112,36 @@ type entryResult struct {
 	Model         string `json:"model"`
 	Pass          bool   `json:"pass"`
 	Reason        string `json:"reason"`
+
+	Verdict  app.EvalVerdict `json:"verdict"`
+	Expected string          `json:"expected,omitempty"`
+	Stance   string          `json:"stance,omitempty"`
+	Detail   string          `json:"detail,omitempty"`
+	// Why is what a person needs to diagnose a case that did not pass: the Gateway's own detail
+	// and the model's reasoning.
+	Why     string  `json:"why,omitempty"`
+	Seconds float64 `json:"seconds"`
+	// DeclinePasses: an always-declining model would pass this case too.
+	DeclinePasses bool `json:"decline_passes"`
 }
 
-func runEval(ctx context.Context, st *store.Store) error {
+func runEval(ctx context.Context, st *store.Store, args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	only := fs.String("only", "", "replay only the cases whose label contains this text; the report is not stored")
+	showPrompt := fs.Bool("show-prompt", false, "print each case's prompt as the model receives it")
+	_ = fs.Parse(args)
+	timeout, err := llmTimeout()
+	if err != nil {
+		return err
+	}
 	golden, err := st.ListGolden(ctx)
 	if err != nil {
 		return err
+	}
+	if *only != "" {
+		if golden = matching(golden, *only); len(golden) == 0 {
+			return fmt.Errorf("no golden case has %q in its label", *only)
+		}
 	}
 	if len(golden) == 0 {
 		fmt.Println("golden set is empty — promote some invocations first (intelligence-eval promote <corr> --label ...)")
@@ -117,7 +153,7 @@ func runEval(ctx context.Context, st *store.Store) error {
 	// the harness itself without a model; a real run needs Ollama at THEMIS_LLM_URL.
 	var prov app.Provider
 	if os.Getenv("THEMIS_INTELLIGENCE_PROVIDER") == "fake" {
-		prov = provider.NewFakeProvider(`{"finding_id":"","recommended_stance":"insufficient","confidence":0,"evidence":[],"reasoning":"fake"}`)
+		prov = provider.NewFakeProvider(`{"finding_id":"fake","recommended_stance":"insufficient","confidence":0,"evidence":[],"reasoning":"fake"}`)
 	} else {
 		prov = provider.NewOllamaProvider(envDefault("THEMIS_LLM_URL", "http://localhost:11434"),
 			envDefault("THEMIS_LLM_MODEL", "llama3.1:8b"), nil).
@@ -130,59 +166,160 @@ func runEval(ctx context.Context, st *store.Store) error {
 	llm := engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil))
 
 	results := make([]entryResult, 0, len(golden))
-	passed := 0
 	for _, g := range golden {
-		var ac domain.AssembledContext
-		if err := json.Unmarshal(g.ContextJSON, &ac); err != nil {
-			results = append(results, entryResult{ID: g.ID, Label: g.Label, Capability: g.Capability, Pass: false, Reason: "unreplayable_context"})
-			continue
+		if *showPrompt {
+			printPrompt(g, pr)
 		}
-		gw, gerr := app.NewGateway(app.GatewayConfig{
-			Registry:   domain.DefaultRegistry(),
-			Projection: replayProjection{ac: ac},
-			Prompt:     pr,
-			Engines:    []app.Engine{llm},
-		})
-		if gerr != nil {
-			return gerr
+		res, rerr := replay(ctx, g, pr, llm, timeout)
+		if rerr != nil {
+			return rerr
 		}
-		sel := selectionFor(g.Capability, ac)
-		_, oc := gw.Invoke(ctx, g.Capability, sel, "eval-"+g.ID)
-		pass := scorePass(oc)
-		if pass {
-			passed++
-		}
-		results = append(results, entryResult{
-			ID: g.ID, Label: g.Label, Capability: g.Capability,
-			PromptVersion: oc.PromptVersion, Model: oc.Model, Pass: pass, Reason: oc.Reason,
-		})
+		results = append(results, res)
 	}
+	sum := summarize(results)
 
+	if *only != "" {
+		printTable(results, sum)
+		return nil // a partial run in the history would read as a full one
+	}
 	report := map[string]any{
-		"note":    "Information capabilities score groundedness/well-formedness, NOT answer quality (D-Δ4a-2). Live-model eval; run-it-yourself.",
+		"note":    "Decision capabilities score the answer against the expected one. Information capabilities score groundedness/well-formedness, NOT answer quality (D-Δ4a-2). Live-model eval; run-it-yourself.",
+		"summary": sum,
 		"entries": results,
 	}
 	blob, _ := json.MarshalIndent(report, "", "  ")
-	_ = st.WriteEvalReport(ctx, uuid.NewString(), os.Getenv("THEMIS_EVAL_FINGERPRINT"), len(golden), passed, blob)
+	if err := st.WriteEvalReport(ctx, uuid.NewString(), os.Getenv("THEMIS_EVAL_FINGERPRINT"), len(golden), sum.Passed, blob); err != nil {
+		fmt.Fprintf(os.Stderr, "eval: the report was not stored: %v\n", err)
+	}
 
-	printTable(results, passed)
+	printTable(results, sum)
 	return nil
 }
 
-// scorePass: a produced proposal, a valid Information answer, or an HONEST decline passes; a
-// contract failure (schema/business/grounding) fails. no_grounding here means the frozen context
-// itself was thin — treated as a pass (the model behaved correctly given nothing to work with).
-// no_subject is a pass for the same reason and more strongly: the gate refused to ask a model
-// for a stance about a Finding with zero carriers (EDR-ATTRIBUTION-01 D12), so scoring it as a
-// failure would penalise the run for a case the system deliberately never put to a model.
-func scorePass(oc app.Outcome) bool {
-	switch oc.Reason {
-	case app.ReasonOK, app.ReasonInsufficient, app.ReasonNoGrounding, app.ReasonBudgetExhausted,
-		app.ReasonNoSubject:
-		return true
-	default: // schema_invalid, business_invalid, provider_error, ...
-		return false
+// replay runs one golden entry through the real Gateway and scores it against its expectation.
+func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm app.Engine, timeout time.Duration) (entryResult, error) {
+	res := entryResult{ID: g.ID, Label: g.Label, Capability: g.Capability, Verdict: app.EvalFail}
+	reg := domain.DefaultRegistry()
+	capb, ok := reg.Lookup(g.Capability)
+	if !ok {
+		res.Reason = app.ReasonUnknownCap
+		return res, nil
 	}
+	var ac domain.AssembledContext
+	if err := json.Unmarshal(g.ContextJSON, &ac); err != nil {
+		res.Reason, res.Detail = "unreplayable_context", err.Error()
+		return res, nil
+	}
+	exp, err := app.ParseEvalExpectation(g.ExpectedJSON)
+	if err != nil {
+		res.Verdict, res.Reason, res.Detail = app.EvalUnscored, "unreadable_expectation", err.Error()
+		return res, nil
+	}
+	gw, err := app.NewGateway(app.GatewayConfig{
+		Registry:   reg,
+		Projection: replayProjection{ac: ac},
+		Precedents: app.NewPrecedentService(nil, nil, frozenPrecedents(ac.Precedents), 0),
+		Prompt:     pr,
+		Engines:    []app.Engine{llm},
+		// The node's own deadline: a case the node would have answered must not fail here.
+		ProviderTimeout: timeout,
+	})
+	if err != nil {
+		return res, err
+	}
+	prop, oc := gw.Invoke(ctx, g.Capability, selectionFor(g.Capability, ac), "eval-"+g.ID)
+	res.PromptVersion, res.Model, res.Reason = oc.PromptVersion, oc.Model, oc.Reason
+	res.Stance = string(prop.Recommendation.Stance)
+	res.Expected = exp.Reason
+	if exp.Stance != "" {
+		res.Expected = exp.Stance
+	}
+	res.Verdict, res.Detail = app.ScoreEval(capb, exp, oc, res.Stance)
+	res.Pass = res.Verdict == app.EvalPass
+	res.Seconds = oc.Duration.Seconds()
+	if !res.Pass {
+		res.Why = why(oc)
+	}
+
+	decline := app.Outcome{Reason: app.ReasonInsufficient}
+	if oc.Reason == app.ReasonNoSubject {
+		decline = oc // no model is asked, so an always-declining one gets the same result
+	}
+	dv, _ := app.ScoreEval(capb, exp, decline, "")
+	res.DeclinePasses = dv == app.EvalPass
+	return res, nil
+}
+
+// why joins the Gateway's detail with the reasoning in the model's last reply.
+func why(oc app.Outcome) string {
+	parts := make([]string, 0, 2)
+	if oc.Detail != "" {
+		parts = append(parts, oc.Detail)
+	}
+	if out, err := domain.ParseOutput([]byte(oc.Output)); err == nil && out.Reasoning != "" {
+		parts = append(parts, "model: "+out.Reasoning)
+	}
+	return strings.Join(parts, " | ")
+}
+
+// matching keeps the entries whose label contains text, ignoring case.
+func matching(golden []store.GoldenEntry, text string) []store.GoldenEntry {
+	var out []store.GoldenEntry
+	for _, g := range golden {
+		if strings.Contains(strings.ToLower(g.Label), strings.ToLower(text)) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func printPrompt(g store.GoldenEntry, pr app.PromptRenderer) {
+	var ac domain.AssembledContext
+	if err := json.Unmarshal(g.ContextJSON, &ac); err != nil {
+		return // replay reports it
+	}
+	text, err := pr.Render(g.Capability, ac)
+	if err != nil {
+		text = err.Error()
+	}
+	fmt.Printf("\n===== prompt: %s\n%s\n===== end of prompt\n", g.Label, text)
+}
+
+// llmTimeout reads THEMIS_LLM_TIMEOUT, the node's own setting (default 60s).
+func llmTimeout() (time.Duration, error) {
+	v := envDefault("THEMIS_LLM_TIMEOUT", "60s")
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("THEMIS_LLM_TIMEOUT %q is not a positive duration such as 300s", v)
+	}
+	return d, nil
+}
+
+// summary is the run's aggregate. AlwaysDecline is what a model that never helps would score on
+// the same cases: a golden set made mostly of expected declines cannot tell a good model from it.
+type summary struct {
+	Passed        int `json:"passed"`
+	Scored        int `json:"scored"`
+	Unscored      int `json:"unscored"`
+	AlwaysDecline int `json:"always_decline_would_pass"`
+}
+
+func summarize(results []entryResult) summary {
+	var s summary
+	for _, r := range results {
+		if r.Verdict == app.EvalUnscored {
+			s.Unscored++
+			continue
+		}
+		s.Scored++
+		if r.Pass {
+			s.Passed++
+		}
+		if r.DeclinePasses {
+			s.AlwaysDecline++
+		}
+	}
+	return s
 }
 
 // selectionFor rebuilds the Selection the capability needs from the frozen context.
@@ -200,6 +337,7 @@ func selectionFor(capability string, ac domain.AssembledContext) domain.Selectio
 func promote(ctx context.Context, st *store.Store, args []string) error {
 	fs := flag.NewFlagSet("promote", flag.ExitOnError)
 	label := fs.String("label", "", "a human label for the case (required)")
+	expect := fs.String("expect", "", "the right answer, when the logged one was wrong or missing: affected|not_affected|mitigated|insufficient")
 	// Go's flag package stops at the first POSITIONAL arg, so `promote <corr> --label X` would
 	// leave --label unparsed. Pull the correlation id (the first non-flag arg) out first, then
 	// parse the rest — so flag order does not matter (measured live 2026-08-26).
@@ -214,7 +352,7 @@ func promote(ctx context.Context, st *store.Store, args []string) error {
 	}
 	_ = fs.Parse(flagArgs)
 	if corr == "" || *label == "" {
-		return fmt.Errorf("usage: intelligence-eval promote <correlation_id> --label \"<case>\"")
+		return fmt.Errorf("usage: intelligence-eval promote <correlation_id> --label \"<case>\" [--expect <answer>]")
 	}
 	in, ok, err := st.GetInvocation(ctx, corr)
 	if err != nil {
@@ -223,9 +361,17 @@ func promote(ctx context.Context, st *store.Store, args []string) error {
 	if !ok {
 		return fmt.Errorf("no logged invocation %q (it may have been pruned)", corr)
 	}
-	// The frozen expectation is the recorded outcome shape — grounded + reason. The eval re-runs
-	// the model and re-scores; the expected_json is provenance of what the case looked like.
-	expected, _ := json.Marshal(map[string]any{"reason": in.Reason, "decline_class": in.DeclineClass})
+	// The frozen expectation is the ANSWER the eval will score against: the logged one, unless the
+	// human promoting the case states a different one.
+	capb, ok := domain.DefaultRegistry().Lookup(in.Capability)
+	if !ok {
+		return fmt.Errorf("unknown capability %q", in.Capability)
+	}
+	exp, err := app.NewEvalExpectation(capb, in.Reason, in.DeclineClass, in.OutputJSON, *expect)
+	if err != nil {
+		return err
+	}
+	expected, _ := json.Marshal(exp)
 	err = st.PromoteGolden(ctx, store.GoldenEntry{
 		ID: uuid.NewString(), Label: *label, Capability: in.Capability,
 		SourceCorrelationID: corr, ContextJSON: in.ContextJSON, ExpectedJSON: expected,
@@ -237,16 +383,19 @@ func promote(ctx context.Context, st *store.Store, args []string) error {
 	return nil
 }
 
-func printTable(results []entryResult, passed int) {
-	fmt.Printf("\nIntelligence eval — %d/%d passed  (%s)\n", passed, len(results), time.Now().Format(time.RFC3339))
+func printTable(results []entryResult, sum summary) {
+	fmt.Printf("\nIntelligence eval — %d/%d passed, %d not scored  (%s)\n", sum.Passed, sum.Scored, sum.Unscored, time.Now().Format(time.RFC3339))
+	fmt.Printf("A model that always declines would pass %d/%d of these cases.\n", sum.AlwaysDecline, sum.Scored)
 	fmt.Println("Information capabilities: groundedness/well-formedness, NOT answer quality.")
 	fmt.Println("---------------------------------------------------------------")
 	for _, r := range results {
-		mark := "PASS"
-		if !r.Pass {
-			mark = "FAIL"
+		fmt.Printf("  %-8s  %-22s  %-14s  %4.0fs  %s\n", r.Verdict, r.Capability, r.Reason, r.Seconds, r.Label)
+		if r.Detail != "" {
+			fmt.Printf("            %s\n", r.Detail)
 		}
-		fmt.Printf("  %-4s  %-22s  %-14s  %s\n", mark, r.Capability, r.Reason, r.Label)
+		if r.Why != "" {
+			fmt.Printf("            why: %s\n", r.Why)
+		}
 	}
 }
 

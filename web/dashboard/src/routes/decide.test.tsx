@@ -367,6 +367,54 @@ describe("Decision page: the AI recommendation", () => {
     expect(await screen.findByText(/returned 500: no detail/)).toBeInTheDocument();
   });
 
+  it("warns on a waiting vendor suggestion that does not settle the finding, and only there", async () => {
+    const vendor = { id: "p-v", stance: "not_affected", proposer_kind: "system", proposer_id: "vex-applicability", status: "proposed" };
+    const body = (settles_finding: boolean, gap?: string) => ({ ...undecided([vendor, aiProposal]), vendor_not_affected: { settles_finding, gap } });
+    mockFetch({ ...base, [ASSESS]: [200, body(false, "no vendor statement clears openssl-libs")] });
+    const first = render();
+    expect(await screen.findAllByRole("note")).toHaveLength(1);
+    expect(screen.getByRole("note")).toHaveTextContent("Does not clear this finding: no vendor statement clears openssl-libs.");
+    first.unmount();
+
+    mockFetch({ ...base, [ASSESS]: [200, body(true)] });
+    render();
+    await screen.findByText("Proposals waiting");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("asks again while an earlier answer waits, and shows the newest", async () => {
+    const older = { ...aiProposal, id: "p-old", stance: "affected", rationale: "Older than the fix.", raised_at: "2026-12-28T11:28:00Z" };
+    let state: unknown[] = [older];
+    let reply: [number, unknown?] = [500, { detail: "gateway broke" }];
+    const calls = mockFetch({ ...base, [ASSESS]: () => [200, undecided(state)], [RECOMMEND]: () => reply });
+    render();
+    const again = () => screen.findByRole("button", { name: "Ask the AI again" });
+    expect(await screen.findByText(/^Answered .*ask again for a fresh one/)).toBeInTheDocument();
+    expect(screen.queryByText(/Reject what you no longer need/)).toBeNull();
+
+    // A failure or a no-answer is said, and the earlier answer stays usable.
+    fireEvent.click(await again());
+    expect(await screen.findByText(/gateway broke The earlier answer is still shown/)).toBeInTheDocument();
+    reply = [204];
+    fireEvent.click(await again());
+    expect(await screen.findByText("no answer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use this in the form" })).toBeInTheDocument();
+
+    reply = [201, { proposal_id: "p-ai" }];
+    state = [older, aiProposal];
+    fireEvent.click(await again());
+    expect(await screen.findByText(/1 earlier AI answer still waits/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.endsWith("/recommend"))).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Use this in the form" }));
+    expect(screen.getByLabelText(/Rationale/)).toHaveValue("Not reachable.");
+    // Filled in: the answer is not offered twice, asking again still is.
+    expect(screen.queryByRole("button", { name: "Use this in the form" })).toBeNull();
+
+    state = [older, { ...older, id: "p-old2" }, aiProposal];
+    fireEvent.click(await again());
+    expect(await screen.findByText(/2 earlier AI answers still wait/)).toBeInTheDocument();
+  });
+
   it("lets a read-only key ask the AI and read the answer, never use or record it", async () => {
     const calls = fresh([201, { proposal_id: "p-ai" }], { "GET /whoami": [200, { user: "viewer", scopes: ["read"], can_write: false }] });
     render();

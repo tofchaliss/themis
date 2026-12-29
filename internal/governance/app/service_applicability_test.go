@@ -691,10 +691,10 @@ func TestGetFindingAssessment_AlpineReleaseIsPlacedAndRedHatRowsAreNotApplicable
 	}
 }
 
-// EDR-VEX-02 D18: both selections may land on one Finding (the vendor says not_affected for one
-// of its packages and will_not_fix for another); a scope that does not apply blocks the
+// EDR-VEX-02 D18 as amended by D26: when the vendor says not_affected for one package of a
+// Finding and will_not_fix for another, only the accepted_risk is proposed; a scope that does not apply blocks the
 // accepted_risk raise exactly as it blocks the not_affected one.
-func TestReactToEnrichment_NoFixAndNotAffectedMayBothPropose(t *testing.T) {
+func TestReactToEnrichment_NoFixOutweighsAPartialNotAffected(t *testing.T) {
 	repo := newRepo()
 	f := withComponent(t, "fnd-1", "rel-1", "fl-1", "CVE-2026-1", "pkg:rpm/rocky/libtiff@4.0.9-38.el8_10", "libtiff")
 	if _, err := f.AbsorbComponent(domain.MatchedComponent{PURL: "pkg:rpm/rocky/compat-libtiff3@3.9.4-16.el8_10", Name: "compat-libtiff3", Version: "3.9.4-16.el8_10"}); err != nil {
@@ -711,19 +711,15 @@ func TestReactToEnrichment_NoFixAndNotAffectedMayBothPropose(t *testing.T) {
 		t.Fatal(err)
 	}
 	ps := repo.byID["fnd-1"].Proposals()
-	if len(ps) != 2 {
-		t.Fatalf("proposals = %+v, want a not_affected and an accepted_risk", ps)
-	}
-	stances := map[domain.Stance]bool{ps[0].Stance(): true, ps[1].Stance(): true}
-	if !stances[domain.StanceNotAffected] || !stances[domain.StanceAcceptedRisk] {
-		t.Fatalf("stances = %v", stances)
+	if len(ps) != 1 || ps[0].Stance() != domain.StanceAcceptedRisk {
+		t.Fatalf("proposals = %+v, want the accepted_risk alone", ps)
 	}
 	// Re-delivery raises nothing new.
 	if err := s.ReactToEnrichment(context.Background(), sig); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(repo.byID["fnd-1"].Proposals()); n != 2 {
-		t.Fatalf("after re-delivery proposals = %d, want 2", n)
+	if n := len(repo.byID["fnd-1"].Proposals()); n != 1 {
+		t.Fatalf("after re-delivery proposals = %d, want 1", n)
 	}
 	// Scope that does not apply: nothing.
 	repo2 := newRepo()

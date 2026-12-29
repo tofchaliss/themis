@@ -3,26 +3,149 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/themis-project/themis/internal/intelligence/adapters/engine"
+	"github.com/themis-project/themis/internal/intelligence/adapters/provider"
+	"github.com/themis-project/themis/internal/intelligence/adapters/store"
 	"github.com/themis-project/themis/internal/intelligence/app"
 	"github.com/themis-project/themis/internal/intelligence/domain"
 )
 
-// The scoring logic is unit-tested without a live model (D-Δ4a-6): a produced/valid/honest
-// outcome passes; a contract failure fails.
-func TestScorePass(t *testing.T) {
-	pass := []string{app.ReasonOK, app.ReasonInsufficient, app.ReasonNoGrounding, app.ReasonBudgetExhausted}
-	fail := []string{app.ReasonSchemaInvalid, app.ReasonBusinessInvalid, app.ReasonProviderError, app.ReasonUnknownCap}
-	for _, r := range pass {
-		if !scorePass(app.Outcome{Reason: r}) {
-			t.Errorf("reason %q must PASS", r)
+// A model is replayed through the real Gateway and prompt with a canned reply, so these prove the
+// whole scoring path without a live model. The rule itself is tested in app (TestScoreEval).
+func replayWith(t *testing.T, prov app.Provider, golden ...store.GoldenEntry) summary {
+	t.Helper()
+	pr, err := engine.NewPromptRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	llm := engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil))
+	results := make([]entryResult, 0, len(golden))
+	for _, g := range golden {
+		r, err := replay(context.Background(), g, pr, llm, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, r)
+	}
+	return summarize(results)
+}
+
+func goldenFinding(t *testing.T, expected string) store.GoldenEntry {
+	t.Helper()
+	ac, err := json.Marshal(domain.AssembledContext{
+		Projection: domain.FindingAssessment{
+			Finding:   domain.FindingView{ID: "F1", ReleaseID: "R1", FaultlineID: "FL1", CVE: "CVE-2026-1", Components: []string{"pkg:rpm/alpha@1.0"}},
+			Knowledge: domain.FaultlineView{ID: "FL1", CVE: "CVE-2026-1", FixedVersions: []string{"1.1"}},
+		},
+		Precedents: []domain.PrecedentPosition{{ReleaseID: "R0", Stance: "affected", Rationale: "frozen precedent"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.GoldenEntry{ID: "g", Capability: "recommend_position", ContextJSON: ac, ExpectedJSON: []byte(expected)}
+}
+
+func reply(stance string) string {
+	return `{"finding_id":"F1","recommended_stance":"` + stance + `","confidence":0.5,"evidence":[{"kind":"cve","ref":"CVE-2026-1"}],"reasoning":"r"}`
+}
+
+// The defect this guards: a model that never helps used to pass every case.
+func TestEvalTellsAGoodModelFromAUselessOne(t *testing.T) {
+	golden := []store.GoldenEntry{
+		goldenFinding(t, `{"reason":"ok","stance":"affected"}`),
+		goldenFinding(t, `{"reason":"ok","stance":"affected"}`),
+		goldenFinding(t, `{"reason":"insufficient"}`),
+		goldenFinding(t, `{"reason":"ok","decline_class":""}`), // promoted before stances were recorded
+	}
+	for stance, want := range map[string]summary{
+		"insufficient": {Passed: 1, Scored: 4, AlwaysDecline: 1},
+		"not_affected": {Passed: 0, Scored: 3, Unscored: 1, AlwaysDecline: 1},
+		"affected":     {Passed: 2, Scored: 3, Unscored: 1, AlwaysDecline: 1},
+	} {
+		if got := replayWith(t, provider.NewFakeProvider(reply(stance)), golden...); got != want {
+			t.Errorf("always %q: got %+v, want %+v", stance, got, want)
 		}
 	}
-	for _, r := range fail {
-		if scorePass(app.Outcome{Reason: r}) {
-			t.Errorf("reason %q must FAIL", r)
+}
+
+// slowProvider answers only after the deadline it is given.
+type slowProvider struct{ *provider.FakeProvider }
+
+func (slowProvider) Complete(ctx context.Context, _ app.CompletionRequest) (app.CompletionResult, error) {
+	<-ctx.Done()
+	return app.CompletionResult{}, ctx.Err()
+}
+
+// A case that does not pass says why: the model's reasoning, or the deadline that ended it.
+func TestReplayExplainsAFailure(t *testing.T) {
+	pr, err := engine.NewPromptRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := goldenFinding(t, `{"reason":"ok","stance":"not_affected"}`)
+	for want, prov := range map[string]app.Provider{
+		"model: r":                   provider.NewFakeProvider(reply("affected")),
+		"did not answer within 20ms": slowProvider{provider.NewFakeProvider("")},
+	} {
+		res, err := replay(context.Background(), g, pr, engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil)), 20*time.Millisecond)
+		if err != nil || res.Pass || !strings.Contains(res.Why, want) {
+			t.Errorf("why = %q (err %v), want it to contain %q", res.Why, err, want)
 		}
+	}
+}
+
+func TestLLMTimeout(t *testing.T) {
+	for in, want := range map[string]time.Duration{"": time.Minute, "300s": 5 * time.Minute, "300": 0, "-1s": 0} {
+		t.Setenv("THEMIS_LLM_TIMEOUT", in)
+		if got, err := llmTimeout(); got != want || (err != nil) != (want == 0) {
+			t.Errorf("%q: got %v, %v", in, got, err)
+		}
+	}
+}
+
+func TestMatchingIgnoresCase(t *testing.T) {
+	got := matching([]store.GoldenEntry{{Label: "PyYAML: a"}, {Label: "perl: b"}}, "pyyaml")
+	if len(got) != 1 || got[0].Label != "PyYAML: a" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+type promptSpy struct {
+	*provider.FakeProvider
+	prompt string
+}
+
+func (p *promptSpy) Complete(ctx context.Context, req app.CompletionRequest) (app.CompletionResult, error) {
+	p.prompt = req.Prompt
+	return p.FakeProvider.Complete(ctx, req)
+}
+
+// The replayed prompt carries the precedents the recorded answer was given.
+func TestReplayKeepsFrozenPrecedents(t *testing.T) {
+	spy := &promptSpy{FakeProvider: provider.NewFakeProvider(reply("affected"))}
+	replayWith(t, spy, goldenFinding(t, `{"reason":"ok","stance":"affected"}`))
+	if !strings.Contains(spy.prompt, "frozen precedent") {
+		t.Errorf("the replayed prompt lost its precedents:\n%s", spy.prompt)
+	}
+}
+
+func TestReplayReportsUnusableEntries(t *testing.T) {
+	bad := goldenFinding(t, `[]`)
+	if got := replayWith(t, provider.NewFakeProvider(reply("affected")), bad); got != (summary{Unscored: 1}) {
+		t.Errorf("unreadable expectation: %+v", got)
+	}
+	noCtx := goldenFinding(t, `{"reason":"ok","stance":"affected"}`)
+	noCtx.ContextJSON = []byte("{")
+	unknown := goldenFinding(t, `{"reason":"ok"}`)
+	unknown.Capability = "gone"
+	if got := replayWith(t, provider.NewFakeProvider(reply("affected")), noCtx, unknown); got != (summary{Scored: 2}) {
+		t.Errorf("unreplayable entries: %+v", got)
 	}
 }
 

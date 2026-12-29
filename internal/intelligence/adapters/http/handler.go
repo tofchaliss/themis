@@ -39,11 +39,17 @@ type PrecedentRetriever interface {
 	RetrieveForFinding(ctx context.Context, findingID string, topK int, includeSameRelease bool) ([]domain.PrecedentPosition, error)
 }
 
+// Monitor builds the AI health report (*app.MonitoringService satisfies it).
+type Monitor interface {
+	Report(ctx context.Context, days int) (app.MonitoringReport, error)
+}
+
 // Handler serves the reactive invoke API and logs execution telemetry.
 type Handler struct {
 	invoker    Invoker
 	precedents PrecedentRetriever
 	redactor   app.Redactor
+	monitor    Monitor
 	logger     *observability.Logger
 }
 
@@ -62,6 +68,13 @@ func NewHandler(inv Invoker, logger *observability.Logger) *Handler {
 // reads as "we looked and found nothing".
 func (h *Handler) WithPrecedents(p PrecedentRetriever, r app.Redactor) *Handler {
 	h.precedents, h.redactor = p, r
+	return h
+}
+
+// WithMonitor enables GET /monitoring. Left unset, the route answers 404: a node without a
+// database keeps no log to report on.
+func (h *Handler) WithMonitor(m Monitor) *Handler {
+	h.monitor = m
 	return h
 }
 
@@ -239,7 +252,22 @@ func (h *Handler) logTelemetry(oc app.Outcome) {
 	if oc.DeclineClass != "" {
 		fields = append(fields, observability.String("decline_class", oc.DeclineClass))
 	}
-	h.logger.Info("capability invoked", fields...)
+	if oc.PromptTokens > 0 {
+		fields = append(fields, observability.Int("prompt_tokens", oc.PromptTokens))
+	}
+	if oc.PromptCut {
+		h.logger.Warn("AI question was cut by the model server; the answer was refused", fields...)
+	} else {
+		h.logger.Info("capability invoked", fields...)
+	}
+	model := oc.Model
+	if model == "" && oc.Reason == app.ReasonProviderError {
+		model = "unanswered" // a timeout is the slowest call of all; it must not vanish from the speed
+	}
+	observability.Default().RecordAICall(observability.AICall{
+		Capability: oc.CapabilityID, Model: model, Duration: oc.Duration,
+		PromptTokens: oc.PromptTokens, OutputTokens: oc.OutputTokens, PromptCut: oc.PromptCut,
+	})
 	// Counted by terminal reason. This is the metric that would have made TRUST-6 a dashboard
 	// question rather than a log investigation: "what fraction of invocations are refused, and
 	// for which reason" is a rate, and rates do not come from log lines.

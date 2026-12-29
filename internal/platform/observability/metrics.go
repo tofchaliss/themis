@@ -33,6 +33,9 @@ type Metrics struct {
 	feedRecords   *prometheus.CounterVec
 	aiInvocations *prometheus.CounterVec
 	aiDeclines    *prometheus.CounterVec
+	aiDuration    *prometheus.HistogramVec
+	aiTokens      *prometheus.CounterVec
+	aiPromptCuts  *prometheus.CounterVec
 	httpRequests  *prometheus.CounterVec
 	httpDuration  *prometheus.HistogramVec
 	psirtQueue    *prometheus.GaugeVec
@@ -71,6 +74,20 @@ func NewMetrics(service string) *Metrics {
 			Name: "themis_ai_declines_total",
 			Help: "Honest insufficient outcomes by capability, decline class (thin_grounding | model_undetermined), and model tier.",
 		}, []string{"capability", "class", "tier"}),
+		// Its own buckets: a local model takes seconds to minutes, and DefBuckets stop at 10s.
+		aiDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "themis_ai_invocation_duration_seconds",
+			Help:    "Time one Intelligence invocation took, by capability and model, retries included.",
+			Buckets: []float64{1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600},
+		}, []string{"capability", "model"}),
+		aiTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "themis_ai_tokens_total",
+			Help: "Tokens the model used, by capability, model and kind (prompt = read on the last call, output = written).",
+		}, []string{"capability", "model", "kind"}),
+		aiPromptCuts: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "themis_ai_prompt_cut_total",
+			Help: "Invocations refused because the model server read only part of the question.",
+		}, []string{"capability", "model"}),
 		httpRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "themis_http_requests_total",
 			Help: "HTTP requests by method, route and status class.",
@@ -87,7 +104,7 @@ func NewMetrics(service string) *Metrics {
 			Help: "PSIRT records waiting for enrichment after the last pass, by state (pending = no answer yet, recheck = answered and still lacking, failing = waiting and the last lookup failed).",
 		}, []string{"state"}),
 	}
-	factory.MustRegister(m.feedPolls, m.feedRecords, m.aiInvocations, m.aiDeclines, m.httpRequests, m.httpDuration, m.psirtQueue)
+	factory.MustRegister(m.feedPolls, m.feedRecords, m.aiInvocations, m.aiDeclines, m.aiDuration, m.aiTokens, m.aiPromptCuts, m.httpRequests, m.httpDuration, m.psirtQueue)
 	return m
 }
 
@@ -152,6 +169,33 @@ func (m *Metrics) RecordAIDecline(capability, class, tier string) {
 		tier = "none"
 	}
 	m.aiDeclines.WithLabelValues(capability, class, tier).Inc()
+}
+
+// AICall is what one model-backed invocation measured.
+type AICall struct {
+	Capability   string
+	Model        string
+	Duration     time.Duration
+	PromptTokens int
+	OutputTokens int
+	PromptCut    bool
+}
+
+// RecordAICall records the speed and cost of an invocation that reached a model. One that did
+// not has no model name and is skipped: its near-zero time would hide a slow model. The cut
+// counter is created at 0, so an alert on its increase sees the first cut.
+func (m *Metrics) RecordAICall(c AICall) {
+	if m == nil || c.Model == "" {
+		return
+	}
+	m.aiDuration.WithLabelValues(c.Capability, c.Model).Observe(c.Duration.Seconds())
+	m.aiTokens.WithLabelValues(c.Capability, c.Model, "prompt").Add(float64(c.PromptTokens))
+	m.aiTokens.WithLabelValues(c.Capability, c.Model, "output").Add(float64(c.OutputTokens))
+	cut := 0.0
+	if c.PromptCut {
+		cut = 1
+	}
+	m.aiPromptCuts.WithLabelValues(c.Capability, c.Model).Add(cut)
 }
 
 // PSIRT enrichment queue states, the labels of themis_psirt_enrichment_queue.

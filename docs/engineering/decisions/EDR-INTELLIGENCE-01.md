@@ -1080,6 +1080,24 @@ accept/reject of the AI's proposal, harvested free from the pipeline (noisy, Dec
   single correct answer to diff against. "Eval green" for an Information capability means "it stayed grounded
   and well-formed", never "it was a good explanation". Stated so nobody reads more into the score.
 
+**Realization note (2026-12-27) — the score compares with the expected answer (AI-EVAL-1).** As shipped, the
+eval read only the terminal reason and passed every decline. `expected_json` was stored and never read, so a
+model that declined every case scored 100%, and so did one that proposed the wrong stance every time. Now:
+
+- A Decision case passes when the replayed stance is the expected one, or when it declines and a decline was
+  expected. The expected answer is the logged one, or what the promoting human states with `--expect`. That is
+  one flag at promotion, not the deferred labeling workflow. A run that ended in a failure is promoted only
+  with `--expect`, because "fail the same way again" is not an expectation.
+- `no_subject` still passes (EDR-ATTRIBUTION-01 D12). An invocation that captured no grounding is refused at
+  promotion, because replaying it asks no model anything.
+- An entry promoted before this change holds no stance. It fails when the model declines, and is `UNSCORED`,
+  never a pass, when the model answers.
+- The report states what an always-declining model would pass on the same set. If that number is close to the
+  total, the golden set needs more cases with a real answer.
+- The replay hands the Gateway the entry's frozen precedents. They were captured and then dropped, so the
+  replayed prompt held less grounding than the recorded answer had.
+- Reports stored before 2026-12-27 used the old rule. Do not compare their pass counts with later ones.
+
 ### D-Δ4a-3 — Prompts stay in-code; the registry records a content-hash VERSION (attribution, not serving)
 
 Prompts remain `go:embed` — reviewed, CI-gated, shipped with the binary. The registry stores a content hash +
