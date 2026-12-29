@@ -223,9 +223,10 @@ One row per CVE, most urgent first.
 | CVE | The id, with the exploit band and signals (KEV, public exploit). |
 | Original severity | The source's CVSS rating. |
 | Expert severity | The Themis score for this release. "prov." means provisional. |
-| Package | The package, and how many more. |
 | Decision | Open, the decision, or "cleared, vendor fix". |
-| Fix | The fixed version, when a source published one. |
+| Package | The package, and how many more. |
+| Installed | The version installed in the release, beside the fixed version. "+N": more versions are installed (hover to see them). |
+| Fixed version | The fixed version of that package, when a source published one. |
 | Next SLA | The due date. Red when breached. |
 
 What you can do:

@@ -1,6 +1,6 @@
 // One row per CVE and release across many releases: the Estate risk list (EDR-GUI-02 D16) and a
 // project group's severity list (D17) show the same table. A row opens the read-only drawer.
-import { BandBadge, ExpertSeverity, FixCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, allCarriersCleared, packageSummary, priorityTitle } from "@/components/finding-bits";
+import { BandBadge, ExpertSeverity, FixCell, InstalledCell, OriginalSeverity, PackageCell, SlaCell, StanceBadge, allCarriersCleared, packageSummary, priorityTitle } from "@/components/finding-bits";
 import type { PostureEntry } from "@/lib/queries";
 import { releaseHash } from "@/lib/router";
 
@@ -31,9 +31,10 @@ export function EstateFindingTable({ rows, where, onOpen }: { rows: PostureEntry
           <th className="py-2 pr-3 font-medium" title="Themis's CVSS score after the assessment">
             Expert severity
           </th>
-          <th className="py-2 pr-3 font-medium">Package</th>
           <th className="py-2 pr-3 font-medium">Decision</th>
-          <th className="py-2 pr-3 font-medium">Fix</th>
+          <th className="py-2 pr-3 font-medium">Package</th>
+          <th className="py-2 pr-3 font-medium">Installed</th>
+          <th className="py-2 pr-3 font-medium">Fixed version</th>
           <th className="py-2 pr-3 font-medium">Next SLA</th>
         </tr>
       </thead>
@@ -68,10 +69,13 @@ export function EstateFindingTable({ rows, where, onOpen }: { rows: PostureEntry
               <ExpertSeverity entry={f} />
             </td>
             <td className="py-2 pr-3">
+              <StanceBadge stance={f.stance} decided={f.has_position} cleared={allCarriersCleared(f)} />
+            </td>
+            <td className="py-2 pr-3">
               <PackageCell components={f.components} />
             </td>
             <td className="py-2 pr-3">
-              <StanceBadge stance={f.stance} decided={f.has_position} cleared={allCarriersCleared(f)} />
+              <InstalledCell components={f.components} />
             </td>
             <td className="py-2 pr-3">
               <FixCell entry={f} />

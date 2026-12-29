@@ -490,6 +490,11 @@ Same day, owner ask: the tag filter and the "Show projects" grouping moved from 
 above the columns into the Projects card, in small type; their explanations moved to tooltips.
 2026-12-23, owner ask: the SBOM manager's upload fields (Product, Project, Release, Kind,
 Document, Scan date) stack in one short column instead of a three-wide grid.
+2026-12-29, owner ask: every CVE list (Estate findings, Release CVEs and their Affected releases
+dropdown, the finding table) shows **Installed** right beside **Fixed version** (was "Fix"); the
+Decision column moved before Package so the two versions sit together. Installed is the shown
+component's version (first carrier, else first component; "+N" when more versions are
+installed); Fixed version puts the fix for that same package first. GUI only, no API change.
 VM check: pull, build, restart `themis@dashboard`, look at Estate.
 
 ## Visual reference
