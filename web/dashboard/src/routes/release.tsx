@@ -19,6 +19,7 @@ import {
   BandBadge,
   ExpertSeverity,
   FixCell,
+  InstalledCell,
   OriginalSeverity,
   PackageCell,
   SlaCell,
@@ -94,7 +95,8 @@ function ReleasesDropdown({ entry, releaseId }: { entry: PostureEntry; releaseId
           <th className="py-1.5 pr-3 font-medium">Original severity</th>
           <th className="py-1.5 pr-3 font-medium">Expert severity</th>
           <th className="py-1.5 pr-3 font-medium">Package</th>
-          <th className="py-1.5 pr-3 font-medium">Fix</th>
+          <th className="py-1.5 pr-3 font-medium">Installed</th>
+          <th className="py-1.5 pr-3 font-medium">Fixed version</th>
           <th className="py-1.5 pr-3 font-medium">Next SLA</th>
         </tr>
       </thead>
@@ -125,6 +127,9 @@ function ReleasesDropdown({ entry, releaseId }: { entry: PostureEntry; releaseId
             </td>
             <td className="py-1.5 pr-3">
               <PackageCell components={r.entry.components} />
+            </td>
+            <td className="py-1.5 pr-3">
+              <InstalledCell components={r.entry.components} />
             </td>
             <td className="py-1.5 pr-3">
               <FixCell entry={r.entry} />
@@ -334,9 +339,10 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                       <th className="py-2 pr-3 font-medium" title="Themis's CVSS score after the assessment">
                         Expert severity
                       </th>
-                      <th className="py-2 pr-3 font-medium">Package</th>
                       <th className="py-2 pr-3 font-medium">Decision</th>
-                      <th className="py-2 pr-3 font-medium">Fix</th>
+                      <th className="py-2 pr-3 font-medium">Package</th>
+                      <th className="py-2 pr-3 font-medium">Installed</th>
+                      <th className="py-2 pr-3 font-medium">Fixed version</th>
                       <th className="py-2 pr-3 font-medium">Next SLA</th>
                     </tr>
                   </thead>
@@ -386,10 +392,13 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                               <ExpertSeverity entry={p} />
                             </td>
                             <td className="py-2 pr-3">
+                              <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
+                            </td>
+                            <td className="py-2 pr-3">
                               <PackageCell components={p.components} />
                             </td>
                             <td className="py-2 pr-3">
-                              <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
+                              <InstalledCell components={p.components} />
                             </td>
                             <td className="py-2 pr-3">
                               <FixCell entry={p} />
@@ -400,7 +409,7 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                           </tr>
                           {isOpen && (
                             <tr className="border-b border-line bg-page/60">
-                              <td colSpan={9}>
+                              <td colSpan={10}>
                                 <ReleasesDropdown entry={p} releaseId={id} />
                               </td>
                             </tr>

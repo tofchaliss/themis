@@ -218,6 +218,29 @@ export function packageSummary(components?: Component[]): {
   return { name: first, more: Math.max(0, cs.length - 1) };
 }
 
+/** The component the row shows: the first carrier, else the first one (same pick as packageSummary). */
+export function shownComponent(components?: Component[]): Component | undefined {
+  const cs = components ?? [];
+  return cs.find((c) => c.claim_class !== "scope") ?? cs[0];
+}
+
+/** Owner ask 2026-12-29: the installed version sits beside the fixed version. */
+export function InstalledCell({ components }: { components?: Component[] }) {
+  const c = shownComponent(components);
+  const versions = new Set((components ?? []).map((x) => x.version).filter(Boolean));
+  if (!c?.version) return <span className="text-muted">—</span>;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className="font-mono text-xs">{c.version}</span>
+      {versions.size > 1 && (
+        <Badge tone="info" title={[...versions].join(", ")}>
+          +{versions.size - 1}
+        </Badge>
+      )}
+    </span>
+  );
+}
+
 export function PackageCell({ components }: { components?: Component[] }) {
   const { name, more } = packageSummary(components);
   if (!name) return <span className="text-muted">—</span>;
@@ -232,9 +255,12 @@ export function PackageCell({ components }: { components?: Component[] }) {
 export function FixCell({ entry }: { entry: PostureEntry }) {
   const fixes = entry.fixes ?? [];
   if (!fixes.length) return <span className="text-muted">none attributed</span>;
+  // The fix for the package the row shows comes first, so it sits beside its installed version.
+  const name = shownComponent(entry.components)?.name;
+  const first = fixes.find((f) => !!name && f.package === name) ?? fixes[0];
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="font-mono text-xs">{fixes[0]?.version}</span>
+      <span className="font-mono text-xs">{first?.version}</span>
       {fixes.length > 1 && <Badge tone="info">+{fixes.length - 1}</Badge>}
     </span>
   );
