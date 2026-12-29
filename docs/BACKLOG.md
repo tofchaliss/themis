@@ -1427,6 +1427,13 @@ three angles, and two of them proposed fixes that would not have worked.
   - [x] **AI-ASKAGAIN-1** (owner, 2026-12-28): the decision page hid the ask button while an AI
     proposal waited, so an answer from before an update could only be replaced by rejecting it
     first. The button now stays, and the page says when the answer was given.
+  - [ ] **AI-RAG-1** (opened 2026-12-29, measurement only): nothing scored the past-decision
+    search on real decisions; `make e2e-embed` uses 12 made-up findings. `intelligence-eval
+    search` now asks the production search about every indexed decision and counts how often a
+    decision on the SAME CVE is returned. Read from the code: CVEs with the same packages and
+    severity have identical search text, so the tie-break picks among them, and the exact-CVE
+    lookup runs only when the similarity search returns nothing. Open: the estate baseline, then
+    one retrieval change at a time, kept only if this score rises and the answer eval does not fall.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.
