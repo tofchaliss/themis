@@ -415,6 +415,7 @@ OpenVEX / CSAF out.
   declines, cut questions and tokens per prompt version, and how often a person accepted what the
   AI proposed (the invocation log joined to Governance's proposals by Finding, stance and time).
   Limits are env settings; exit 1 on a warning. `PGBASE=… ./scripts/ai-monitor.sh [DAYS]`.
+  The GUI's Settings, AI health page shows the same numbers over Intelligence's `GET /monitoring`.
 - `scripts/match-census.sh` — **read-only census of the match table for the SHAPE of a false-positive
   class** (KN-GO-1 taught this: one Go component spelled `go1.27.1` opened 165 CVEs, 155 false, and
   the shape was visible all along). Four signs: fan-out per component, purl-version vs

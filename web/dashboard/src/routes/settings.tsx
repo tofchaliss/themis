@@ -1,5 +1,5 @@
 // Settings (GUI clean-up 2026-12-08): one place for what sets Themis up rather than what it
-// shows. The General page states the running build; Feeds, Rebuild policy and Admin are the
+// shows. The General page states the running build; Feeds, AI health, Rebuild policy and Admin are the
 // screens they always were, reached from the tabs at the top of every Settings page.
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,11 +8,12 @@ import type { BuildInfo } from "@/lib/api";
 import { useWhoAmI } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-export const SETTINGS_VIEWS = ["settings", "feeds", "rebuild-policy", "psirt-aliases", "admin"] as const;
+export const SETTINGS_VIEWS = ["settings", "feeds", "ai-health", "rebuild-policy", "psirt-aliases", "admin"] as const;
 
 const TABS: { id: (typeof SETTINGS_VIEWS)[number]; label: string; hash: string; adminOnly?: boolean }[] = [
   { id: "settings", label: "General", hash: "#/settings" },
   { id: "feeds", label: "Feeds", hash: "#/feeds" },
+  { id: "ai-health", label: "AI health", hash: "#/ai-health" },
   { id: "rebuild-policy", label: "Rebuild policy", hash: "#/rebuild-policy" },
   { id: "psirt-aliases", label: "PSIRT aliases", hash: "#/psirt-aliases", adminOnly: true },
   { id: "admin", label: "Admin", hash: "#/admin", adminOnly: true },

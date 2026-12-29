@@ -58,7 +58,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Where are the settings?",
-    a: "The gear at the bottom of the left menu. It shows the running version, the feeds, the rebuild policy, and (for an admin) the Admin page.",
+    a: "The gear at the bottom of the left menu. It shows the running version, the feeds, how the AI is doing, the rebuild policy, and (for an admin) the Admin page.",
   },
 ];
 

@@ -39,11 +39,17 @@ type PrecedentRetriever interface {
 	RetrieveForFinding(ctx context.Context, findingID string, topK int, includeSameRelease bool) ([]domain.PrecedentPosition, error)
 }
 
+// Monitor builds the AI health report (*app.MonitoringService satisfies it).
+type Monitor interface {
+	Report(ctx context.Context, days int) (app.MonitoringReport, error)
+}
+
 // Handler serves the reactive invoke API and logs execution telemetry.
 type Handler struct {
 	invoker    Invoker
 	precedents PrecedentRetriever
 	redactor   app.Redactor
+	monitor    Monitor
 	logger     *observability.Logger
 }
 
@@ -62,6 +68,13 @@ func NewHandler(inv Invoker, logger *observability.Logger) *Handler {
 // reads as "we looked and found nothing".
 func (h *Handler) WithPrecedents(p PrecedentRetriever, r app.Redactor) *Handler {
 	h.precedents, h.redactor = p, r
+	return h
+}
+
+// WithMonitor enables GET /monitoring. Left unset, the route answers 404: a node without a
+// database keeps no log to report on.
+func (h *Handler) WithMonitor(m Monitor) *Handler {
+	h.monitor = m
 	return h
 }
 

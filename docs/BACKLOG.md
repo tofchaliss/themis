@@ -1458,8 +1458,11 @@ three angles, and two of them proposed fixes that would not have worked.
     subject; migration 000006), exposed on `/metrics` (`themis_ai_invocation_duration_seconds`,
     `themis_ai_tokens_total`, `themis_ai_prompt_cut_total`) and reported by
     `scripts/ai-monitor.sh`, which joins it to what a person decided: accepted and rejected per
-    prompt version, with limits that make it exit 1. Open: a page or dashboard for the same
-    numbers (owner to choose), and a run on a schedule so a warning reaches someone.
+    prompt version, with limits that make it exit 1. The same numbers are on the GUI's
+    **Settings, AI health** page (owner's choice 2026-12-29), over `GET /monitoring` on the
+    Intelligence node; it reads the decisions from Governance per Finding (at most 200, newest
+    first, and says how many it could not read). Open: a run on a schedule so a warning reaches
+    someone, and adjusting the limits after two weeks of measuring.
   - [ ] **AI-ANSWER-3** (open, from the re-ask): a prompt rule does not hold the model's
     confidence down. If a ceiling is wanted it has to be a deterministic step after the
     answer, and that needs a rule for WHEN it applies that does not read the prose.
