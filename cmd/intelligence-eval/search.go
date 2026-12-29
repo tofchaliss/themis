@@ -32,7 +32,12 @@ func searchEval(ctx context.Context, st *store.Store, args []string) error {
 	k := fs.Int("k", defK, "how many past decisions the search may return")
 	worst := fs.Int("worst", 15, "how many of the worst CVEs to list")
 	open := fs.Int("open", 0, "instead, measure what the search shows for this many CVEs that are still open")
+	minFlag := fs.String("min", os.Getenv(minScoreEnv), minScoreUsage)
 	_ = fs.Parse(args)
+	minScore, err := parseMinScore(*minFlag)
+	if err != nil {
+		return err
+	}
 	if *k < 1 {
 		return errors.New("--k must be at least 1")
 	}
@@ -46,20 +51,45 @@ func searchEval(ctx context.Context, st *store.Store, args []string) error {
 		return nil
 	}
 	if *open > 0 {
-		return openEval(ctx, records, *open, *k)
+		return openEval(ctx, records, *open, *k, minScore)
 	}
 	var cmp *countedComparisons
 	if u := os.Getenv("THEMIS_GOVERNANCE_URL"); u != "" {
 		client := readapi.NewAssessmentClient(u, &http.Client{Timeout: 30 * time.Second}).WithAPIKey(os.Getenv("THEMIS_API_KEY"))
 		cmp = &countedComparisons{next: client, seen: map[[2]string]comparison{}}
 	}
-	printSearch(os.Stdout, measureIndex(ctx, records, cmp, *k), cmp, *k, *worst)
+	printMinScore(os.Stdout, minScore)
+	printSearch(os.Stdout, measureIndex(ctx, records, cmp, *k, minScore), cmp, *k, *worst)
 	return nil
+}
+
+const (
+	minScoreEnv   = "THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE"
+	minScoreUsage = "least similarity a past decision on another CVE needs (between 0 and 1; 0 = none)"
+)
+
+// parseMinScore refuses what the node would silently read as "no minimum": a typo here would
+// otherwise be measured as the setting.
+func parseMinScore(v string) (float64, error) {
+	if v == "" {
+		return 0, nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 || f >= 1 {
+		return 0, fmt.Errorf("the minimum similarity %q is not a number from 0 up to 1, such as 0.95", v)
+	}
+	return f, nil
+}
+
+func printMinScore(w io.Writer, minScore float64) {
+	if minScore > 0 {
+		_, _ = fmt.Fprintf(w, "\nMinimum similarity: %g (the same CVE is always kept)\n", minScore)
+	}
 }
 
 // measureIndex runs the production PrecedentService over an index loaded from records, so a change
 // to how the service retrieves or ranks shows up in the score.
-func measureIndex(ctx context.Context, records []store.EmbeddingRecord, cmp *countedComparisons, k int) app.SearchReport {
+func measureIndex(ctx context.Context, records []store.EmbeddingRecord, cmp *countedComparisons, k int, minScore float64) app.SearchReport {
 	idx := index.NewMemory()
 	idx.Load(records)
 	stored := make(storedVectors, len(records))
@@ -71,7 +101,7 @@ func measureIndex(ctx context.Context, records []store.EmbeddingRecord, cmp *cou
 			CVE: r.CVE, Component: r.Component, Stance: r.Stance, TextHash: r.TextHash,
 		})
 	}
-	svc := app.NewPrecedentService(stored, idx, indexedPositions(records), k)
+	svc := app.NewPrecedentService(stored, idx, indexedPositions(records), k).WithMinScore(minScore)
 	if cmp != nil {
 		svc = svc.WithComparisons(cmp)
 	}
@@ -79,7 +109,7 @@ func measureIndex(ctx context.Context, records []store.EmbeddingRecord, cmp *cou
 		// The Finding id stands in for the subject text: storedVectors answers it with the vector
 		// the live node embedded from the real text.
 		return svc.Retrieve(ctx, app.PrecedentQuery{
-			Components: []string{d.FindingID}, FaultlineID: d.FaultlineID, ReleaseID: d.ReleaseID, TopK: k,
+			Components: []string{d.FindingID}, CVE: d.CVE, FaultlineID: d.FaultlineID, ReleaseID: d.ReleaseID, TopK: k,
 		})
 	})
 }

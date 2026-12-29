@@ -192,7 +192,7 @@ func (s *AutonomousSweep) gather(ctx context.Context, res *SweepResult) ([]candi
 			if !ok {
 				precs = s.precedent.Retrieve(ctx, PrecedentQuery{
 					Severity: severityOf(e), Components: componentsOf(e),
-					FaultlineID: e.FaultlineID, ReleaseID: relID,
+					CVE: e.CVE, FaultlineID: e.FaultlineID, ReleaseID: relID,
 				})
 				best, ok = s.bestQualifyingPrecedent(precs)
 			}

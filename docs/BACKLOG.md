@@ -1436,8 +1436,12 @@ three angles, and two of them proposed fixes that would not have worked.
     decisions on 17 CVEs; the same CVE was in the top 5 for 63 of 63 and first for 61, and no
     two CVEs shared a search text. So "same CVE first" is not needed on this data. Next suspect:
     the search has no minimum similarity, so an undecided CVE is always shown five decisions,
-    related or not. `search --open N` measures that. Open: its estate numbers, then one retrieval
-    change at a time, kept only if the score rises and the answer eval does not fall.
+    related or not. `search --open N` measures that. **Estate 2026-12-29,
+    100 of 1461 open CVEs:** 443 of the 500 decisions shown shared no package, and 81 CVEs were
+    shown nothing else. A minimum of 0.95 removed all 443 and kept 54 of 57 related ones; 0.75
+    removed 15. `THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE` adds that minimum, off by default. Set
+    it on the estate only if the answer eval does not fall (`run --min 0` against
+    `run --min 0.95`). "Shares a package" is a stand-in for relevance, not a person's judgement.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.

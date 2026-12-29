@@ -21,12 +21,12 @@ import (
 )
 
 // searchCutoffs are the minimum similarities the report tries.
-var searchCutoffs = []float64{0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95}
+var searchCutoffs = []float64{0.80, 0.85, 0.90, 0.92, 0.93, 0.94, 0.95, 0.96, 0.97, 0.98}
 
 // openEval measures what the search shows for up to n CVEs that are still open. It reads
 // Governance and calls the embedding model once per CVE; it calls no language model and writes
 // nothing.
-func openEval(ctx context.Context, records []store.EmbeddingRecord, n, k int) error {
+func openEval(ctx context.Context, records []store.EmbeddingRecord, n, k int, minScore float64) error {
 	gov := os.Getenv("THEMIS_GOVERNANCE_URL")
 	if gov == "" {
 		return errors.New("--open needs THEMIS_GOVERNANCE_URL")
@@ -36,10 +36,11 @@ func openEval(ctx context.Context, records []store.EmbeddingRecord, n, k int) er
 	emb := embed.NewOllamaEmbedder(envDefault("THEMIS_OLLAMA_URL", "http://localhost:11434"),
 		envDefault("THEMIS_INTELLIGENCE_EMBED_MODEL", "nomic-embed-text"), hc).WithAPIKey(os.Getenv("THEMIS_LLM_API_KEY"))
 
-	run, err := measureOpen(ctx, records, reader, emb, n, k)
+	run, err := measureOpen(ctx, records, reader, emb, n, k, minScore)
 	if err != nil {
 		return err
 	}
+	printMinScore(os.Stdout, minScore)
 	printOpen(os.Stdout, run, k)
 	return nil
 }
@@ -54,7 +55,7 @@ type openRun struct {
 
 type decisionKey struct{ release, cve string }
 
-func measureOpen(ctx context.Context, records []store.EmbeddingRecord, reader app.ProjectionReader, emb app.Embedder, n, k int) (openRun, error) {
+func measureOpen(ctx context.Context, records []store.EmbeddingRecord, reader app.ProjectionReader, emb app.Embedder, n, k int, minScore float64) (openRun, error) {
 	var run openRun
 	seen := map[string]bool{}
 	components := map[decisionKey][]domain.PostureComponent{}
@@ -86,7 +87,7 @@ func measureOpen(ctx context.Context, records []store.EmbeddingRecord, reader ap
 	idx := index.NewMemory()
 	idx.Load(records)
 	strict := &strictEmbedder{next: emb}
-	svc := app.NewPrecedentService(strict, idx, indexedPositions(records), k).WithProjection(reader)
+	svc := app.NewPrecedentService(strict, idx, indexedPositions(records), k).WithProjection(reader).WithMinScore(minScore)
 	var shown [][]app.ShownDecision
 	for _, e := range spread(open, n) {
 		found, err := svc.RetrieveForFinding(ctx, e.FindingID, k, false)
