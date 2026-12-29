@@ -42,6 +42,7 @@ import {
   type EvidenceSummary,
 } from "@/lib/queries";
 import { releaseHash } from "@/lib/router";
+import { SbomOsLine } from "@/components/sbom-os";
 import { cn } from "@/lib/utils";
 
 const NEW = "__new__";
@@ -211,6 +212,9 @@ function EvidenceList({
         <b className="text-ink">{where}</b>{" "}
         <span className="font-mono text-xs text-muted">({releaseId})</span>
       </p>
+      <div className="mb-2 px-4">
+        <SbomOsLine releaseId={releaseId} />
+      </div>
       {ev.isPending ? (
         <Skeleton className="mx-4 h-16" />
       ) : ev.isError ? (
