@@ -973,6 +973,12 @@ THEMIS_DATABASE_DSN=<intelligence-dsn> THEMIS_GOVERNANCE_URL=http://localhost:80
 Without `THEMIS_GOVERNANCE_URL` the results are ranked without release similarity, and the report
 says so.
 
+`search --open 100` measures the other case: what is shown for CVEs nobody has decided. The search
+always returns its top 5, however unlike they are, so the report counts how many of them share no
+package with the finding, and what a minimum similarity would remove. It reads the findings of the
+releases in the index from Governance and calls the embedding model (`THEMIS_OLLAMA_URL`,
+`THEMIS_INTELLIGENCE_EMBED_MODEL`) once per CVE. It calls no language model and writes nothing.
+
 **Three honest limits, by design (D-Δ4a-2/4/6):**
 - **Information capabilities** (`plan_remediation`, `explain_vulnerability`, `compare_releases`)
   score **groundedness / well-formedness, NOT answer quality** — prose has no single correct
