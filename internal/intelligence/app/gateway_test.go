@@ -42,6 +42,7 @@ type engineReply struct {
 	err error
 	// tokens lets a test drive the D4 budget ledger; 0 falls back to the default cost below.
 	tokens int
+	cut    bool // the model server read only part of the prompt
 }
 
 func (e *fakeEngine) Kind() domain.EngineKind { return domain.EngineLLM }
@@ -62,7 +63,8 @@ func (e *fakeEngine) Execute(_ context.Context, in ExecInput) (EngineResult, err
 	if tokens == 0 {
 		tokens = 5
 	}
-	return EngineResult{Raw: r.raw, Provider: "fakeprov", Model: "fakemodel", TokensUsed: tokens}, nil
+	return EngineResult{Raw: r.raw, Provider: "fakeprov", Model: "fakemodel", TokensUsed: tokens,
+		PromptTokens: tokens - 1, OutputTokens: 1, PromptCut: r.cut}, nil
 }
 
 // fakeProjection stands in for Governance's FindingAssessment Domain Projection. The runtime
@@ -1270,5 +1272,58 @@ func TestInvokeDoesNotGateInformationWhenGroundingHasNoSubject(t *testing.T) {
 	}
 	if eng.calls == 0 {
 		t.Error("the model was not asked — the explanation is the answer that still has value here")
+	}
+}
+
+// AI-CTX-2: an answer to a question the model server cut is refused however well-formed it is,
+// and it is not asked again, because the same prompt would be cut the same way.
+func TestInvokeRefusesAnAnswerToACutQuestion(t *testing.T) {
+	rec := &recordingCapturer{}
+	eng := &fakeEngine{replies: []engineReply{{raw: okRaw, tokens: 2050, cut: true}}}
+	g, err := NewGateway(GatewayConfig{
+		Registry: domain.DefaultRegistry(), Projection: groundedProjection(), Prompt: fakePrompt{},
+		Engines: []Engine{eng}, Capturer: rec, BudgetTokens: 5000, BudgetWindow: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oc := g.Invoke(context.Background(), "recommend_position", domain.NewSelection(domain.SelectionFinding, "F1"), "c")
+	if oc.Produced || oc.Reason != ReasonProviderError || oc.DecidedBy != "guard:prompt-cut" || !oc.PromptCut {
+		t.Errorf("outcome = %+v", oc)
+	}
+	if !strings.Contains(oc.Detail, "read only 2049 tokens") || !strings.Contains(oc.Detail, "fakemodel") {
+		t.Errorf("detail must say what happened and which model: %q", oc.Detail)
+	}
+	if eng.calls != 1 {
+		t.Errorf("calls = %d, want no retry", eng.calls)
+	}
+	if left := g.budget.Remaining(time.Now()); left != 5000-2050 {
+		t.Errorf("budget left = %d; a cut call was still paid for", left)
+	}
+	if len(rec.got) != 1 || !rec.got[0].PromptCut || rec.got[0].Stance != "" {
+		t.Errorf("capture = %+v", rec.got)
+	}
+}
+
+// What monitoring reads must reach the capture: the subject, the cost and the model's answer.
+func TestInvokeCapturesWhatMonitoringReads(t *testing.T) {
+	rec := &recordingCapturer{}
+	at := time.Unix(0, 0)
+	g, err := NewGateway(GatewayConfig{
+		Registry: domain.DefaultRegistry(), Projection: groundedProjection(), Prompt: fakePrompt{},
+		Engines:  []Engine{&fakeEngine{replies: []engineReply{{raw: "{bad", tokens: 10}, {raw: okRaw, tokens: 20}}}},
+		Capturer: rec, Now: func() time.Time { at = at.Add(time.Second); return at },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Invoke(context.Background(), "recommend_position", domain.NewSelection(domain.SelectionFinding, "F1"), "c")
+	c := rec.got[0]
+	if c.SubjectID != "F1" || c.Stance != "affected" || c.Confidence != 0.8 || c.PromptCut {
+		t.Errorf("answer = %+v", c)
+	}
+	// The prompt size is the last call's; what was written adds up over the retry.
+	if c.PromptTokens != 19 || c.OutputTokens != 2 || c.InputBytes != len("PROMPT") || c.Duration <= 0 {
+		t.Errorf("cost = %+v", c)
 	}
 }

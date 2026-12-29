@@ -44,6 +44,14 @@ func (c *Capturer) Capture(ctx context.Context, rec app.CapturedInvocation) {
 		Reason:        rec.Reason,
 		DeclineClass:  rec.DeclineClass,
 		Tokens:        rec.Tokens,
+		SubjectID:     rec.SubjectID,
+		Duration:      rec.Duration,
+		InputBytes:    rec.InputBytes,
+		PromptTokens:  rec.PromptTokens,
+		OutputTokens:  rec.OutputTokens,
+		PromptCut:     rec.PromptCut,
+		Stance:        rec.Stance,
+		Confidence:    rec.Confidence,
 	})
 	if err != nil && c.logger != nil {
 		c.logger.Warn("Δ4a capture write failed (invocation unaffected)",

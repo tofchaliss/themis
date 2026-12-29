@@ -42,9 +42,12 @@ func (e *LLMEngine) Execute(ctx context.Context, in app.ExecInput) (app.EngineRe
 		return app.EngineResult{}, fmt.Errorf("llm engine: complete: %w", err)
 	}
 	return app.EngineResult{
-		Raw:        res.Text,
-		Provider:   p.Name(),
-		Model:      p.Model(),
-		TokensUsed: res.TokensUsed,
+		Raw:          res.Text,
+		Provider:     p.Name(),
+		Model:        p.Model(),
+		TokensUsed:   res.TokensUsed,
+		PromptTokens: res.PromptTokens,
+		OutputTokens: res.OutputTokens,
+		PromptCut:    res.PromptCut,
 	}, nil
 }

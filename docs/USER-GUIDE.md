@@ -809,12 +809,18 @@ read.
 | --- | --- |
 | General | The running version (version, commit, date). Quote it when you report a problem. |
 | Feeds | Each vulnerability source: tier, status, failures in a row, last success. Outbound webhooks. |
+| AI health | How the AI is doing per prompt version: speed, failures, declines, tokens, and how often people accept its proposals. |
 | Rebuild policy | The installation's rebuild policy ([section 14](#14-image-rebuilds)). |
 | PSIRT aliases | Administrator only ([section 11.4](#114-aliases)). |
 | Admin | Administrator only: change the GUI sign-in password. |
 
 **Feeds.** A feed that is behind means some numbers may be missing or old. OSV is always on.
 NVD, EPSS and KEV, Red Hat, Alpine and vendor VEX feeds are switched on by an administrator.
+
+**AI health.** Pick a period at the top. A red box names every limit that was passed: a question
+cut because it was too long for the model, too many failed calls, slow recommendations, or a
+used-up token budget. A green line means all is within the limits. The numbers start on the day
+the Intelligence node was updated to the version that measures them.
 
 **First sign-in.** The GUI ships with a default administrator password. Change it under
 **Admin** before anything else. Changing it signs out every other browser of that user.

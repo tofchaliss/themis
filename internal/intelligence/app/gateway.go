@@ -84,9 +84,20 @@ type Outcome struct {
 	TokensUsed    int
 	InputBytes    int // rendered prompt size — a metered cost input (C5); 0 on a rule short-circuit
 	Duration      time.Duration
-	Produced      bool
-	Reason        string
-	DecidedBy     string // "llm:<stance>" / "guard:<reason>" — what decided
+	// PromptTokens is what the model read on the last call; OutputTokens adds up what it wrote
+	// over all of them. Both 0 when the server gives no split.
+	PromptTokens int
+	OutputTokens int
+	// PromptCut: the model server read only part of the prompt, so its answer was refused
+	// (AI-CTX-2).
+	PromptCut bool
+	// Stance and Confidence are the model's own last answer to a Decision capability, also when
+	// that answer was refused. Stance is empty when it gave none.
+	Stance     string
+	Confidence float64
+	Produced   bool
+	Reason     string
+	DecidedBy  string // "llm:<stance>" / "guard:<reason>" — what decided
 	// Tier is the model tier that produced the terminal LLM outcome ("primary" /
 	// "escalation" / "economy"; empty when no LLM step ran). Telemetry, not semantics:
 	// an escalated decline is still `insufficient` — but "the bigger model could not
@@ -184,6 +195,14 @@ func (g *Gateway) captureInvocation(ctx context.Context, oc Outcome, ac domain.A
 		Reason:        oc.Reason,
 		DeclineClass:  oc.DeclineClass,
 		Tokens:        oc.TokensUsed,
+		SubjectID:     oc.Selection.First(),
+		Duration:      oc.Duration,
+		InputBytes:    oc.InputBytes,
+		PromptTokens:  oc.PromptTokens,
+		OutputTokens:  oc.OutputTokens,
+		PromptCut:     oc.PromptCut,
+		Stance:        oc.Stance,
+		Confidence:    oc.Confidence,
 	})
 }
 
@@ -581,6 +600,20 @@ func (g *Gateway) Invoke(
 				// retry consumes the model exactly as a successful call does, and a ledger that
 				// only counts successes would let a schema-thrashing capability spend without limit.
 				g.budget.Debit(g.now(), res.TokensUsed)
+				oc.PromptTokens = res.PromptTokens
+				oc.OutputTokens += res.OutputTokens
+				// A cut prompt ends the run (AI-CTX-2). The model answers with confidence from
+				// whatever part it was given, so a well-formed answer here is the dangerous
+				// case. Asking again would cut the same prompt again.
+				if res.PromptCut {
+					oc.Duration = g.now().Sub(start)
+					oc.PromptCut = true
+					oc.DecidedBy, oc.Reason = "guard:prompt-cut", ReasonProviderError
+					oc.Detail = fmt.Sprintf("the model server cut the question: it read only %d tokens of a "+
+						"%d-byte question, so the answer was refused; give the model %s a larger context (num_ctx)",
+						res.PromptTokens, len(prompt), res.Model)
+					return domain.Proposal{}, oc
+				}
 				parsed, parseErr := domain.ParseOutput([]byte(res.Raw))
 				if parseErr != nil {
 					lastSchemaErr = parseErr
@@ -618,6 +651,9 @@ func (g *Gateway) Invoke(
 				continue
 			}
 			break
+		}
+		if capb.Output == domain.OutputDecision {
+			oc.Stance, oc.Confidence = out.RecommendedStance, out.Confidence
 		}
 		// Information capabilities stop here (T7). The answer is rendered for a human and
 		// discarded; BuildProposal is not reachable on this path, so an Information Response

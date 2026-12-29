@@ -23,6 +23,8 @@ func TestInvocationLogAppendGetPruneAndGoldenSurvives(t *testing.T) {
 		Model: "cyberpal20b", Tier: "primary",
 		ContextJSON: []byte(`{"baseline":"rel-a"}`), OutputJSON: []byte(`{"reasoning":"x"}`),
 		Reason: "ok", Tokens: 3212,
+		SubjectID: "rel-a", Duration: 1500 * time.Millisecond, InputBytes: 9000,
+		PromptTokens: 3000, OutputTokens: 212, PromptCut: true, Stance: "affected", Confidence: 0.8,
 	}
 	if err := st.AppendInvocation(ctx, in); err != nil {
 		t.Fatalf("append: %v", err)
@@ -37,6 +39,11 @@ func TestInvocationLogAppendGetPruneAndGoldenSurvives(t *testing.T) {
 	}
 	if got.Tokens != 3212 || got.Capability != "compare_releases" || string(got.OutputJSON) == "" {
 		t.Errorf("round-trip = %+v", got)
+	}
+	if got.SubjectID != in.SubjectID || got.Duration != in.Duration || got.InputBytes != in.InputBytes ||
+		got.PromptTokens != in.PromptTokens || got.OutputTokens != in.OutputTokens || !got.PromptCut ||
+		got.Stance != in.Stance || got.Confidence != in.Confidence {
+		t.Errorf("monitoring columns = %+v", got)
 	}
 
 	// Promote a golden entry FROM the log, then prune the whole log — the golden set survives.

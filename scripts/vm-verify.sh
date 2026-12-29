@@ -105,6 +105,10 @@ check_migration evidence      schema_migrations          internal/evidence/adapt
 check_migration knowledge     schema_migrations          internal/knowledge/adapters/store/migrations     "knowledge "
 check_migration governance    schema_migrations          internal/governance/adapters/store/migrations    "governance"
 check_migration communication schema_migrations          internal/communication/adapters/store/migrations "comms     "
+# The AI node's database is optional, so only one that exists is checked.
+if [ -n "$(q intelligence "select to_regclass('schema_migrations')")" ]; then
+  check_migration intelligence schema_migrations internal/intelligence/adapters/store/migrations "ai        "
+fi
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────────────────────
 #

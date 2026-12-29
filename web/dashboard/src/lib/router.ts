@@ -15,6 +15,7 @@ export type Route =
   | { view: "cve"; cve: string }
   | { view: "reports" }
   | { view: "feeds" }
+  | { view: "ai-health" }
   | { view: "admin" }
   | { view: "watches" }
   | { view: "rebuild-policy" }
@@ -47,6 +48,7 @@ export function parseHash(hash: string): Route {
   if (path === "/new") return { view: "new" };
   if (path === "/reports") return { view: "reports" };
   if (path === "/feeds") return { view: "feeds" };
+  if (path === "/ai-health") return { view: "ai-health" };
   if (path === "/admin") return { view: "admin" };
   if (path === "/watches") return { view: "watches" };
   if (path === "/rebuild-policy") return { view: "rebuild-policy" };

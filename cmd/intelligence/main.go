@@ -75,12 +75,14 @@ type config struct {
 	autoCadence      time.Duration // THEMIS_INTELLIGENCE_AUTO_CADENCE — how often the sweep runs (default 12h). Only matters when the pool is configured.
 	// AUTO-VOL-1 volume controls. Unset (0) ⇒ the code defaults apply (0.75 cosine / 0.5 overlap /
 	// 20 per pass); AUTO_MAX_PER_PASS < 0 ⇒ explicitly uncapped.
-	autoMinScore   float64 // THEMIS_INTELLIGENCE_AUTO_MIN_SCORE — minimum cosine a precedent must clear to be advised on.
-	autoMinOverlap float64 // THEMIS_INTELLIGENCE_AUTO_MIN_OVERLAP — minimum release-overlap a precedent must clear.
-	autoMaxPerPass int     // THEMIS_INTELLIGENCE_AUTO_MAX_PER_PASS — hard cap on proposals per sweep (<0 = uncapped).
-	registryURL    string  // THEMIS_REGISTRY_URL — Registry read-API base URL, for the autonomous sweep to enumerate releases.
-	nodeAPIKey     string  // THEMIS_API_KEY — this node's own Themis credential, sent as X-API-Key on EVERY inter-service call: the Governance projection + precedent READS, the Registry estate walk, and the autonomous proposal PUSH. A read-scoped key serves the reads; where the autonomous sweep is enabled the key must be write-capable (the push is a POST). Empty = inter-service calls are unauthenticated (auth-off dev). NOT the model-server token (THEMIS_LLM_API_KEY). Never logged. // THEMIS_INTELLIGENCE_LOG_RETENTION — how long the Δ4a invocation log is kept before the age-based prune (0 = no pruning). The golden set promoted from it is durable and untouched.
-	rebuild        bool    // THEMIS_INTELLIGENCE_REBUILD=1 — purge the index + reset the bus cursor on boot, re-embedding every past Position from the stream (use after an embedding-model change).
+	autoMinScore    float64 // THEMIS_INTELLIGENCE_AUTO_MIN_SCORE — minimum cosine a precedent must clear to be advised on.
+	autoMinOverlap  float64 // THEMIS_INTELLIGENCE_AUTO_MIN_OVERLAP — minimum release-overlap a precedent must clear.
+	autoMaxPerPass  int     // THEMIS_INTELLIGENCE_AUTO_MAX_PER_PASS — hard cap on proposals per sweep (<0 = uncapped).
+	maxP95Seconds   int     // THEMIS_INTELLIGENCE_MAX_P95_SECONDS — AI health page: warn when 95 of 100 recommendations take longer (default 30).
+	maxErrorPercent int     // THEMIS_INTELLIGENCE_MAX_ERROR_PERCENT — AI health page: warn when a larger share of calls fails (default 2).
+	registryURL     string  // THEMIS_REGISTRY_URL — Registry read-API base URL, for the autonomous sweep to enumerate releases.
+	nodeAPIKey      string  // THEMIS_API_KEY — this node's own Themis credential, sent as X-API-Key on EVERY inter-service call: the Governance projection + precedent READS, the Registry estate walk, and the autonomous proposal PUSH. A read-scoped key serves the reads; where the autonomous sweep is enabled the key must be write-capable (the push is a POST). Empty = inter-service calls are unauthenticated (auth-off dev). NOT the model-server token (THEMIS_LLM_API_KEY). Never logged. // THEMIS_INTELLIGENCE_LOG_RETENTION — how long the Δ4a invocation log is kept before the age-based prune (0 = no pruning). The golden set promoted from it is durable and untouched.
+	rebuild         bool    // THEMIS_INTELLIGENCE_REBUILD=1 — purge the index + reset the bus cursor on boot, re-embedding every past Position from the stream (use after an embedding-model change).
 
 	busDSN            string // THEMIS_BUS_DATABASE_DSN — DSN of the platform `bus` database. Set ⇒ the reader drains Governance Position events to populate the index; empty ⇒ no population (single-context dev).
 	busMigrate        bool   // THEMIS_BUS_MIGRATE=1 — apply the bus migrations on startup (dev convenience).
@@ -120,6 +122,8 @@ func loadConfig() config {
 		autoMinScore:     envFloatDefault("THEMIS_INTELLIGENCE_AUTO_MIN_SCORE", 0),
 		autoMinOverlap:   envFloatDefault("THEMIS_INTELLIGENCE_AUTO_MIN_OVERLAP", 0),
 		autoMaxPerPass:   envSignedIntDefault("THEMIS_INTELLIGENCE_AUTO_MAX_PER_PASS", 0),
+		maxP95Seconds:    envIntDefault("THEMIS_INTELLIGENCE_MAX_P95_SECONDS", 0),
+		maxErrorPercent:  envIntDefault("THEMIS_INTELLIGENCE_MAX_ERROR_PERCENT", 0),
 		registryURL:      envDefault("THEMIS_REGISTRY_URL", "http://localhost:8082"),
 		nodeAPIKey:       strings.TrimSpace(os.Getenv("THEMIS_API_KEY")),
 		rebuild:          os.Getenv("THEMIS_INTELLIGENCE_REBUILD") == "1",
@@ -182,21 +186,23 @@ func main() {
 		// The SAME duration drives the Gateway's per-invocation deadline. Two deadlines on one
 		// call and the shorter wins, so setting only the HTTP client left every invocation
 		// capped at the Gateway's hard-coded 60s and made THEMIS_LLM_TIMEOUT inert above 60s.
-		ProviderTimeout:       cfg.llmTimeout,
-		Store:                 st,
-		EmbedModel:            cfg.embedModel,
-		TopK:                  cfg.topK,
-		BudgetTokens:          cfg.budgetTokens,
-		MaxRunTokens:          cfg.maxRunTokens,
-		BudgetWindow:          cfg.budgetWindow,
-		BudgetDegradeFraction: cfg.degradePct,
-		AutoBudgetTokens:      cfg.autoBudgetTokens,
-		AutoBudgetWindow:      cfg.autoBudgetWindow,
-		AutoMinScore:          cfg.autoMinScore,
-		AutoMinOverlap:        cfg.autoMinOverlap,
-		AutoMaxPerPass:        cfg.autoMaxPerPass,
-		RegistryURL:           cfg.registryURL,
-		NodeAPIKey:            cfg.nodeAPIKey,
+		ProviderTimeout:        cfg.llmTimeout,
+		Store:                  st,
+		EmbedModel:             cfg.embedModel,
+		TopK:                   cfg.topK,
+		BudgetTokens:           cfg.budgetTokens,
+		MaxRunTokens:           cfg.maxRunTokens,
+		BudgetWindow:           cfg.budgetWindow,
+		BudgetDegradeFraction:  cfg.degradePct,
+		AutoBudgetTokens:       cfg.autoBudgetTokens,
+		AutoBudgetWindow:       cfg.autoBudgetWindow,
+		AutoMinScore:           cfg.autoMinScore,
+		AutoMinOverlap:         cfg.autoMinOverlap,
+		AutoMaxPerPass:         cfg.autoMaxPerPass,
+		RegistryURL:            cfg.registryURL,
+		NodeAPIKey:             cfg.nodeAPIKey,
+		MonitorMaxP95Seconds:   cfg.maxP95Seconds,
+		MonitorMaxErrorPercent: cfg.maxErrorPercent,
 	})
 	if err != nil {
 		logger.Error("wire failed", observability.Err(err))

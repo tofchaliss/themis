@@ -18,6 +18,7 @@ const WhatsNew = lazy(() => import("@/routes/whats-new").then((m) => ({ default:
 const Cve = lazy(() => import("@/routes/cve").then((m) => ({ default: m.Cve })));
 const Reports = lazy(() => import("@/routes/reports").then((m) => ({ default: m.Reports })));
 const Feeds = lazy(() => import("@/routes/feeds").then((m) => ({ default: m.Feeds })));
+const AIHealth = lazy(() => import("@/routes/ai-health").then((m) => ({ default: m.AIHealth })));
 const Admin = lazy(() => import("@/routes/admin").then((m) => ({ default: m.Admin })));
 const Watches = lazy(() => import("@/routes/watches").then((m) => ({ default: m.Watches })));
 const WatchView = lazy(() => import("@/routes/watches").then((m) => ({ default: m.WatchView })));
@@ -43,6 +44,7 @@ const CRUMBS: Record<string, Crumb[]> = {
   reports: [{ label: "Overview", href: "#/" }, { label: "Reports" }],
   settings: [{ label: "Settings" }],
   feeds: [{ label: "Settings", href: "#/settings" }, { label: "Feeds" }],
+  "ai-health": [{ label: "Settings", href: "#/settings" }, { label: "AI health" }],
   admin: [{ label: "Settings", href: "#/settings" }, { label: "Admin" }],
   "rebuild-policy": [{ label: "Settings", href: "#/settings" }, { label: "Rebuild policy" }],
   "psirt-aliases": [{ label: "Settings", href: "#/settings" }, { label: "PSIRT aliases" }],
@@ -139,6 +141,7 @@ export function App() {
             {route.view === "new" && <WhatsNew />}
             {route.view === "reports" && <Reports />}
             {route.view === "feeds" && <Feeds />}
+            {route.view === "ai-health" && <AIHealth />}
             {route.view === "admin" && <Admin />}
             {route.view === "watches" && <Watches />}
             {route.view === "rebuild-policy" && <RebuildPolicies />}
