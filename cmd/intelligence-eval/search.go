@@ -31,6 +31,7 @@ func searchEval(ctx context.Context, st *store.Store, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ExitOnError)
 	k := fs.Int("k", defK, "how many past decisions the search may return")
 	worst := fs.Int("worst", 15, "how many of the worst CVEs to list")
+	open := fs.Int("open", 0, "instead, measure what the search shows for this many CVEs that are still open")
 	_ = fs.Parse(args)
 	if *k < 1 {
 		return errors.New("--k must be at least 1")
@@ -43,6 +44,9 @@ func searchEval(ctx context.Context, st *store.Store, args []string) error {
 	if len(records) == 0 {
 		fmt.Println("the past-decision index is empty — nothing to measure")
 		return nil
+	}
+	if *open > 0 {
+		return openEval(ctx, records, *open, *k)
 	}
 	var cmp *countedComparisons
 	if u := os.Getenv("THEMIS_GOVERNANCE_URL"); u != "" {

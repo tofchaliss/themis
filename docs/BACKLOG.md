@@ -1432,8 +1432,12 @@ three angles, and two of them proposed fixes that would not have worked.
     search` now asks the production search about every indexed decision and counts how often a
     decision on the SAME CVE is returned. Read from the code: CVEs with the same packages and
     severity have identical search text, so the tie-break picks among them, and the exact-CVE
-    lookup runs only when the similarity search returns nothing. Open: the estate baseline, then
-    one retrieval change at a time, kept only if this score rises and the answer eval does not fall.
+    lookup runs only when the similarity search returns nothing. **Estate baseline 2026-12-29:** 70
+    decisions on 17 CVEs; the same CVE was in the top 5 for 63 of 63 and first for 61, and no
+    two CVEs shared a search text. So "same CVE first" is not needed on this data. Next suspect:
+    the search has no minimum similarity, so an undecided CVE is always shown five decisions,
+    related or not. `search --open N` measures that. Open: its estate numbers, then one retrieval
+    change at a time, kept only if the score rises and the answer eval does not fall.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.

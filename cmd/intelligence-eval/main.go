@@ -25,6 +25,7 @@
 //	                                            durable golden set, with its expected answer
 //	intelligence-eval search [--k 5]          — score the past-decision search on the node's own
 //	                                            decisions; asks no model and writes nothing
+//	intelligence-eval search --open 100       — measure what it shows for CVEs still open
 package main
 
 import (
