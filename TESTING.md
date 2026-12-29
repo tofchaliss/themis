@@ -952,6 +952,37 @@ expected answer (it was promoted before 2026-12-27, or it froze a failed run): p
 with `--expect` if needed. The report also says how many cases a model that always declines would
 pass. If that is close to the total, add cases with a real answer.
 
+### Scoring the past-decision search (`intelligence-eval search`)
+
+`run` scores the model's answer. `search` scores the step before it: whether retrieval finds the
+right past decisions. It asks the production search about every decision in the index, leaving out
+that decision's own release. It uses the stored vectors, so it calls no model, and it writes nothing.
+
+```sh
+THEMIS_DATABASE_DSN=<intelligence-dsn> THEMIS_GOVERNANCE_URL=http://localhost:8083 \
+  THEMIS_API_KEY=<a read-scoped key> ./bin/intelligence-eval search
+```
+
+- **Same CVE decided in another release** is the score. Such a decision is a right one to show, so
+  no hand-made labels are needed. "Each CVE once" stops one CVE with many releases deciding it.
+- **Results disagree on the answer**: the returned decisions hold more than one stance.
+- **Search text same as another CVE's**: the search cannot tell these decisions apart, because the
+  text holds only the packages and the severity.
+- It does not judge past decisions on a different CVE. That needs a person's labels.
+
+Without `THEMIS_GOVERNANCE_URL` the results are ranked without release similarity, and the report
+says so.
+
+`search --open 100` measures the other case: what is shown for CVEs nobody has decided. The search
+always returns its top 5, however unlike they are, so the report counts how many of them share no
+package with the finding, and what a minimum similarity would remove. It reads the findings of the
+releases in the index from Governance and calls the embedding model (`THEMIS_OLLAMA_URL`,
+`THEMIS_INTELLIGENCE_EMBED_MODEL`) once per CVE. It calls no language model and writes nothing.
+
+`--min 0.95` measures the search with that minimum similarity; the default is the node's own
+`THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE`. `run` accepts it too, and applies it to each case's
+frozen past decisions. Compare `run --min 0` with `run --min 0.95` before setting it on the node.
+
 **Three honest limits, by design (D-Δ4a-2/4/6):**
 - **Information capabilities** (`plan_remediation`, `explain_vulnerability`, `compare_releases`)
   score **groundedness / well-formedness, NOT answer quality** — prose has no single correct

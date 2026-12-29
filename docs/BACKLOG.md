@@ -1427,6 +1427,21 @@ three angles, and two of them proposed fixes that would not have worked.
   - [x] **AI-ASKAGAIN-1** (owner, 2026-12-28): the decision page hid the ask button while an AI
     proposal waited, so an answer from before an update could only be replaced by rejecting it
     first. The button now stays, and the page says when the answer was given.
+  - [ ] **AI-RAG-1** (opened 2026-12-29, measurement only): nothing scored the past-decision
+    search on real decisions; `make e2e-embed` uses 12 made-up findings. `intelligence-eval
+    search` now asks the production search about every indexed decision and counts how often a
+    decision on the SAME CVE is returned. Read from the code: CVEs with the same packages and
+    severity have identical search text, so the tie-break picks among them, and the exact-CVE
+    lookup runs only when the similarity search returns nothing. **Estate baseline 2026-12-29:** 70
+    decisions on 17 CVEs; the same CVE was in the top 5 for 63 of 63 and first for 61, and no
+    two CVEs shared a search text. So "same CVE first" is not needed on this data. Next suspect:
+    the search has no minimum similarity, so an undecided CVE is always shown five decisions,
+    related or not. `search --open N` measures that. **Estate 2026-12-29,
+    100 of 1461 open CVEs:** 443 of the 500 decisions shown shared no package, and 81 CVEs were
+    shown nothing else. A minimum of 0.95 removed all 443 and kept 54 of 57 related ones; 0.75
+    removed 15. `THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE` adds that minimum, off by default. Set
+    it on the estate only if the answer eval does not fall (`run --min 0` against
+    `run --min 0.95`). "Shares a package" is a stand-in for relevance, not a person's judgement.
   - [ ] **AI-RUNAWAY-1** (found 2026-12-28 by the eval, code done, cause to confirm): with a
     32,768-token context one case never finished and hit a 15-minute limit; it takes 14 s with
     the small context. Suspected: in `json_object` mode a model can write blanks without end.

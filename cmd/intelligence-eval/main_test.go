@@ -27,7 +27,7 @@ func replayWith(t *testing.T, prov app.Provider, golden ...store.GoldenEntry) su
 	llm := engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil))
 	results := make([]entryResult, 0, len(golden))
 	for _, g := range golden {
-		r, err := replay(context.Background(), g, pr, llm, time.Minute)
+		r, err := replay(context.Background(), g, pr, llm, time.Minute, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestReplayExplainsAFailure(t *testing.T) {
 		"model: r":                   provider.NewFakeProvider(reply("affected")),
 		"did not answer within 20ms": slowProvider{provider.NewFakeProvider("")},
 	} {
-		res, err := replay(context.Background(), g, pr, engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil)), 20*time.Millisecond)
+		res, err := replay(context.Background(), g, pr, engine.NewLLMEngine(provider.NewTieredRouter(prov, nil, nil)), 20*time.Millisecond, 0)
 		if err != nil || res.Pass || !strings.Contains(res.Why, want) {
 			t.Errorf("why = %q (err %v), want it to contain %q", res.Why, err, want)
 		}
@@ -132,6 +132,23 @@ func TestReplayKeepsFrozenPrecedents(t *testing.T) {
 	replayWith(t, spy, goldenFinding(t, `{"reason":"ok","stance":"affected"}`))
 	if !strings.Contains(spy.prompt, "frozen precedent") {
 		t.Errorf("the replayed prompt lost its precedents:\n%s", spy.prompt)
+	}
+}
+
+// The minimum similarity leaves the case's own CVE and the exact-CVE lookup's results alone, and
+// does not change the stored case.
+func TestFrozenAbove(t *testing.T) {
+	ac := domain.AssembledContext{
+		Projection: domain.FindingAssessment{Finding: domain.FindingView{CVE: "CVE-1"}},
+		Precedents: []domain.PrecedentPosition{
+			{SourceCVE: "CVE-1", Score: 0.5}, {SourceCVE: "CVE-2", Score: 0.96}, {SourceCVE: "CVE-3", Score: 0.9}, {ReleaseID: "exact"},
+		},
+	}
+	if got := frozenAbove(ac, 0.95); len(got) != 3 || got[1].SourceCVE != "CVE-2" || got[2].ReleaseID != "exact" {
+		t.Errorf("got %+v", got)
+	}
+	if got := frozenAbove(ac, 0); len(got) != 4 || ac.Precedents[3].ExactCVE {
+		t.Errorf("without a minimum: %+v, stored %+v", got, ac.Precedents)
 	}
 }
 

@@ -54,12 +54,13 @@ type config struct {
 	llmTimeout      time.Duration // THEMIS_LLM_TIMEOUT — provider HTTP client timeout (Go duration, default 60s). Raise for a slower/larger local model whose grounded recommend exceeds 60s (else the call aborts with provider_error → an "insufficient" 204).
 
 	// Δ3a Operational Semantic Index (semantic precedent, RC-1). Optional — empty DSN = stateless.
-	dsn            string // THEMIS_DATABASE_DSN — the Intelligence store DSN (position_embeddings + inbox). Empty ⇒ semantic precedent disabled (exact-CVE fallback only).
-	dbPoolMax      int    // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
-	migrate        bool   // THEMIS_INTELLIGENCE_MIGRATE=1 — apply the intelligence store migrations on startup.
-	migrationsPath string // THEMIS_INTELLIGENCE_MIGRATIONS — path to the intelligence migrations dir.
-	embedModel     string // THEMIS_INTELLIGENCE_EMBED_MODEL — embedding model (default "nomic-embed-text"); ignored with the fake provider.
-	topK           int    // THEMIS_INTELLIGENCE_PRECEDENT_TOPK — semantic precedents retrieved per recommendation (default 5).
+	dsn            string  // THEMIS_DATABASE_DSN — the Intelligence store DSN (position_embeddings + inbox). Empty ⇒ semantic precedent disabled (exact-CVE fallback only).
+	dbPoolMax      int     // THEMIS_DB_POOL_MAX — the most connections this node holds on its own database (default 8). pgx would otherwise size the pool by the CPU count, and on a large host the nodes together asked Postgres for more connections than it allows (OPS-PGPOOL-1). The bus and auth pools are bounded at 3 each.
+	migrate        bool    // THEMIS_INTELLIGENCE_MIGRATE=1 — apply the intelligence store migrations on startup.
+	migrationsPath string  // THEMIS_INTELLIGENCE_MIGRATIONS — path to the intelligence migrations dir.
+	embedModel     string  // THEMIS_INTELLIGENCE_EMBED_MODEL — embedding model (default "nomic-embed-text"); ignored with the fake provider.
+	topK           int     // THEMIS_INTELLIGENCE_PRECEDENT_TOPK — semantic precedents retrieved per recommendation (default 5).
+	minScore       float64 // THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE — least similarity (between 0 and 1) a past decision on another CVE needs to be used (AI-RAG-1). Unset = no minimum.
 	// THEMIS_INTELLIGENCE_BUDGET_TOKENS / _WINDOW — D4's per-capability spend ceiling. Both must
 	// be > 0 to enforce; unset = unlimited, which is today's behaviour and the safe default: a
 	// budget switched on by accident refuses recommendations, and a refusal reads downstream as
@@ -109,6 +110,7 @@ func loadConfig() config {
 		migrationsPath:   envDefault("THEMIS_INTELLIGENCE_MIGRATIONS", "internal/intelligence/adapters/store/migrations"),
 		embedModel:       envDefault("THEMIS_INTELLIGENCE_EMBED_MODEL", "nomic-embed-text"),
 		topK:             envIntDefault("THEMIS_INTELLIGENCE_PRECEDENT_TOPK", 5),
+		minScore:         envFloatDefault("THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE", 0),
 		budgetTokens:     envIntDefault("THEMIS_INTELLIGENCE_BUDGET_TOKENS", 0),
 		maxRunTokens:     envIntDefault("THEMIS_INTELLIGENCE_MAX_RUN_TOKENS", 0),
 		escalationModel:  os.Getenv("THEMIS_INTELLIGENCE_MODEL_ESCALATION"),
@@ -190,6 +192,7 @@ func main() {
 		Store:                  st,
 		EmbedModel:             cfg.embedModel,
 		TopK:                   cfg.topK,
+		PrecedentMinScore:      cfg.minScore,
 		BudgetTokens:           cfg.budgetTokens,
 		MaxRunTokens:           cfg.maxRunTokens,
 		BudgetWindow:           cfg.budgetWindow,
@@ -357,7 +360,8 @@ func main() {
 		observability.String("addr", cfg.addr),
 		observability.Bool("fake_provider", cfg.useFake),
 		observability.String("model", cfg.model),
-		observability.Bool("semantic_precedent", st != nil))
+		observability.Bool("semantic_precedent", st != nil),
+		observability.String("precedent_min_score", strconv.FormatFloat(cfg.minScore, 'g', -1, 64)))
 	if err := http.ListenAndServe(cfg.addr, router); err != nil {
 		logger.Error("server failed", observability.Err(err))
 		os.Exit(1)

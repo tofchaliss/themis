@@ -23,6 +23,9 @@
 //	                                            text; a partial run is printed, never stored
 //	intelligence-eval promote <corr> --label [--expect] — copy a logged invocation into the
 //	                                            durable golden set, with its expected answer
+//	intelligence-eval search [--k 5]          — score the past-decision search on the node's own
+//	                                            decisions; asks no model and writes nothing
+//	intelligence-eval search --open 100       — measure what it shows for CVEs still open
 package main
 
 import (
@@ -46,7 +49,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: intelligence-eval <run|promote> [args]")
+		fmt.Fprintln(os.Stderr, "usage: intelligence-eval <run|promote|search> [args]")
 		os.Exit(2)
 	}
 	dsn := os.Getenv("THEMIS_DATABASE_DSN")
@@ -72,6 +75,11 @@ func main() {
 	case "promote":
 		if err := promote(ctx, st, os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "promote: %v\n", err)
+			os.Exit(1)
+		}
+	case "search":
+		if err := searchEval(ctx, st, os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "search: %v\n", err)
 			os.Exit(1)
 		}
 	default:
@@ -103,6 +111,17 @@ func (p frozenPrecedents) GetPrecedents(context.Context, string, string) ([]doma
 	return p, nil
 }
 
+// frozenAbove applies the search's minimum similarity to a case's frozen precedents, so a setting
+// can be judged by the answers before the node uses it. An entry with no source CVE came from the
+// exact-CVE lookup, before that was flagged.
+func frozenAbove(ac domain.AssembledContext, minScore float64) frozenPrecedents {
+	in := append([]domain.PrecedentPosition(nil), ac.Precedents...)
+	for i := range in {
+		in[i].ExactCVE = in[i].ExactCVE || in[i].SourceCVE == ""
+	}
+	return app.KeepSimilar(in, ac.Projection.Finding.CVE, minScore)
+}
+
 // entryResult is one golden entry's scored outcome.
 type entryResult struct {
 	ID            string `json:"id"`
@@ -129,7 +148,12 @@ func runEval(ctx context.Context, st *store.Store, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	only := fs.String("only", "", "replay only the cases whose label contains this text; the report is not stored")
 	showPrompt := fs.Bool("show-prompt", false, "print each case's prompt as the model receives it")
+	minFlag := fs.String("min", os.Getenv(minScoreEnv), minScoreUsage)
 	_ = fs.Parse(args)
+	minScore, err := parseMinScore(*minFlag)
+	if err != nil {
+		return err
+	}
 	timeout, err := llmTimeout()
 	if err != nil {
 		return err
@@ -168,9 +192,9 @@ func runEval(ctx context.Context, st *store.Store, args []string) error {
 	results := make([]entryResult, 0, len(golden))
 	for _, g := range golden {
 		if *showPrompt {
-			printPrompt(g, pr)
+			printPrompt(g, pr, minScore)
 		}
-		res, rerr := replay(ctx, g, pr, llm, timeout)
+		res, rerr := replay(ctx, g, pr, llm, timeout, minScore)
 		if rerr != nil {
 			return rerr
 		}
@@ -178,14 +202,16 @@ func runEval(ctx context.Context, st *store.Store, args []string) error {
 	}
 	sum := summarize(results)
 
+	printMinScore(os.Stdout, minScore)
 	if *only != "" {
 		printTable(results, sum)
 		return nil // a partial run in the history would read as a full one
 	}
 	report := map[string]any{
-		"note":    "Decision capabilities score the answer against the expected one. Information capabilities score groundedness/well-formedness, NOT answer quality (D-Δ4a-2). Live-model eval; run-it-yourself.",
-		"summary": sum,
-		"entries": results,
+		"note":           "Decision capabilities score the answer against the expected one. Information capabilities score groundedness/well-formedness, NOT answer quality (D-Δ4a-2). Live-model eval; run-it-yourself.",
+		"summary":        sum,
+		"min_similarity": minScore,
+		"entries":        results,
 	}
 	blob, _ := json.MarshalIndent(report, "", "  ")
 	if err := st.WriteEvalReport(ctx, uuid.NewString(), os.Getenv("THEMIS_EVAL_FINGERPRINT"), len(golden), sum.Passed, blob); err != nil {
@@ -197,7 +223,7 @@ func runEval(ctx context.Context, st *store.Store, args []string) error {
 }
 
 // replay runs one golden entry through the real Gateway and scores it against its expectation.
-func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm app.Engine, timeout time.Duration) (entryResult, error) {
+func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm app.Engine, timeout time.Duration, minScore float64) (entryResult, error) {
 	res := entryResult{ID: g.ID, Label: g.Label, Capability: g.Capability, Verdict: app.EvalFail}
 	reg := domain.DefaultRegistry()
 	capb, ok := reg.Lookup(g.Capability)
@@ -218,7 +244,7 @@ func replay(ctx context.Context, g store.GoldenEntry, pr app.PromptRenderer, llm
 	gw, err := app.NewGateway(app.GatewayConfig{
 		Registry:   reg,
 		Projection: replayProjection{ac: ac},
-		Precedents: app.NewPrecedentService(nil, nil, frozenPrecedents(ac.Precedents), 0),
+		Precedents: app.NewPrecedentService(nil, nil, frozenAbove(ac, minScore), 0),
 		Prompt:     pr,
 		Engines:    []app.Engine{llm},
 		// The node's own deadline: a case the node would have answered must not fail here.
@@ -273,11 +299,12 @@ func matching(golden []store.GoldenEntry, text string) []store.GoldenEntry {
 	return out
 }
 
-func printPrompt(g store.GoldenEntry, pr app.PromptRenderer) {
+func printPrompt(g store.GoldenEntry, pr app.PromptRenderer, minScore float64) {
 	var ac domain.AssembledContext
 	if err := json.Unmarshal(g.ContextJSON, &ac); err != nil {
 		return // replay reports it
 	}
+	ac.Precedents = frozenAbove(ac, minScore)
 	text, err := pr.Render(g.Capability, ac)
 	if err != nil {
 		text = err.Error()
