@@ -1,0 +1,136 @@
+# The staging copy of Themis. Start it with staging.sh, not by hand: the script writes the env files
+# under ${STAGING_ENV} and picks the image.
+#
+# ISOLATION FROM LIVE. Staging has its own Postgres, network, keys and ports. Every address below is
+# a name inside the staging network, never localhost: a node's built-in defaults are localhost:808x,
+# which on this machine is the LIVE node. `environment` wins over `env_file`, so no settings file can
+# point staging at live or switch on Jira, mail or builds.
+name: themis-staging
+
+x-node: &node
+  image: ${THEMIS_IMAGE:?start staging with deploy/staging/staging.sh}
+  pull_policy: never # the image is built on this machine; never fetch one by the same name
+  restart: on-failure:5
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 2g # a staging mistake must not take the memory of the live nodes
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+x-urls: &urls
+  THEMIS_LOG_FORMAT: json
+  THEMIS_REGISTRY_URL: http://registry:8082
+  THEMIS_EVIDENCE_URL: http://evidence:8081
+  THEMIS_KNOWLEDGE_URL: http://knowledge:8085
+  THEMIS_GOVERNANCE_URL: http://governance:8083
+  THEMIS_COMMUNICATION_URL: http://communication:8084
+  THEMIS_INTELLIGENCE_URL: http://intelligence:8086
+  THEMIS_AUTH_REQUIRED: "1"
+
+services:
+  postgres:
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+    restart: unless-stopped
+    env_file: ["${STAGING_ENV}/postgres.env"]
+    mem_limit: 2g
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    healthcheck:
+      # -h: during first start Postgres listens on its socket only, before the databases exist.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "themis", "-d", "intelligence"]
+      interval: 2s
+      retries: 60
+
+  registry:
+    <<: *node
+    command: [registry]
+    env_file: ["${STAGING_ENV}/registry.env"]
+    environment: { <<: *urls, THEMIS_REGISTRY_ADDR: ":8082", THEMIS_REGISTRY_MIGRATE: "1" }
+    ports: ["127.0.0.1:18082:8082"]
+
+  evidence:
+    <<: *node
+    command: [evidence]
+    env_file: ["${STAGING_ENV}/evidence.env"]
+    environment: { <<: *urls, THEMIS_EVIDENCE_ADDR: ":8081", THEMIS_EVIDENCE_MIGRATE: "1", THEMIS_BUS_MIGRATE: "1" }
+    ports: ["127.0.0.1:18081:8081"]
+
+  knowledge:
+    <<: *node
+    command: [knowledge]
+    env_file: ["${STAGING_ENV}/knowledge.env"]
+    environment: { <<: *urls, THEMIS_KNOWLEDGE_ADDR: ":8085", THEMIS_KNOWLEDGE_MIGRATE: "1" }
+    ports: ["127.0.0.1:18085:8085"]
+
+  governance:
+    <<: *node
+    command: [governance]
+    env_file: ["${STAGING_ENV}/governance.env", "${STAGING_ENV}/model.env", "${STAGING_ENV}/override.env"]
+    environment: { <<: *urls, THEMIS_GOVERNANCE_ADDR: ":8083", THEMIS_GOVERNANCE_MIGRATE: "1", THEMIS_GOVERNANCE_AI_ENABLED: "1" }
+    ports: ["127.0.0.1:18083:8083"]
+
+  communication:
+    <<: *node
+    command: [communication]
+    env_file: ["${STAGING_ENV}/communication.env"]
+    environment:
+      <<: *urls
+      THEMIS_COMMUNICATION_ADDR: ":8084"
+      THEMIS_COMMUNICATION_MIGRATE: "1"
+      # Staging tells nobody outside: no tickets, no mail, no builds.
+      THEMIS_COMMUNICATION_DELIVERY_ENABLED: "0"
+      THEMIS_COMMUNICATION_JIRA_ENABLED: "0"
+      THEMIS_COMMUNICATION_MAIL_ENABLED: "0"
+      THEMIS_COMMUNICATION_JENKINS_ENABLED: "0"
+    ports: ["127.0.0.1:18084:8084"]
+
+  intelligence:
+    <<: *node
+    command: [intelligence]
+    env_file: ["${STAGING_ENV}/intelligence.env", "${STAGING_ENV}/model.env", "${STAGING_ENV}/override.env"]
+    environment: { <<: *urls, THEMIS_INTELLIGENCE_ADDR: ":8086", THEMIS_OLLAMA_URL: "${MODEL_URL:-http://model:11434}", THEMIS_INTELLIGENCE_MIGRATE: "1" }
+    ports: ["127.0.0.1:18086:8086"]
+
+  dashboard:
+    <<: *node
+    command: [dashboard]
+    env_file: ["${STAGING_ENV}/dashboard.env"]
+    environment: { <<: *urls, THEMIS_DASHBOARD_ADDR: ":8090", THEMIS_DASHBOARD_MIGRATE: "1" }
+    ports: ["127.0.0.1:18090:8090"]
+
+  # One-off commands, run by staging.sh; never part of `up`.
+  authadmin:
+    <<: *node
+    profiles: [tools]
+    restart: "no"
+    entrypoint: [authadmin]
+    env_file: ["${STAGING_ENV}/registry.env"]
+    environment: { THEMIS_AUTH_MIGRATE: "1" }
+  eval:
+    <<: *node
+    profiles: [tools]
+    restart: "no"
+    entrypoint: [intelligence-eval]
+    env_file: ["${STAGING_ENV}/intelligence.env", "${STAGING_ENV}/model.env", "${STAGING_ENV}/override.env"]
+
+  # Only when the model server listens on this machine's own localhost, which a container cannot
+  # reach. The two halves meet in a socket file, so the model server is not opened to the network
+  # and no firewall rule is needed.
+  model-host:
+    image: &socat alpine/socat:latest@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6
+    profiles: [local-model]
+    restart: unless-stopped
+    network_mode: host
+    command: ["UNIX-LISTEN:/bridge/model.sock,fork,unlink-early", "TCP:${MODEL_HOSTPORT:-127.0.0.1:11434}"]
+    volumes: ["bridge:/bridge"]
+  model:
+    image: *socat
+    profiles: [local-model]
+    restart: unless-stopped
+    command: ["TCP-LISTEN:11434,fork,reuseaddr", "UNIX-CONNECT:/bridge/model.sock"]
+    volumes: ["bridge:/bridge"]
+
+volumes:
+  pgdata:
+  bridge:
