@@ -19,6 +19,8 @@ type PrecedentQuery struct {
 	// Severity + Components compose the embedded subject text (domain.SubjectText).
 	Severity   string
 	Components []string
+	// CVE is the subject's own. A past decision on it is kept whatever its similarity.
+	CVE string
 	// FaultlineID keys the exact-CVE fallback; empty disables it.
 	FaultlineID string
 	// ReleaseID is the subject's own Release. It is excluded from results unless
@@ -71,6 +73,8 @@ type PrecedentService struct {
 	// never block retrieval or penalize a precedent.
 	comparisons ComparisonReader
 	topK        int
+	// minScore is the least similarity a decision on ANOTHER CVE needs to be returned; 0 = none.
+	minScore float64
 }
 
 // ComparisonReader is the slice of the projection reader the delta ranking needs — narrow on
@@ -83,6 +87,30 @@ type ComparisonReader interface {
 func (s *PrecedentService) WithComparisons(r ComparisonReader) *PrecedentService {
 	s.comparisons = r
 	return s
+}
+
+// WithMinScore sets the least cosine similarity a decision on another CVE needs to be returned
+// (AI-RAG-1). Without one the search returns its top K however unlike they are: measured
+// 2026-12-29 on 100 open CVEs, 443 of 500 decisions shown shared no package with the Finding.
+// The right value belongs to the embedding model, so it is a setting and off by default.
+func (s *PrecedentService) WithMinScore(minScore float64) *PrecedentService {
+	s.minScore = minScore
+	return s
+}
+
+// KeepSimilar drops the decisions below minScore. A decision on the subject's own CVE is matched
+// by identity and always stays.
+func KeepSimilar(prec []domain.PrecedentPosition, cve string, minScore float64) []domain.PrecedentPosition {
+	if minScore <= 0 {
+		return prec
+	}
+	kept := make([]domain.PrecedentPosition, 0, len(prec))
+	for _, p := range prec {
+		if p.ExactCVE || (cve != "" && p.SourceCVE == cve) || p.Score >= minScore {
+			kept = append(kept, p)
+		}
+	}
+	return kept
 }
 
 // NewPrecedentService builds the seam. Every dependency is optional and a nil one simply
@@ -114,6 +142,7 @@ func QueryFromAssessment(a domain.FindingAssessment) PrecedentQuery {
 	return PrecedentQuery{
 		Severity:    a.Knowledge.Severity,
 		Components:  a.Finding.Components,
+		CVE:         a.Finding.CVE,
 		FaultlineID: a.Finding.FaultlineID,
 		ReleaseID:   a.Finding.ReleaseID,
 	}
@@ -159,7 +188,10 @@ func (s *PrecedentService) RetrieveForFinding(ctx context.Context, findingID str
 // precedent". Operators see the difference in telemetry, not in the return value.
 func (s *PrecedentService) Retrieve(ctx context.Context, q PrecedentQuery) []domain.PrecedentPosition {
 	if found := s.semantic(ctx, q); len(found) > 0 {
-		return s.deltaRank(ctx, q.ReleaseID, found)
+		// The minimum applies after this test on purpose: "the index answered, with nothing close
+		// enough" is an answer. The fallback below is for an index that could not answer, and it
+		// costs one read per release the CVE touches.
+		return s.deltaRank(ctx, q.ReleaseID, KeepSimilar(found, q.CVE, s.minScore))
 	}
 	if s.fallback == nil || q.FaultlineID == "" {
 		return nil

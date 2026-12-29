@@ -68,6 +68,8 @@ type Config struct {
 	Store      *store.Store
 	EmbedModel string // embedding model for RC-1 (e.g. "nomic-embed-text"); ignored when UseFake
 	TopK       int    // semantic precedents to retrieve (0 → the engine default)
+	// PrecedentMinScore — the least similarity a past decision on another CVE needs; 0 = none.
+	PrecedentMinScore float64
 	// BudgetTokens / BudgetWindow — D4's per-capability spend ceiling; both unset = unlimited.
 	BudgetTokens int
 	// MaxRunTokens — G-AI-4's per-run ceiling; 0 = unlimited.
@@ -192,7 +194,8 @@ func Wire(cfg Config) (Intelligence, error) {
 	// WithComparisons wires the G-AI-3 delta ranking through the same Governance client the
 	// projections come from — a precedent decided on a near-identical release outranks one from
 	// a very different release, for the Gateway's grounding and /similar alike.
-	precedents := app.NewPrecedentService(emb, vidx, prc, cfg.TopK).WithProjection(proj).WithComparisons(proj)
+	precedents := app.NewPrecedentService(emb, vidx, prc, cfg.TopK).
+		WithProjection(proj).WithComparisons(proj).WithMinScore(cfg.PrecedentMinScore)
 
 	pr, err := engine.NewPromptRenderer()
 	if err != nil {

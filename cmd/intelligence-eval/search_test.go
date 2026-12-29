@@ -30,7 +30,7 @@ func manyFlawsOnePackage() []store.EmbeddingRecord {
 }
 
 func TestMeasureIndexSeesTheMissedSameCVE(t *testing.T) {
-	r := measureIndex(context.Background(), manyFlawsOnePackage(), nil, 5)
+	r := measureIndex(context.Background(), manyFlawsOnePackage(), nil, 5, 0)
 	if r.Decisions != 16 || r.Asked != 16 || r.Found != 10 || r.First != 2 || r.SharedText != 16 || r.Empty != 0 {
 		t.Errorf("got %+v", r)
 	}
@@ -54,7 +54,7 @@ func (brokenComparisons) GetReleaseComparison(context.Context, string, string) (
 
 func TestComparisonFailuresAreReportedOncePerPair(t *testing.T) {
 	cmp := &countedComparisons{next: brokenComparisons{}, seen: map[[2]string]comparison{}}
-	r := measureIndex(context.Background(), manyFlawsOnePackage(), cmp, 5)
+	r := measureIndex(context.Background(), manyFlawsOnePackage(), cmp, 5, 0)
 	var b strings.Builder
 	printSearch(&b, r, cmp, 5, 0)
 	if !strings.Contains(b.String(), "2 of 2 release comparisons could not be read") {
@@ -68,7 +68,16 @@ func TestExactLookupStandsInForAnUnusableVector(t *testing.T) {
 	for i := range recs {
 		recs[i].Vector = []float32{0, 0}
 	}
-	if r := measureIndex(context.Background(), recs, nil, 5); r.Found != 16 || r.First != 16 {
+	if r := measureIndex(context.Background(), recs, nil, 5, 0); r.Found != 16 || r.First != 16 {
 		t.Errorf("got %+v", r)
+	}
+}
+
+func TestParseMinScore(t *testing.T) {
+	for in, want := range map[string]float64{"": 0, "0": 0, "0.95": 0.95, "95": -1, "1": -1, "x": -1, "-0.1": -1} {
+		got, err := parseMinScore(in)
+		if (err != nil) != (want < 0) || (err == nil && got != want) {
+			t.Errorf("%q: got %v, %v", in, got, err)
+		}
 	}
 }

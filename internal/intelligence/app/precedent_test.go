@@ -480,3 +480,37 @@ func TestRetrieveExactEdges(t *testing.T) {
 		t.Errorf("no faultline: %+v", got)
 	}
 }
+
+// AI-RAG-1: a decision on another CVE needs the minimum similarity, the subject's own CVE does not.
+func TestRetrieveDropsDecisionsBelowTheMinimum(t *testing.T) {
+	sem := &recordingSemantic{out: []domain.PrecedentPosition{
+		{ReleaseID: "R2", SourceCVE: "CVE-2", Score: 0.96},
+		{ReleaseID: "R3", SourceCVE: "CVE-3", Score: 0.90},
+		{ReleaseID: "R4", SourceCVE: "CVE-1", Score: 0.50},
+	}}
+	fb := &recordingFallback{out: []domain.PrecedentPosition{{ReleaseID: "R9"}}}
+	q := subjectQuery()
+	q.CVE = "CVE-1"
+
+	if got := NewPrecedentService(sem, sem, fb, 5).Retrieve(context.Background(), q); len(got) != 3 {
+		t.Errorf("no minimum set, yet %d of 3 came back", len(got))
+	}
+	got := NewPrecedentService(sem, sem, fb, 5).WithMinScore(0.95).Retrieve(context.Background(), q)
+	if len(got) != 2 || got[0].ReleaseID != "R2" || got[1].ReleaseID != "R4" {
+		t.Errorf("got %+v, want R2 and the same-CVE R4", got)
+	}
+
+	// An index that answered with nothing close enough has answered: no fallback read per release.
+	sem.out = sem.out[1:2]
+	if got := NewPrecedentService(sem, sem, fb, 5).WithMinScore(0.95).Retrieve(context.Background(), q); len(got) != 0 || fb.calls != 0 {
+		t.Errorf("got %+v with %d fallback reads, want neither", got, fb.calls)
+	}
+}
+
+// Two subjects with no CVE are not "the same CVE".
+func TestKeepSimilarIgnoresAnEmptyCVE(t *testing.T) {
+	in := []domain.PrecedentPosition{{Score: 0.1}, {ExactCVE: true}}
+	if got := KeepSimilar(in, "", 0.95); len(got) != 1 || !got[0].ExactCVE {
+		t.Errorf("got %+v", got)
+	}
+}

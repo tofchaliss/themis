@@ -211,6 +211,9 @@ the ordinary answer — or it does not, and that is a `404`.
 | `k` | node default (`THEMIS_INTELLIGENCE_PRECEDENT_TOPK`) | Maximum neighbours, 1–50. |
 | `include_same_release` | `false` | Keep the subject's own Release in the candidate set. Off by default — a Finding is not precedent for itself, and its siblings were usually decided in one sitting. Set it to ask the different question *"what else did we decide on this release?"* |
 
+With `THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE` set on the node, a decision on another CVE below that
+similarity is left out, so fewer than `k` results, or none, is an ordinary answer.
+
 Each result carries `release_id` · `stance` · `source_cve` · `component` · `rationale` · `score`.
 `score` is cosine similarity in [0,1]; **`0` marks an exact-CVE match**, found by lookup rather
 than by similarity, so it means "no meaningful score" rather than "least similar".

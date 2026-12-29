@@ -979,6 +979,10 @@ package with the finding, and what a minimum similarity would remove. It reads t
 releases in the index from Governance and calls the embedding model (`THEMIS_OLLAMA_URL`,
 `THEMIS_INTELLIGENCE_EMBED_MODEL`) once per CVE. It calls no language model and writes nothing.
 
+`--min 0.95` measures the search with that minimum similarity; the default is the node's own
+`THEMIS_INTELLIGENCE_PRECEDENT_MIN_SCORE`. `run` accepts it too, and applies it to each case's
+frozen past decisions. Compare `run --min 0` with `run --min 0.95` before setting it on the node.
+
 **Three honest limits, by design (D-Δ4a-2/4/6):**
 - **Information capabilities** (`plan_remediation`, `explain_vulnerability`, `compare_releases`)
   score **groundedness / well-formedness, NOT answer quality** — prose has no single correct

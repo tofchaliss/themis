@@ -60,7 +60,7 @@ func TestMeasureOpen(t *testing.T) {
 		{FindingID: "F3", FaultlineID: "FL-CVE-7", ReleaseID: "gone", CVE: "CVE-7", Vector: []float32{0, 0}},
 	}
 	emb := tableEmbedder{"CVE-1": {1, 0}, "CVE-2": {1, 0.1}, "CVE-3": {1, 1}}
-	run, err := measureOpen(context.Background(), records, estate{}, emb, 10, 5)
+	run, err := measureOpen(context.Background(), records, estate{}, emb, 10, 5, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +71,18 @@ func TestMeasureOpen(t *testing.T) {
 	}
 	var b strings.Builder
 	printOpen(&b, run, 5)
-	for _, want := range []string{"asked about 3 of 3 open CVEs", "1 releases or findings could not be read", "0.75     2/2              0/1              1/3"} {
+	for _, want := range []string{"asked about 3 of 3 open CVEs", "1 releases or findings could not be read", "0.80     2/2              0/1              1/3"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("the report lacks %q:\n%s", want, b.String())
 		}
 	}
 
-	if _, err := measureOpen(context.Background(), records, estate{}, tableEmbedder{}, 10, 5); err == nil {
+	run, err = measureOpen(context.Background(), records, estate{}, emb, 10, 5, 0.8)
+	if err != nil || run.report.Unrelated != 0 || run.report.SameCVE != 1 || run.report.SharesPackage != 1 {
+		t.Errorf("with a minimum: %+v, %v", run, err)
+	}
+
+	if _, err := measureOpen(context.Background(), records, estate{}, tableEmbedder{}, 10, 5, 0); err == nil {
 		t.Error("a dead embedding model was measured as a search result")
 	}
 }
