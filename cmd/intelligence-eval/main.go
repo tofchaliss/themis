@@ -23,6 +23,8 @@
 //	                                            text; a partial run is printed, never stored
 //	intelligence-eval promote <corr> --label [--expect] — copy a logged invocation into the
 //	                                            durable golden set, with its expected answer
+//	intelligence-eval search [--k 5]          — score the past-decision search on the node's own
+//	                                            decisions; asks no model and writes nothing
 package main
 
 import (
@@ -46,7 +48,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: intelligence-eval <run|promote> [args]")
+		fmt.Fprintln(os.Stderr, "usage: intelligence-eval <run|promote|search> [args]")
 		os.Exit(2)
 	}
 	dsn := os.Getenv("THEMIS_DATABASE_DSN")
@@ -72,6 +74,11 @@ func main() {
 	case "promote":
 		if err := promote(ctx, st, os.Args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "promote: %v\n", err)
+			os.Exit(1)
+		}
+	case "search":
+		if err := searchEval(ctx, st, os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "search: %v\n", err)
 			os.Exit(1)
 		}
 	default:
