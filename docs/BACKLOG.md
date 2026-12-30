@@ -533,6 +533,9 @@ three angles, and two of them proposed fixes that would not have worked.
   discovery query uses the right `distro=` hint for a UBI image (a UBI 8 image reports the RHEL
   minor it was built from); (4) if any purl names no vendor, this becomes `KN-VENDOR-BUILD-3`
   and takes its priority.
+  **A real one is on the estate (2026-12-30):** a UBI 9 minimal image, scanned by Trivy and by
+  Syft; both name 165 packages as `pkg:rpm/redhat/…`, so the vendor is named there. Not yet
+  looked at: rpm purls written any other way, the `distro=` qualifier, and its match rows.
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl

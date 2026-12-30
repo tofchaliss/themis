@@ -501,8 +501,11 @@ reads it from the stored document of the newest SBOM in force: the operating-sys
 (CycloneDX or SPDX), else the `distro=` most packages carry; neither ⇒ "not stated in the SBOM".
 UBI packages are plain Red Hat builds, so "Red Hat UBI" is shown only when the document names a
 UBI image or carries its `com.redhat.component` label; otherwise it reads Red Hat Enterprise
-Linux. It is a label only: no verdict reads it. Cost: one document download per SBOM and
-session; an `os` field on the Evidence API would remove it (API change, not asked).
+Linux. Trivy's SPDX writes that label as text on the image's package, Syft's SPDX not at all
+(measured 2026-12-30: one UBI 9 minimal image, scanned by both), so when the newest SBOM reads as
+plain Red Hat, up to two older SBOMs in force of the same release are asked, and UBI is taken
+only for the same version. It is a label only: no verdict reads it. Cost: one document download
+per SBOM and session, up to three for a Red Hat image; an `os` field on the Evidence API would remove it (API change, not asked).
 Measured on the owner's estate 2026-12-30: 106 of 121 SBOMs name their OS; the other 15 are builds
 of three monitoring images whose SBOMs (Syft, SPDX) hold Go packages and no OS package; each
 lists `pkg:generic/busybox@1.38.0`, so the base is BusyBox, not UBI. So the

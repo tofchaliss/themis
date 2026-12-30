@@ -28,6 +28,7 @@ const NAMES: Record<string, string> = {
   chainguard: "Chainguard",
 };
 const RED_HAT = "Red Hat Enterprise Linux";
+const UBI = "Red Hat UBI";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
@@ -73,9 +74,14 @@ function saysUbi(doc: Obj): boolean {
   const root = obj(obj(doc.metadata).component);
   const image = (s: string) => /(^|\/)ubi\d+(-[a-z]+)?([:@/]|$)/i.test(s);
   if (image(str(root.name)) || image(str(doc.name))) return true;
-  return [...list(root.properties), ...list(obj(doc.metadata).properties)].some(
-    (p) => /com\.redhat\.component$/.test(str(p.name)) && /^ubi\d+/i.test(str(p.value)),
-  );
+  const cdx = [...list(root.properties), ...list(obj(doc.metadata).properties)].map((p) => `${str(p.name)}: ${str(p.value)}`);
+  // Trivy's SPDX writes the image's labels as text on the image's package:
+  // "Labels:com.redhat.component: ubi9-minimal-container".
+  const spdx = [doc, ...list(doc.packages)].flatMap((p) => [
+    ...(Array.isArray(p.attributionTexts) ? p.attributionTexts.map(str) : []),
+    ...list(p.annotations).map((a) => str(a.comment)),
+  ]);
+  return [...cdx, ...spdx].some((t) => /(^|:)com\.redhat\.component: *ubi\d+/i.test(t));
 }
 
 /** The OS of one SBOM document, or null when it does not say. */
@@ -97,6 +103,11 @@ export function sbomOsLabel(document: string): { text: string; found: boolean } 
   if (busybox) return { text: `BusyBox ${busybox[1] ?? ""}`.trim() + " (no Linux distribution)", found: false };
   return { text: purls.length ? "no OS packages in the SBOM" : NOT_STATED, found: false };
 }
+
+/** Another SBOM of the same release may name UBI where this one cannot: Syft's SPDX carries no
+ * image labels, Trivy's does. Same Red Hat version only. */
+export const couldBeUbi = (text: string) => text.startsWith(RED_HAT);
+export const sameButUbi = (text: string, other: string) => other === text.replace(RED_HAT, UBI);
 
 function parse(document: string): Obj {
   try {
@@ -122,6 +133,6 @@ function osOf(doc: Obj): SbomOs | null {
     : spdx
       ? named(str(spdx.name), str(spdx.versionInfo))
       : mostCommonDistro(purlsOf(doc));
-  if (os?.name === RED_HAT && saysUbi(doc)) return { name: "Red Hat UBI", version: os.version };
+  if (os?.name === RED_HAT && saysUbi(doc)) return { name: UBI, version: os.version };
   return os;
 }

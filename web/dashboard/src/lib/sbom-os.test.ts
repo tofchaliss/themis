@@ -36,6 +36,14 @@ describe("sbomOs", () => {
     expect(os({ metadata: { component: { name: "example/ubi9:1" } }, components: [entry("rocky", "9.4")] })?.name).toBe("Rocky Linux");
   });
 
+  it("reads the image labels Trivy writes into SPDX", () => {
+    const image = (extra: object) => ({ packages: [{ name: "redhat", versionInfo: "9.9", primaryPackagePurpose: "OPERATING-SYSTEM" }, { name: "example/app", primaryPackagePurpose: "CONTAINER", ...extra }] });
+    const ubi = { name: "Red Hat UBI", version: "9.9" };
+    expect(os(image({ attributionTexts: ["ImageID: x", "Labels:com.redhat.component: ubi9-minimal-container"] }))).toEqual(ubi);
+    expect(os(image({ annotations: [{ comment: "Labels:com.redhat.component: ubi9-minimal-container" }] }))).toEqual(ubi);
+    expect(os(image({ attributionTexts: ["Labels:com.redhat.component: other-container"] }))?.name).toBe("Red Hat Enterprise Linux");
+  });
+
   it("says why there is no OS, when the document tells", () => {
     const label = (...purls: string[]) => sbomOsLabel(JSON.stringify({ packages: purls.map((p) => ({ externalRefs: [{ referenceLocator: p }] })) }));
     expect(label("pkg:golang/x@1", "pkg:generic/busybox@1.36.1")).toEqual({ text: "BusyBox 1.36.1 (no Linux distribution)", found: false });
