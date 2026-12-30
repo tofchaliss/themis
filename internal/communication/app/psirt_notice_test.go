@@ -877,3 +877,56 @@ func TestPSIRTDigest_DailyMailNameOnlyCVEs(t *testing.T) {
 		t.Fatalf("snapshot = %v", s)
 	}
 }
+
+// A tie told twice in one day, first by its confirmed name and then by the engine's match, is one
+// row and one change; a name the engine has not judged, another version, another release and one
+// an admin sent again all stay.
+func TestPSIRTNameOnlyRowGoesWhenTheEngineJudged(t *testing.T) {
+	tie := func(id, release, cve, state, version string) app.PSIRTNotice {
+		key := state
+		if state == "candidate" {
+			key = "candidate:3"
+		}
+		n := notice(id, release, cve, state, key)
+		n.Evidence = "pkg:generic/ffmpeg@" + version + " tied"
+		n.SentAt, n.ReleaseLabel = time.Date(2026, 10, 3, 1, 0, 0, 0, time.UTC), release
+		return n
+	}
+	again := tie("e7", "rel-2", "CVE-2026-1", "candidate", "3.4.14")
+	again.Reannounced = true
+	back := tie("e8", "rel-1", "CVE-2026-3", "candidate", "3.4.14") // tied by name again after the match
+	back.OccurredAt = back.OccurredAt.Add(time.Hour)
+	ps := newPSIRTStore()
+	for _, n := range []app.PSIRTNotice{
+		tie("e1", "rel-1", "CVE-2026-1", "candidate", "3.4.14"), tie("e2", "rel-1", "CVE-2026-1", "match", "3.4.14"),
+		tie("e3", "rel-1", "CVE-2026-2", "candidate", "3.4.14"), tie("e4", "rel-1", "CVE-2026-1", "candidate", "4.0"),
+		tie("e5", "rel-2", "CVE-2026-2", "match", "3.4.14"), tie("e6", "rel-2", "CVE-2026-1", "match", "3.4.14"), again,
+		tie("e9", "rel-1", "CVE-2026-3", "match", "3.4.14"), back,
+	} {
+		ps.rows = append(ps.rows, n)
+		ps.sent[n.EventID] = "d"
+	}
+	intents := newIntentStore()
+	clock := &psirtClock{now: time.Date(2026, 10, 3, 8, 5, 0, 0, time.UTC)}
+	d := app.NewPSIRTDigest(ps, intentSvc(intents, app.DeliveryIntentConfig{}), flakyIdentity{}, &intentIDs{}, clock, 0).WithDailyMail(8, 0, time.UTC)
+	if _, err := d.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snap := intents.created[0].Snapshot
+	got := app.DecodePSIRTTables(snap[app.SnapshotPSIRTDailyTable])
+	want := [][]app.PSIRTTableRow{
+		{
+			{CVE: "CVE-2026-1, CVE-2026-3", Components: "ffmpeg", Version: "3.4.14", Verdict: "affected"},
+			{CVE: "CVE-2026-1", Components: "ffmpeg", Version: "4.0", Verdict: "tied by name, not judged"},
+			{CVE: "CVE-2026-2, CVE-2026-3", Components: "ffmpeg", Version: "3.4.14", Verdict: "tied by name, not judged"},
+		},
+		{
+			{CVE: "CVE-2026-1, CVE-2026-2", Components: "ffmpeg", Version: "3.4.14", Verdict: "affected"},
+			{CVE: "CVE-2026-1", Components: "ffmpeg", Version: "3.4.14", Verdict: "tied by name, not judged; sent again"},
+		},
+	}
+	if len(got) != 2 || got[0].Changes != 5 || got[1].Changes != 3 || snap[app.SnapshotPSIRTCount] != "8" ||
+		fmt.Sprint(got[0].Rows) != fmt.Sprint(want[0]) || fmt.Sprint(got[1].Rows) != fmt.Sprint(want[1]) {
+		t.Fatalf("count %s, tables = %+v", snap[app.SnapshotPSIRTCount], got)
+	}
+}
