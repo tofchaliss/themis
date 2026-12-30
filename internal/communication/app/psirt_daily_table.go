@@ -87,6 +87,33 @@ func psirtVerdict(n PSIRTNotice) string {
 	return v
 }
 
+// withoutJudgedCandidates leaves out a "tied by name, not judged" notice when the same daily
+// mail also holds the engine's match for the same release, CVE, component and version: the tie was
+// told twice, first when the name was confirmed and again when the engine judged it, and the
+// verdict is the newer and stronger word (owner's question 2026-12-30). A candidate newer than
+// the match, and a notice an admin sent again on purpose, always stay.
+func withoutJudgedCandidates(rows []PSIRTNotice) []PSIRTNotice {
+	type key struct{ release, cve, name, version string }
+	of := func(n PSIRTNotice) key {
+		name, version := PSIRTComponentOf(n.Evidence)
+		return key{n.ReleaseID, n.CVE, name, version}
+	}
+	judged := map[key]time.Time{} // when the engine last spoke
+	for _, n := range rows {
+		if k := of(n); n.AssociationState == "match" && !n.OccurredAt.Before(judged[k]) {
+			judged[k] = n.OccurredAt
+		}
+	}
+	out := make([]PSIRTNotice, 0, len(rows))
+	for _, n := range rows {
+		at, ok := judged[of(n)]
+		if n.AssociationState == "match" || n.Reannounced || !ok || n.OccurredAt.After(at) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // psirtReleaseTable builds one release's table in two steps (owner's ask 2026-12-23). First the
 // notices fold by component, version and verdict, gathering their CVEs: "stdlib 1.27.4 affected"
 // is one row with its six CVEs, not six rows. Then components whose CVE list, version and

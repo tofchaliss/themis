@@ -511,6 +511,7 @@ func words(status string) string { return strings.ReplaceAll(status, "_", " ") }
 // psirtDailySnapshot is what the daily mail says: the counts over every release, then one table
 // per release, in the order of the store (by release name).
 func psirtDailySnapshot(rows []PSIRTNotice) map[string]string {
+	rows = withoutJudgedCandidates(rows)
 	var order []string
 	byRelease := map[string][]PSIRTNotice{}
 	for _, n := range rows {

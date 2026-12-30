@@ -5694,6 +5694,13 @@ to none of the releases. On the card the owner chose the floor "Critical and Hig
    is counted ("... and N more row(s)"). The verdict reads: the version-range answer of a match
    ("affected", "not affected", "cannot tell"), "now X (was Y)" for a verdict that got worse,
    "tied by name, not judged" for a candidate, with "; sent again" when an admin re-announced.
+   Since 2026-12-30 (owner's question: "why is the same CVE under affected and tied by name?") a
+   candidate row is left out, and not counted, when the same daily mail holds the engine's match for
+   the same release, CVE, component and version. D9 tells both states of one tie, the confirmed
+   name and then the match, and with cards fetched by themselves both fall in one day; the match
+   is the newer and stronger word. A candidate the engine has not judged, one newer than the
+   match, and one an admin sent again, stay. Only the daily mail changes: the hourly summary
+   (webhook), the events and their history still tell both.
 2. **HTML and plain text.** The mail is sent as `multipart/alternative`: the plain text first
    (same rows, `CVE | component | version | verdict`), the HTML second (inline-styled tables, every
    value escaped). The intent payload carries both: an optional header line
