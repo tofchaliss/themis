@@ -2428,6 +2428,9 @@ under the 2026-08-07 re-derivation standard.
       by CPE (NVD only enriches cards that exist), so it is judged by the scanner's findings
       alone. Either a CPE → Maven table line per product (a decision each) or a CPE-keyed NVD
       discovery seam. Decide when a second such product appears.
+      **It has (measured 2026-12-30):** 15 stored SBOMs of three BusyBox-based monitoring images
+      carry `pkg:generic/busybox@1.38.0`; no feed is asked about it, so a BusyBox CVE reaches
+      those releases only through a scanner report. Waits for the owner's decision.
   - [ ] **Epoch spelling on the report road.** The inventory version has no epoch (the form every
     real advisory line seen so far used); if Nessus ever prints `1:` in `Remote package installed`,
     that finding will not resolve onto its inventory twin. Check on the VM round.
