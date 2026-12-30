@@ -543,6 +543,10 @@ three angles, and two of them proposed fixes that would not have worked.
   **Still open, so not ticked:** no row is cleared (84 of 84 open), so clearing is not shown on
   this image; and it holds no module package, so the modular half of (2) waits for a UBI image
   that has one (for example a UBI 8 language image).
+  **Base images of the whole estate the same day (121 releases):** Rocky 77, Alpine 23, BusyBox 15,
+  Red Hat 5 (four are host scans), UBI 1. One of the Red Hat ones is a small container image
+  whose SBOM carries no image labels, so it may be UBI without saying so; the owner looks at its
+  Dockerfile later. Its verdicts do not depend on the answer: its packages name Red Hat.
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl
