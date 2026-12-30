@@ -533,9 +533,16 @@ three angles, and two of them proposed fixes that would not have worked.
   discovery query uses the right `distro=` hint for a UBI image (a UBI 8 image reports the RHEL
   minor it was built from); (4) if any purl names no vendor, this becomes `KN-VENDOR-BUILD-3`
   and takes its priority.
-  **A real one is on the estate (2026-12-30):** a UBI 9 minimal image, scanned by Trivy and by
-  Syft; both name 165 packages as `pkg:rpm/redhat/…`, so the vendor is named there. Not yet
-  looked at: rpm purls written any other way, the `distro=` qualifier, and its match rows.
+  **Measured 2026-12-30 on a real UBI 9 minimal image** (165 rpm packages, two Trivy SBOMs and
+  one Syft SBOM):
+  (1) all 165 purls are `pkg:rpm/redhat/…`; Trivy writes `distro=redhat-9.9` (epoch as a
+  qualifier), Syft `distro=rhel-9.9`. (3) Both spellings map to OSV's Red Hat ecosystem and the
+  image has matches: 84 rows on 15 packages. (2) The ten rows read (dbus, expat, gnupg2, nss) are
+  each compared with el9 fix builds and are really below them. (4) No purl lacks a vendor, so
+  `KN-VENDOR-BUILD-3` is not raised by UBI.
+  **Still open, so not ticked:** no row is cleared (84 of 84 open), so clearing is not shown on
+  this image; and it holds no module package, so the modular half of (2) waits for a UBI image
+  that has one (for example a UBI 8 language image).
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl
