@@ -1214,6 +1214,20 @@ three angles, and two of them proposed fixes that would not have worked.
   (several hundred on the estate) are counted nowhere in the mail. It needs a count read on
   Knowledge (an API change) and one line in the mail.
 
+- [ ] **AI first look at a Finding that breached its SLA** (id `AI-TRIAGE-1`, 2026-12-30, S3,
+  design agreed, **the build waits for the owner's go**). At breach, for Critical and High only,
+  a Governance worker asks the AI once and stores the answer as an AI proposal; a person still
+  decides, the SLA clock and the breach are untouched. Skips a Finding that already holds an
+  open vendor or rule proposal. 50 asks a day, off by default, one daily summary to the
+  operations audience. Steps T1 (Governance: migration, worker, switch), T2 (GUI badge and
+  filter), T3 (daily summary), T4 (VM check). EDR-AITRIAGE-01.
+
+- [ ] **How many waiting system proposals on breached Findings could be signed today is not
+  measured** (id `AI-TRIAGE-SIGN-1`, 2026-12-30, S3). On the beta estate 1,339 of 1,621
+  breached, undecided Critical and High Findings hold an open vendor or rule proposal that
+  nobody signed. `scripts/vex-accept-applicable.sh` and `scripts/range-accept-provable.sh` in
+  dry-run would say how many qualify. EDR-AITRIAGE-01 AT-1.
+
 - [x] **No page for the PSIRT alias list** (id `PSIRT-ALIAS-GUI-1`, 2026-12-04, left out of I3
   on purpose, S3: a wrong "Not ours" can only be taken back on the API). The card states an
   alias from a row ("Confirm", "Not ours"). The list in force and its history are on
