@@ -25,6 +25,7 @@ export const AI_REASONS: Record<string, [string, Tone, string]> = {
   unreachable: ["Intelligence unreachable", "warn", "The Intelligence node did not answer: an operations problem, not an AI verdict."],
   declined: ["no reason stated", "info", "The Gateway produced nothing and sent no reason (an Intelligence node older than AI-204-1)."],
   business_verification_failed: ["failed our own check", "crit", "The answer cited evidence Governance could not vouch for, so nothing was recorded."],
+  stance_not_allowed: ["stance not allowed here", "info", "The AI first look after an SLA breach may not propose this stance (accepted risk needs a named owner), so nothing was recorded."],
 };
 
 export function AiOutcome({ reason, detail }: { reason?: string | null; detail?: string | null }) {

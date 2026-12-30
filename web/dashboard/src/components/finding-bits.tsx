@@ -207,6 +207,26 @@ export function SlaCell({ sla }: { sla?: SLA }) {
   );
 }
 
+/** EDR-AITRIAGE-01 D10: the AI looked at this Finding by itself after it breached its SLA.
+ * It only proposed; a person still decides. A skipped Finding carries no mark. */
+export const isAiTriaged = (p: PostureEntry) => p.ai_triage?.outcome === "proposed";
+
+export function AiTriageBadge({ entry }: { entry: PostureEntry }) {
+  const m = entry.ai_triage;
+  if (!m || m.outcome === "skipped") return null;
+  if (m.outcome === "proposed")
+    return (
+      <Badge tone="ai" title="Themis asked the AI by itself after the SLA breach, and the AI proposed an answer. It is a proposal only: a person still decides.">
+        AI triaged
+      </Badge>
+    );
+  return (
+    <Badge tone="neutral" title={`Themis asked the AI after the SLA breach and got no usable answer${m.reason ? ` (${m.reason.replaceAll("_", " ")})` : ""}. Nothing was recorded on the finding.`}>
+      AI: no answer
+    </Badge>
+  );
+}
+
 /** Carriers first (unknown counts as carrier: a gap in attribution must never hide a flaw). */
 export function packageSummary(components?: Component[]): {
   name: string;

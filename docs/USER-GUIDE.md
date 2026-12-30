@@ -627,7 +627,7 @@ AI is optional. When it is off, its sections simply do not appear.
 
 How to use **Ask the AI**:
 
-1. Press **Ask the AI** on the decision page. It is never asked automatically.
+1. Press **Ask the AI** on the decision page.
 2. Keep working: a local model can take a few minutes.
 3. Read the answer. To use it, press **Use this in the form**. Values you already typed are
    replaced only after you confirm.
@@ -636,6 +636,17 @@ How to use **Ask the AI**:
 5. A saved answer does not change when Themis or the model is updated. Press **Ask the AI
    again** for a fresh one. The page then shows the newest answer; the earlier one stays under
    **Proposals waiting** until you reject it.
+
+The AI first look after an SLA breach (off unless your administrator switched it on):
+
+- Themis asks the AI by itself, once, for a Critical or High Finding that passed its SLA date
+  with no decision. It asks nowhere else by itself.
+- The answer is an ordinary AI proposal. Nothing is decided: a person still accepts or rejects
+  it, and the SLA date and the breach stay as they were.
+- The release list shows **AI triaged** on such a row, and the **AI triaged** filter keeps only
+  those rows. The decision page says **after SLA breach** beside the proposal.
+- A Finding that already has a vendor or rule proposal waiting is not asked about.
+- The operations list gets one mail a day with the counts.
 
 Good to know:
 

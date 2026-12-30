@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/themis-project/themis/internal/communication/adapters/governance"
+	"github.com/themis-project/themis/internal/communication/app"
 	"github.com/themis-project/themis/internal/communication/domain"
 )
 
@@ -398,5 +399,29 @@ func TestClient_RemediationMetrics(t *testing.T) {
 	srv.Close()
 	if _, err := c.RemediationMetrics(context.Background(), "", ""); err == nil {
 		t.Fatal("transport error swallowed")
+	}
+}
+
+// EDR-AITRIAGE-01 D9: the daily mail reads the counts since a point in time.
+func TestClient_AITriageSince(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/ai-triage" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"enabled":true,"daily_limit":50,"asked_in_window":14,"waiting":7,"since":"2026-10-03T02:30:00Z","counts":{"proposed":12,"skipped":30,"no_answer":2},"outcomes":[]}`))
+	}))
+	defer srv.Close()
+	c := governance.NewClient(srv.URL, srv.Client())
+	day, err := c.AITriageSince(context.Background(), time.Date(2026, 10, 3, 8, 0, 0, 0, time.FixedZone("IST", 5*3600+1800)))
+	want := app.AITriageDay{Enabled: true, DailyLimit: 50, Waiting: 7, Proposed: 12, NoAnswer: 2, Skipped: 30}
+	if err != nil || day != want || gotQuery != "limit=1&since=2026-10-03T02%3A30%3A00Z" {
+		t.Fatalf("day = %+v %v (query %q)", day, err, gotQuery)
+	}
+	srv.Close()
+	if _, err := c.AITriageSince(context.Background(), time.Now()); err == nil || !strings.Contains(err.Error(), "AI first look record") {
+		t.Fatalf("transport error = %v", err)
 	}
 }

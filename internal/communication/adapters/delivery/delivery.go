@@ -299,6 +299,11 @@ type Config struct {
 	// every summary. PSIRTMailZone is its IANA zone (default UTC).
 	PSIRTMailAt   string
 	PSIRTMailZone string
+	// AITriageMailAt is the time of day ("HH:MM") of the daily AI first look mail to the
+	// operations audience (EDR-AITRIAGE-01 D9); empty = 08:00, "off" = no mail. AITriageMailZone
+	// is its IANA zone (default UTC).
+	AITriageMailAt   string
+	AITriageMailZone string
 	// Interval is the worker loop's cadence.
 	Interval time.Duration
 
@@ -404,6 +409,8 @@ func ConfigFromEnv() Config {
 		PSIRTAudience:         os.Getenv("THEMIS_COMMUNICATION_PSIRT_AUDIENCE"),
 		PSIRTMailAt:           strings.TrimSpace(os.Getenv("THEMIS_COMMUNICATION_PSIRT_MAIL_AT")),
 		PSIRTMailZone:         strings.TrimSpace(os.Getenv("THEMIS_COMMUNICATION_PSIRT_MAIL_TZ")),
+		AITriageMailAt:        strings.TrimSpace(os.Getenv("THEMIS_COMMUNICATION_AI_TRIAGE_MAIL_AT")),
+		AITriageMailZone:      strings.TrimSpace(os.Getenv("THEMIS_COMMUNICATION_AI_TRIAGE_MAIL_TZ")),
 	}
 }
 
@@ -450,9 +457,9 @@ func (c Config) withDefaults() Config {
 // to tell what the node will do. It prints whether each credential is SET, never its value: a
 // startup line is telemetry, and telemetry is not a place a token may appear even once.
 func (c Config) String() string {
-	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q psirt_audience=%q psirt_mail_at=%q psirt_mail_tz=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s psirt_digest_interval=%s",
+	return fmt.Sprintf("enabled=%t workers=%d batch=%d max_attempts=%d backoff=%s..%s interval=%s deadletter_audience=%q decision_audience=%q evaluation_audience=%q psirt_audience=%q psirt_mail_at=%q psirt_mail_tz=%q ai_triage_mail_at=%q ai_triage_mail_tz=%q rebuild_max_attempts=%d rebuild_open_from=%s jira=[%s] mail=[%s] jenkins=[%s] webhook=[%s] webhook_routes=%v sla_digest_interval=%s psirt_digest_interval=%s",
 		c.Enabled, c.Workers, c.Batch, c.MaxAttempts, c.BackoffInitial, c.BackoffMax, c.Interval, c.DeadLetterAudience,
-		c.DecisionAudience, c.EvaluationAudience, firstOf(c.PSIRTAudience, c.EvaluationAudience), firstOf(c.PSIRTMailAt, "every summary"), firstOf(c.PSIRTMailZone, "UTC"), c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval, c.PSIRTDigestInterval)
+		c.DecisionAudience, c.EvaluationAudience, firstOf(c.PSIRTAudience, c.EvaluationAudience), firstOf(c.PSIRTMailAt, "every summary"), firstOf(c.PSIRTMailZone, "UTC"), firstOf(c.AITriageMailAt, defaultAITriageMailAt), firstOf(c.AITriageMailZone, "UTC"), c.RebuildMaxAttempts, firstOf(c.RebuildOpenFrom, app.RebuildOpenFromEvaluation), c.Jira, c.Mail, c.Jenkins, c.Webhook, c.WebhookRoutes, c.SLADigestInterval, c.PSIRTDigestInterval)
 }
 
 func firstOf(v, fallback string) string {
@@ -556,6 +563,29 @@ func maxDuration(a, b time.Duration) time.Duration {
 		return a
 	}
 	return b
+}
+
+// defaultAITriageMailAt is when the daily AI first look mail goes when no time is set.
+const defaultAITriageMailAt = "08:00"
+
+// AITriageDailyMail reads the time of the daily AI first look mail: ok is false when it is set
+// to "off". No time means 08:00. A time that is not HH:MM, or a zone the system does not know,
+// is an error.
+func (c Config) AITriageDailyMail() (hour, minute int, loc *time.Location, ok bool, err error) {
+	if strings.EqualFold(c.AITriageMailAt, "off") {
+		return 0, 0, nil, false, nil
+	}
+	at, err := time.Parse("15:04", firstOf(c.AITriageMailAt, defaultAITriageMailAt))
+	if err != nil {
+		return 0, 0, nil, false, fmt.Errorf("THEMIS_COMMUNICATION_AI_TRIAGE_MAIL_AT=%q is not HH:MM or off", c.AITriageMailAt)
+	}
+	loc = time.UTC
+	if c.AITriageMailZone != "" {
+		if loc, err = time.LoadLocation(c.AITriageMailZone); err != nil {
+			return 0, 0, nil, false, fmt.Errorf("THEMIS_COMMUNICATION_AI_TRIAGE_MAIL_TZ=%q: %w", c.AITriageMailZone, err)
+		}
+	}
+	return at.Hour(), at.Minute(), loc, true, nil
 }
 
 // PSIRTDailyMail reads the daily PSIRT mail time: ok is false when none is set (a mail goes with

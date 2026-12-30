@@ -738,6 +738,18 @@ func (s *DeliveryIntentService) EnqueuePSIRTDailyMail(ctx context.Context, linea
 	return s.create(ctx, in)
 }
 
+// EnqueueAITriageDailyMail records the daily mail of the AI first look (EDR-AITRIAGE-01 D9): one
+// summary of the day for the operations audience, the same readers as a failed delivery, and
+// never a mail per Finding. Its subject is the day, keyed on originEventID.
+func (s *DeliveryIntentService) EnqueueAITriageDailyMail(ctx context.Context, lineage IntentLineage, originEventID string, snapshot map[string]string) (Intent, error) {
+	if strings.TrimSpace(originEventID) == "" {
+		return Intent{}, ErrNoSubject
+	}
+	in := s.newIntent(IntentEmail, s.cfg.DeadLetterAudience, lineage, originEventID, snapshot)
+	in.Snapshot[snapshotKeyNotification] = notificationAITriageDaily
+	return s.create(ctx, in)
+}
+
 // webhookTagsReadable returns the error of reading the Release's tags when kind has a route by
 // tag, and nil otherwise. webhookRoute falls back to the plain route when the tags cannot be
 // read; a caller that must never pick a route blind asks this first.

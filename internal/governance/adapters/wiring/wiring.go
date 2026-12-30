@@ -64,6 +64,11 @@ type Governance struct {
 	// posture and /sla-policy, and its breach sweep runs on the review-by cadence. Always wired;
 	// without a Registry seam every Finding reads the estate policy.
 	SLA *app.SLAService
+	// AITriage is the AI first look at a breached Finding (EDR-AITRIAGE-01): it serves
+	// /ai-triage, and its worker asks the AI once per breached Critical or High Finding nobody
+	// decided. Always wired and OFF; the composition root switches it on from
+	// THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED and runs it.
+	AITriage *app.AITriageService
 	// FixAvailable is the fix-available sweep (EDR-INCIDENT-01 D1): it gathers Knowledge's
 	// fix-published notices and announces one governance.fix_available.v1 per release. Always
 	// wired; the composition root runs it on THEMIS_FIX_AVAILABLE_INTERVAL (0 disables).
@@ -131,7 +136,7 @@ func Wire(
 	}
 	sla := app.NewSLAService(st, productOf, sysClock{})
 	// blastCap normalization (< 2 ⇒ domain.DefaultBlastRadiusCap) is owned by NewReadService.
-	read := app.NewReadService(st, st, blast, blastCap).WithReleaseEvaluatedEvents(st).WithSLA(sla).WithUploadOutcomeReader(st)
+	read := app.NewReadService(st, st, blast, blastCap).WithReleaseEvaluatedEvents(st).WithSLA(sla).WithUploadOutcomeReader(st).WithAITriageMarks(st)
 	// The one configurable stance weight (D14). A zero or out-of-range value keeps the domain
 	// default rather than silently zeroing every mitigated Finding's triage number.
 	if mitigatedWeight > 0 {
@@ -175,7 +180,9 @@ func Wire(
 		fixVerdicts = kn
 	}
 	rebuildEval := app.NewRebuildEvaluationService(rebuildPolicy, st, fixVerdicts, sysClock{})
-	handler := govhttp.NewHandler(write, read).WithLogger(logger).WithSLA(sla).
+	// The AI first look (EDR-AITRIAGE-01) asks through the same use case a person's click runs.
+	aiTriage := app.NewAITriageService(st, write, sysClock{}, app.AITriageConfig{})
+	handler := govhttp.NewHandler(write, read).WithLogger(logger).WithSLA(sla).WithAITriage(aiTriage).
 		WithMetrics(app.NewMetricsService(st, estate, sla, sysClock{})).
 		WithRebuildPolicy(rebuildPolicy).
 		WithRebuildEvaluation(rebuildEval).
@@ -302,6 +309,7 @@ func Wire(
 		Rejudge:         rejudge,
 		ReviewBy:        app.NewReviewBySweep(write, st, sysClock{}),
 		SLA:             sla,
+		AITriage:        aiTriage,
 		FixAvailable:    app.NewFixAvailableSweep(st, sysClock{}),
 		RebuildTriggers: rebuildTriggers,
 		CaseSignals:     caseSignals,

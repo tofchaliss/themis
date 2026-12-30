@@ -43,6 +43,25 @@ type Worker struct {
 	silent SilentRequestSweeper
 	// psirt, when wired, sends the per-release PSIRT summaries (EDR-PSIRT-02 D9).
 	psirt *app.PSIRTDigest
+	// aiTriage, when wired, sends the daily mail of the AI first look (EDR-AITRIAGE-01 D9).
+	aiTriage *app.AITriageSummary
+}
+
+// WithAITriageSummary runs the daily AI first look mail beside the delivery loop.
+func (w *Worker) WithAITriageSummary(s *app.AITriageSummary) *Worker {
+	w.aiTriage = s
+	return w
+}
+
+// reportAITriage logs one pass of the daily AI first look mail.
+func (w *Worker) reportAITriage(sent bool, err error) {
+	if err != nil {
+		w.logger.Error("AI first look daily mail failed; tried again in an hour", observability.Err(err))
+		return
+	}
+	if sent {
+		w.logger.Info("AI first look daily mail recorded")
+	}
 }
 
 // psirtTick is how often the PSIRT summary looks for releases that are due, and so the longest a
@@ -174,6 +193,9 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 	if w.silent != nil {
 		go w.runSilentSweep(ctx, rebuildSweepInterval)
+	}
+	if w.aiTriage != nil {
+		go w.aiTriage.RunEvery(ctx, psirtTick, w.reportAITriage)
 	}
 	if w.psirt != nil {
 		go w.psirt.RunEvery(ctx, psirtTick, w.reportPSIRT)

@@ -24,6 +24,8 @@ import {
   PackageCell,
   SlaCell,
   StanceBadge,
+  AiTriageBadge,
+  isAiTriaged,
   allCarriersCleared,
   isSuppressed,
   packageSummary,
@@ -229,7 +231,7 @@ function ScansCard({ releaseId, version }: { releaseId: string; version: string 
   );
 }
 
-type Filter = "all" | "open" | "breached";
+type Filter = "all" | "open" | "breached" | "ai";
 
 export function Release({ id, version: hashVersion }: { id: string; version: string }) {
   const posture = usePosture(id);
@@ -257,9 +259,11 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
     [posture.data],
   );
   const breached = all.filter((p) => p.sla?.state === "breached");
+  // EDR-AITRIAGE-01 D10: the Findings the AI looked at by itself after an SLA breach.
+  const aiTriaged = all.filter(isAiTriaged);
   const needle = text.trim().toLowerCase();
   const rows = all
-    .filter((p) => (filter === "open" ? !p.has_position : filter === "breached" ? p.sla?.state === "breached" : true))
+    .filter((p) => (filter === "open" ? !p.has_position : filter === "breached" ? p.sla?.state === "breached" : filter === "ai" ? isAiTriaged(p) : true))
     .filter((p) => !needle || (p.cve ?? "").toLowerCase().includes(needle) || (p.components ?? []).some((c) => (c.name ?? "").toLowerCase().includes(needle)));
 
   const toggle = (fid: string) =>
@@ -308,6 +312,7 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                       ["all", `All (${all.length})`],
                       ["open", "Open"],
                       ["breached", `SLA breached (${breached.length})`],
+                      ["ai", `AI triaged (${aiTriaged.length})`],
                     ] as const
                   ).map(([f, label]) => (
                     <button
@@ -394,7 +399,10 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
                               <ExpertSeverity entry={p} />
                             </td>
                             <td className="py-2 pr-3">
-                              <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
+                              <span className="inline-flex flex-wrap items-center gap-1">
+                                <StanceBadge stance={p.stance} decided={p.has_position} cleared={allCarriersCleared(p)} />
+                                <AiTriageBadge entry={p} />
+                              </span>
                             </td>
                             <td className="py-2 pr-3">
                               <PackageCell components={p.components} />

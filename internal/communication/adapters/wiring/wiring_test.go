@@ -3,6 +3,7 @@ package wiring_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/themis-project/themis/internal/communication/adapters/delivery"
 	"github.com/themis-project/themis/internal/communication/adapters/inbound"
@@ -56,4 +57,19 @@ type stubPosture struct{}
 
 func (stubPosture) ReleaseSeverity(context.Context, string) ([]app.ReleaseSeverityRow, error) {
 	return nil, nil
+}
+
+func (stubPosture) AITriageSince(context.Context, time.Time) (app.AITriageDay, error) {
+	return app.AITriageDay{}, nil
+}
+
+// EDR-AITRIAGE-01 D9: the daily AI first look mail is wired by default, left out when set to
+// "off", and a wrong time wires no mail instead of stopping the node.
+func TestWireDeliveryAITriageMail(t *testing.T) {
+	for _, at := range []string{"", "off", "9am"} {
+		comm := wiring.Communication{Consumer: inbound.NewConsumer(nil), Posture: stubPosture{}}
+		if w := wiring.WireDelivery(comm, delivery.Config{Enabled: true, AITriageMailAt: at}, nil); w == nil {
+			t.Fatalf("mail time %q wired no worker", at)
+		}
+	}
 }
