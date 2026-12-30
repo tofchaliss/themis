@@ -25,3 +25,6 @@ func (w *Worker) ConfigForTest() Config { return w.cfg }
 
 // ReportPSIRTForTest logs one PSIRT summary pass as the loop does.
 func (w *Worker) ReportPSIRTForTest(p app.PSIRTDigestPass, err error) { w.reportPSIRT(p, err) }
+
+// ReportAITriageForTest logs one pass of the daily AI first look mail as the loop does.
+func (w *Worker) ReportAITriageForTest(sent bool, err error) { w.reportAITriage(sent, err) }

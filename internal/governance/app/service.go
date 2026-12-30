@@ -95,6 +95,7 @@ const (
 	ReasonAIUnreachable              = "unreachable"                  // transport failed or timed out
 	ReasonAIDeclined                 = "declined"                     // the Gateway produced nothing and said no more
 	ReasonBusinessVerificationFailed = "business_verification_failed" // the claim did not check out against OUR truth (T8)
+	ReasonStanceNotAllowed           = "stance_not_allowed"           // this caller may not take the recommended stance (EDR-AITRIAGE-01 D8)
 )
 
 // RecommendPosition is the on-demand AI seam (D8/D13, Revision 2): a human asks for an AI
@@ -109,6 +110,19 @@ const (
 // It is diagnostic only — every no-proposal path behaves identically, leaving the Finding
 // untouched. What it buys is that an operator can tell a correct refusal from an outage.
 func (s *FindingService) RecommendPosition(ctx context.Context, findingID domain.FindingID) (domain.ProposalID, bool, NoProposal, error) {
+	return s.recommend(ctx, findingID, nil)
+}
+
+// RecommendPositionExcept is RecommendPosition for a caller that may not take certain stances
+// (EDR-AITRIAGE-01 D8: the breach worker never proposes accepted_risk, which needs a named
+// owner). A recommendation of a refused stance is a no-proposal with reason
+// `stance_not_allowed` and the stance as its detail; everything else is identical, because it
+// is the same code.
+func (s *FindingService) RecommendPositionExcept(ctx context.Context, findingID domain.FindingID, refused ...domain.Stance) (domain.ProposalID, bool, NoProposal, error) {
+	return s.recommend(ctx, findingID, refused)
+}
+
+func (s *FindingService) recommend(ctx context.Context, findingID domain.FindingID, refused []domain.Stance) (domain.ProposalID, bool, NoProposal, error) {
 	if s.advisor == nil {
 		return "", false, NoProposal{Reason: ReasonAIDisabled}, nil // AI not wired — disabled
 	}
@@ -137,6 +151,11 @@ func (s *FindingService) RecommendPosition(ctx context.Context, findingID domain
 	for _, ref := range rec.Evidence {
 		if !vouchesRef(f, ref) {
 			return "", false, NoProposal{Reason: ReasonBusinessVerificationFailed, Detail: ref}, nil
+		}
+	}
+	for _, st := range refused {
+		if domain.Stance(rec.Stance) == st {
+			return "", false, NoProposal{Reason: ReasonStanceNotAllowed, Detail: rec.Stance}, nil
 		}
 	}
 	provenance := ""

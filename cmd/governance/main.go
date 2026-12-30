@@ -72,6 +72,14 @@ type config struct {
 	// a suppressed Finding whose decision carried a review_by date now past is re-surfaced on a
 	// clock, not only when its CVE happens to be enriched. Go duration, default 1h; "0" disables.
 	reviewByInterval time.Duration
+	// THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED — "1" switches on the AI first look at a Finding that
+	// breached its SLA (EDR-AITRIAGE-01). Off by default. On, a worker asks the AI once per
+	// breached Critical or High Finding nobody decided and stores the answer as an AI proposal;
+	// a person still decides, and the SLA clock and the breach are untouched. Needs the breach
+	// sweep (THEMIS_REVIEW_BY_INTERVAL not 0) and the AI seam (THEMIS_GOVERNANCE_AI_ENABLED=1).
+	aiTriageEnabled bool
+	// THEMIS_GOVERNANCE_AI_TRIAGE_DAILY_LIMIT — most asks per rolling 24 hours. Default 50.
+	aiTriageDailyLimit int
 	// THEMIS_REVIEW_WARNING — how far ahead of a decision's review-by date the review-by sweep
 	// announces governance.review_due_soon.v1, once per Position version (EDR-REMEDIATION-01 D2).
 	// Go duration, default 336h (14 days); "0" turns the warning off (expiry still re-surfaces).
@@ -134,6 +142,8 @@ func loadConfig() config {
 		rejudgeRanges:        os.Getenv("THEMIS_GOVERNANCE_REJUDGE_RANGES") == "1",
 		reviewByInterval:     envDurationDefault("THEMIS_REVIEW_BY_INTERVAL", time.Hour),
 		reviewWarning:        envDurationDefault("THEMIS_REVIEW_WARNING", domain.DefaultReviewWarning),
+		aiTriageEnabled:      os.Getenv("THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED") == "1",
+		aiTriageDailyLimit:   envIntDefault("THEMIS_GOVERNANCE_AI_TRIAGE_DAILY_LIMIT", app.DefaultAITriageDailyLimit),
 		fixAvailableInterval: envDurationDefault("THEMIS_FIX_AVAILABLE_INTERVAL", app.DefaultFixAvailableInterval),
 		scopeSweepInterval:   envDurationDefault("THEMIS_SCOPE_SWEEP_INTERVAL", app.DefaultScopeSweepInterval),
 		scoreSweepInterval:   envDurationDefault("THEMIS_SCORE_SWEEP_INTERVAL", app.DefaultScoreSweepInterval),
@@ -352,6 +362,33 @@ func main() {
 	logger.Info("psirt case worker enabled",
 		observability.String("poll", app.DefaultCaseSignalInterval.String()),
 		observability.String("refresh", cfg.caseRefreshInterval.String()))
+	// The AI first look at a breached Finding (EDR-AITRIAGE-01). Off unless switched on; it
+	// reads the breach log the SLA sweep writes and asks the AI one Finding at a time.
+	if cfg.aiTriageEnabled {
+		gov.AITriage.Configure(app.AITriageConfig{Enabled: true, DailyLimit: cfg.aiTriageDailyLimit})
+		tl := logger.Component("ai-triage")
+		go gov.AITriage.RunEvery(ctx, app.DefaultAITriageInterval, func(run app.AITriageRun, err error) {
+			if err != nil {
+				tl.Error("AI triage pass failed", observability.Err(err), observability.Int("proposed", run.Proposed),
+					observability.Int("no_answer", run.NoAnswer), observability.Int("outages", run.Outages))
+				return
+			}
+			if run.Proposed+run.NoAnswer+run.Skipped+run.Outages > 0 || (run.Stopped != "" && run.Stopped != app.AITriageStoppedDailyLimit) {
+				tl.Info("AI triage pass", observability.Int("proposed", run.Proposed), observability.Int("no_answer", run.NoAnswer),
+					observability.Int("skipped", run.Skipped), observability.Int("outages", run.Outages), observability.String("stopped", run.Stopped))
+			}
+		})
+		logger.Info("AI triage worker enabled", observability.String("poll", app.DefaultAITriageInterval.String()),
+			observability.Int("daily_limit", cfg.aiTriageDailyLimit))
+		if !cfg.aiEnabled {
+			logger.Warn("AI triage is on but the AI seam is off (THEMIS_GOVERNANCE_AI_ENABLED is not 1, or THEMIS_INTELLIGENCE_ENABLED=0) — every pass stops at once and nothing is asked or recorded")
+		}
+		if cfg.reviewByInterval <= 0 {
+			logger.Warn("AI triage is on but the SLA breach sweep is off (THEMIS_REVIEW_BY_INTERVAL=0) — no new breach is recorded, so no new Finding will be asked about")
+		}
+	} else {
+		logger.Info("AI triage worker off (THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED is not 1)")
+	}
 	// The rebuild-trigger worker (EDR-REBUILD-01 step R2 part 2): it judges each recorded trigger
 	// and records a decision with its event. It asks no build system for anything.
 	if gov.RebuildTriggers != nil {

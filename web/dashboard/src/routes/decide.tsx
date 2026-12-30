@@ -43,6 +43,8 @@ type Treatment = "" | "accept" | "transfer" | "avoid" | "mitigate_later";
 type Proposal = Governance["schemas"]["ProposalView"];
 /** A proposal nobody has decided yet. Governance's word is "proposed" (domain.StatusProposed). */
 const isWaiting = (p: Proposal) => p.status === "proposed";
+/** EDR-AITRIAGE-01 D10: nobody clicked for this answer. */
+const AI_BREACH_NOTE = "Nobody asked for this answer: Themis asked the AI by itself after this finding breached its SLA. It is a proposal only, and a person still decides.";
 type Asked = { kind: "recorded" } | { kind: "none"; reason: string | null; detail: string | null };
 
 /** Ask Governance for an AI recommendation. 201 recorded an advisory proposal; 204 is a
@@ -133,6 +135,7 @@ function AiBox({
               <StanceBadge stance={proposal.stance} decided />
               {proposal.evidence_trust && <Badge tone={proposal.evidence_trust === "inferred" ? "warn" : "neutral"}>{proposal.evidence_trust}</Badge>}
             </div>
+            {proposal.origin === "sla_breach" && <p className="text-xs text-ink-2">{AI_BREACH_NOTE}</p>}
             {proposal.rationale && <p className="leading-relaxed whitespace-pre-wrap">{proposal.rationale}</p>}
             {proposal.raised_at && <p className="text-xs text-ink-2">Answered {when(proposal.raised_at)}. A saved answer does not change when Themis or the model is updated; ask again for a fresh one.</p>}
             {filled && <p className="text-xs text-ink-2">In the form below. Record it as is, or change anything first.</p>}
@@ -567,6 +570,11 @@ export function Decide({ findingId, releaseId, version }: { findingId: string; r
                         <Badge>{p.stance}</Badge>
                         <span className="text-ink-2">by {p.proposer_kind}</span>
                         {p.proposer_kind === "ai" && <Badge tone="ai">AI</Badge>}
+                        {p.origin === "sla_breach" && (
+                          <Badge tone="ai" title={AI_BREACH_NOTE}>
+                            after SLA breach
+                          </Badge>
+                        )}
                         {p.evidence_trust && <Badge tone={p.evidence_trust === "inferred" ? "warn" : "neutral"}>{p.evidence_trust}</Badge>}
                       </div>
                       {p.rationale && <p className="mt-1 text-xs text-ink-2">{p.rationale}</p>}

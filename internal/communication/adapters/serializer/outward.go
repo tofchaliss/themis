@@ -126,6 +126,9 @@ func (r OutwardRenderer) RenderIntentPayload(ctx context.Context, in app.Intent)
 	case in.Type == app.IntentEmail && in.IsFixAvailableNotification():
 		subject, body := r.RenderFixAvailableEmail(ctx, in)
 		return app.BuildPayload(subject, body), nil
+	case in.Type == app.IntentEmail && in.IsAITriageDailyNotification():
+		subject, body := RenderAITriageDailyEmail(in)
+		return app.BuildPayload(subject, body), nil
 	case in.Type == app.IntentEmail && in.IsPSIRTDailyNotification():
 		subject, text, html := RenderPSIRTDailyEmail(in)
 		return app.BuildHTMLPayload(subject, text, html), nil

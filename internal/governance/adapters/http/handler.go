@@ -37,6 +37,8 @@ type Handler struct {
 	// seam is unconfigured, and a product-scoped key can then write NOTHING (fail-closed);
 	// admin is unaffected, so a node without the Registry seam still operates.
 	products ProductResolver
+	// aiTriage serves the AI first-look read (EDR-AITRIAGE-01). Nil ⇒ /ai-triage answers 503.
+	aiTriage *app.AITriageService
 	// sla serves the SLA policy (EDR-REMEDIATION-01 D1). Nil ⇒ /sla-policy answers 503.
 	sla *app.SLAService
 	// rebuild serves the installation rebuild policy (EDR-REBUILD-01 step R1). Nil ⇒
@@ -106,6 +108,12 @@ func (h *Handler) WithScopePropagation(sp *app.ScopePropagation) *Handler {
 	return h
 }
 
+// WithAITriage attaches the AI first-look read behind /ai-triage (EDR-AITRIAGE-01).
+func (h *Handler) WithAITriage(t *app.AITriageService) *Handler {
+	h.aiTriage = t
+	return h
+}
+
 // WithSLA attaches the SLA policy service behind /sla-policy.
 func (h *Handler) WithSLA(sla *app.SLAService) *Handler {
 	h.sla = sla
@@ -147,7 +155,28 @@ func (h *Handler) GetFinding(w http.ResponseWriter, r *http.Request, id string) 
 		writeErr(w, "cannot read finding", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toFindingView(f))
+	view := toFindingView(f)
+	h.markProposalOrigins(r.Context(), domain.FindingID(id), &view)
+	writeJSON(w, http.StatusOK, view)
+}
+
+// markProposalOrigins says, on a Finding view, which proposals the breach worker asked for
+// (EDR-AITRIAGE-01 D10). Best-effort: a Finding read never fails because this mark could not
+// be read, and without the service wired no proposal carries an origin.
+func (h *Handler) markProposalOrigins(ctx context.Context, id domain.FindingID, view *gen.FindingView) {
+	if h.aiTriage == nil || view == nil || view.Proposals == nil {
+		return
+	}
+	origins, err := h.aiTriage.ProposalOrigins(ctx, id)
+	if err != nil {
+		return
+	}
+	for i, p := range *view.Proposals {
+		if origin, ok := origins[domain.ProposalID(derefStr(p.Id))]; ok {
+			o := gen.ProposalViewOrigin(origin)
+			(*view.Proposals)[i].Origin = &o
+		}
+	}
 }
 
 // GetFindingAssessment handles GET /findings/{id}/assessment — the FindingAssessment Domain
@@ -158,7 +187,9 @@ func (h *Handler) GetFindingAssessment(w http.ResponseWriter, r *http.Request, i
 		writeErr(w, "cannot read finding assessment", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toFindingAssessment(a))
+	out := toFindingAssessment(a)
+	h.markProposalOrigins(r.Context(), domain.FindingID(id), out.Finding)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // toFindingAssessment maps the projection onto the wire. The knowledge half is omitted when
@@ -1046,6 +1077,12 @@ func toPostureEntry(e app.PostureEntry) gen.PostureEntry {
 	if e.SLA != nil {
 		sla := toSLAStatus(*e.SLA)
 		out.Sla = &sla
+	}
+	if e.AITriage != nil {
+		out.AiTriage = &gen.AITriageMark{
+			Outcome: gen.AITriageMarkOutcome(e.AITriage.Outcome), Reason: optStr(e.AITriage.Reason),
+			ProposalId: optStr(string(e.AITriage.ProposalID)), RecordedAt: e.AITriage.RecordedAt,
+		}
 	}
 	if len(e.Components) > 0 {
 		comps := toComponents(e.Components)

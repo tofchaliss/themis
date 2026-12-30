@@ -357,6 +357,24 @@ all three 2, Red Hat and Rocky 2; Rocky only 0, discovery feed and Rocky 0.
   to your releases by name only" with a count and rows, or "None in this day."
 - [ ] N.2 VM: the subject names the count when it is above zero.
 
+## Section 3h — AI first look after an SLA breach (EDR-AITRIAGE-01 steps T1-T3)
+
+- [ ] AT.1 VM: pull, build, restart `themis@governance`; governance migration 38 applied
+  (`ai_triage_outcomes` exists); the log says `AI triage worker off`; `GET /ai-triage` answers
+  `enabled: false` with the waiting count.
+- [ ] AT.2 VM: with `THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED=1` and a small
+  `THEMIS_GOVERNANCE_AI_TRIAGE_DAILY_LIMIT`, the first pass records the skips (about the number
+  of breached Findings that hold a vendor or rule proposal) and asks at most the limit, Critical
+  first; every `proposed` row names an AI proposal that is still `proposed` on its Finding.
+- [ ] AT.3 VM: no Finding gained a Position from it, and the `sla_breaches` count is unchanged.
+- [ ] AT.4 VM: a second pass inside the same 24 hours asks nothing more (`daily_limit`).
+- [ ] AT.5 GUI: on a release that holds a `proposed` outcome, the row shows "AI triaged", the
+  filter "AI triaged (n)" keeps only those rows, and the decision page shows "after SLA breach"
+  beside the AI proposal.
+- [ ] AT.6 VM: with `THEMIS_COMMUNICATION_AI_TRIAGE_MAIL_AT` set a few minutes ahead, one mail
+  "Themis AI first look" reaches the operations list with the day's counts; a restart of
+  `themis@communication` sends no second one.
+
 ## Gate
 
 - [ ] G.1 `make check` green after the last test lands; then archive this change.

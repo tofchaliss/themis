@@ -108,6 +108,10 @@ type PostureEntry struct {
 	// SLA is the Finding's remediation clock (EDR-REMEDIATION-01 D1); nil when the SLA seam is
 	// not wired or could not be read — the posture never fails over a deadline.
 	SLA *domain.SLAStatus
+	// AITriage is the AI first look this Finding got after it breached its SLA
+	// (EDR-AITRIAGE-01 D10): the newest recorded outcome. Nil when the worker never looked, the
+	// reader is not wired, or it could not be read — the posture never fails over a mark.
+	AITriage *AITriageOutcome
 	// OriginalScore / ExpertScore are the two severities a person compares on the CVE list
 	// (EDR-GUI-02 D13 amendment, EDR-SCORING-01): the source's own CVSS Base score, and
 	// Themis's Environmental score after the assessment — both read from the newest stored
@@ -150,6 +154,14 @@ type ReadService struct {
 	sla *SLAService
 	// outcomes may be nil — LatestUploadOutcome then refuses (EDR-REMEDIATION-01 D3).
 	outcomes UploadOutcomeReader
+	// aiTriage may be nil — posture rows then carry no AI first-look mark.
+	aiTriage AITriageMarks
+}
+
+// WithAITriageMarks wires the AI first-look mark onto the posture rollup (EDR-AITRIAGE-01 D10).
+func (s *ReadService) WithAITriageMarks(m AITriageMarks) *ReadService {
+	s.aiTriage = m
+	return s
 }
 
 // WithSLA wires the SLA clock onto the posture rollup (EDR-REMEDIATION-01 D1).
@@ -242,9 +254,17 @@ func (s *ReadService) ReleasePosture(ctx context.Context, releaseID string) ([]P
 		// Best-effort: an unreadable SLA table leaves the rows without a deadline, never errors.
 		clocks, _ = s.sla.ReleaseStatus(ctx, releaseID)
 	}
+	var marks map[domain.FindingID]AITriageOutcome
+	if s.aiTriage != nil {
+		// Best-effort, like the clock: an unreadable mark leaves the rows unmarked.
+		marks, _ = s.aiTriage.AITriageForRelease(ctx, releaseID)
+	}
 	for i := range entries {
 		if st, ok := clocks[entries[i].FindingID]; ok {
 			entries[i].SLA = &st
+		}
+		if m, ok := marks[entries[i].FindingID]; ok {
+			entries[i].AITriage = &m
 		}
 		entries[i].Multiplier = mult
 		entries[i].EffectivePriority = domain.EffectivePriority(entries[i].BaseScore, mult)

@@ -201,6 +201,15 @@ func WireDelivery(comm Communication, cfg delivery.Config, logger *observability
 	if loop != nil {
 		worker = worker.WithRebuildSweep(loop)
 	}
+	// The daily AI first look mail (EDR-AITRIAGE-01 D9) reads the same Governance client. A wrong
+	// time setting is named at ERROR and no mail goes: it is a summary, nothing waits on it.
+	if reader, ok := comm.Posture.(app.AITriageDayReader); ok {
+		if h, m, loc, on, err := cfg.AITriageDailyMail(); err != nil {
+			logger.Error("AI first look daily mail setting refused: no mail is sent", observability.Err(err))
+		} else if on {
+			worker = worker.WithAITriageSummary(app.NewAITriageSummary(reader, intents, sysClock{}, h, m, loc))
+		}
+	}
 	// The scheduled remediation summary (D6 through D4) reads the same Governance client.
 	if reader, ok := comm.Posture.(app.RemediationMetricsReader); ok {
 		worker = worker.WithMetricsSchedule(app.NewMetricsSchedule(reader, intents, idGen{}))
