@@ -1,6 +1,6 @@
 # EDR-AITRIAGE-01 — AI first look at a Finding that breached its SLA
 
-Status: **PROPOSED — 2026-12-30 (design agreed with the owner in discussion; no code until the owner's go)**
+Status: **ACCEPTED — 2026-12-30 (owner: "all agreed"; step T1 built the same day on the owner's go; T2-T4 each wait for their own go)**
 Date: 2026-12-30
 Author: the design discussion of 2026-12-29/30 (thread "Design AI auto-triage after SLA breach")
 
@@ -118,6 +118,47 @@ on. Off, or with the AI not wired, nothing happens and nothing is recorded.
 
 Each step is its own PR. T1 changes the Governance API and data model and adds a worker, so it
 needs the owner's go on its own.
+
+## Realization notes
+
+### T1 — the Governance worker (2026-12-30)
+
+Built as decided, with these points fixed in code:
+
+- **The worker** is `app.AITriageService` (`RunOnce`, `RunEvery` on a fixed 15 minutes). It asks
+  through `FindingService.RecommendPositionExcept`, which is `RecommendPosition` with a list of
+  stances the caller may not take, so the breach road and a person's click are one code path (D4).
+- **Storage** is Governance migration 38, one table `ai_triage_outcomes` keyed by
+  (Finding, period start). The SLA sweep and the breach log are untouched.
+- **D10, the stored origin.** A `proposed` outcome row names the proposal the worker asked for.
+  That row is the origin record; the proposal itself gets no new field, so the Finding aggregate
+  and its events are unchanged. T2 reads it to draw the badge.
+- **D5, what is recorded as skipped.** Only the two cases that can happen to an undecided
+  Finding still in the queue: `system_proposal_open` and `ai_proposal_exists`. A Finding that has
+  a Position or left the queue is simply never a candidate and gets no row. A skip is recorded
+  once per period: if a person later rejects the vendor or rule proposal, the worker does not
+  come back by itself, and the person can still ask the AI with one click.
+- **D6, outages.** `unreachable` and `provider_error` leave the Finding alone for 6 hours (held in
+  memory, so a restart simply tries again) and end the pass after three in a row. `disabled`,
+  `budget_exhausted`, `unauthorized` and `unknown_capability` end the pass at once. None records
+  an outcome. Every other reason is a recorded `no_answer`.
+- **D7, the limit** counts `proposed` and `no_answer` rows of the last rolling 24 hours, read
+  from the table on every pass, so a restart neither loses nor doubles it. A skip is not an ask.
+- **D2, the period.** Only the Finding's newest breached period is looked at, and the bucket is
+  the owner-set one when present, else the frozen one, as the SLA clock reads it.
+- **Read:** `GET /ai-triage?since=&limit=` (read scope) gives the switch, the limit and its use,
+  the waiting count and the outcomes. It answers with the worker off.
+- **Settings:** `THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED` (off by default) and
+  `THEMIS_GOVERNANCE_AI_TRIAGE_DAILY_LIMIT` (default 50). The node warns at startup when the
+  switch is on while the AI seam or the breach sweep is off.
+- **Named tests:** A1 is held by the existing `TestSLAService_BreachWritesOnlyTheBreachLogS1`
+  and the S1 half of `TestSLAStore`, plus the A1 line of `TestAITriageStore` (recording breaches
+  writes no outcome). `TestAITriageProposalIsNeverAutoAcceptedA2`,
+  `TestAITriageOneTryPerPeriodAcrossRestartsA3`,
+  `TestAITriageOutageRecordsNothingAndDoesNotBlockA4`, `TestAITriageRefusesAcceptedRiskA5`,
+  `TestAITriageOffDoesNothingA6`. Migration down and up: `TestMigration_AITriage`.
+- **Not in T1:** no GUI mark (T2), no mail (T3), and the VM check (T4) is listed in
+  `phase3-pending-tests` section 3h.
 
 ## Open
 

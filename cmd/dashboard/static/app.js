@@ -367,6 +367,7 @@ const AI_REASONS = {
   unreachable: ["Intelligence unreachable", "chip-warn", "The Intelligence node did not answer — an operations problem, not an AI verdict."],
   declined: ["no reason stated", "chip-info", "The Gateway produced nothing and sent no reason — typically an Intelligence node older than AI-204-1."],
   business_verification_failed: ["failed our own check", "chip-crit", "The answer cited evidence Governance could not vouch for against its own record, so nothing was recorded."],
+  stance_not_allowed: ["stance not allowed here", "chip-info", "The AI first look after an SLA breach may not propose this stance (accepted risk needs a named owner), so nothing was recorded. A person can still ask the AI on the Finding."],
 };
 
 /* Render a no-answer. `detail` is the Gateway's free-form elaboration (X-Themis-AI-Detail) and

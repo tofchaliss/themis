@@ -377,7 +377,10 @@ OpenVEX / CSAF out.
   proposed and a scope-only target gets nothing. It runs on the release-evaluation worker (off the
   inbox transaction) and in the one-time re-judge pass; no policy can accept it.
 - **AI is advisory** — the Intelligence Gateway *proposes* a position; humans or policy decide. It is
-  disable-able and never auto-decides. Its spend is bounded per capability per window
+  disable-able and never auto-decides. The one place Themis asks the AI by itself is the first look
+  at a Critical or High Finding that breached its SLA undecided (EDR-AITRIAGE-01, off by default,
+  `THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED`): it stores an ordinary AI proposal, a person still
+  decides, and the SLA clock and the breach are untouched. Its spend is bounded per capability per window
   (`THEMIS_INTELLIGENCE_BUDGET_TOKENS`/`_WINDOW`; unset = unlimited, which is the default because a
   budget switched on by accident is indistinguishable downstream from an AI outage).
   **Model tiers are runtime Gateway decisions** (phase3-intelligence-router; callers never name a

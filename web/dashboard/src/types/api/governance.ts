@@ -993,6 +993,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai-triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The AI first look at Findings that breached their SLA (EDR-AITRIAGE-01) - whether the worker is on, its daily limit and how much of it the last 24 hours used, how many breached Critical and High Findings still wait, and the recorded outcomes. Each (Finding, SLA period) has at most one outcome - `proposed` (an AI proposal was raised; a person still decides it), `skipped` or `no_answer`, each with its reason. Read-only, and readable with the worker off. Read scope. */
+        get: operations["getAITriage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rebuild-policy": {
         parameters: {
             query?: never;
@@ -1820,6 +1837,47 @@ export interface components {
         SLAPolicySet: {
             estate: components["schemas"]["SLAPolicyRecord"];
             overrides: components["schemas"]["SLAPolicyRecord"][];
+        };
+        AITriageStatus: {
+            /** @description The worker's one switch (THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED). */
+            enabled: boolean;
+            /** @description Most asks per rolling 24 hours. */
+            daily_limit: number;
+            /** @description Asks the last 24 hours hold (proposed + no_answer). A skip is not an ask. */
+            asked_in_window: number;
+            /** @description Breached Critical and High Findings that still wait for their first look. */
+            waiting: number;
+            /** Format: date-time */
+            since: string;
+            counts: components["schemas"]["AITriageCounts"];
+            outcomes: components["schemas"]["AITriageOutcome"][];
+        };
+        /** @description Outcomes recorded since `since`, by outcome. */
+        AITriageCounts: {
+            proposed: number;
+            skipped: number;
+            no_answer: number;
+        };
+        AITriageOutcome: {
+            finding_id: string;
+            release_id: string;
+            cve: string;
+            /** @description The Finding's SLA severity bucket (critical | high). */
+            bucket: string;
+            /**
+             * Format: date-time
+             * @description Start of the SLA period this outcome belongs to.
+             */
+            period_start: string;
+            /** @enum {string} */
+            outcome: "proposed" | "skipped" | "no_answer";
+            /** @description For `skipped` - system_proposal_open | ai_proposal_exists. For `no_answer` - the AI Gateway's reason (insufficient, no_subject, ...) or stance_not_allowed. */
+            reason?: string;
+            detail?: string;
+            /** @description For `proposed` - the AI proposal the breach worker asked for. This is the record that the proposal was started by an SLA breach and not by a person. */
+            proposal_id?: string;
+            /** Format: date-time */
+            recorded_at: string;
         };
         RebuildPolicyPut: {
             /** @description Count a Finding only when a fixed version is known for its component. */
@@ -4792,6 +4850,33 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
+        };
+    };
+    getAITriage: {
+        parameters: {
+            query?: {
+                /** @description Outcomes recorded at or after this time. Default - the last 24 hours. */
+                since?: string;
+                /** @description Most outcomes to list, newest first. Default 100, at most 1000. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITriageStatus"];
+                };
+            };
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     getRebuildPolicy: {

@@ -37,6 +37,8 @@ type Handler struct {
 	// seam is unconfigured, and a product-scoped key can then write NOTHING (fail-closed);
 	// admin is unaffected, so a node without the Registry seam still operates.
 	products ProductResolver
+	// aiTriage serves the AI first-look read (EDR-AITRIAGE-01). Nil ⇒ /ai-triage answers 503.
+	aiTriage *app.AITriageService
 	// sla serves the SLA policy (EDR-REMEDIATION-01 D1). Nil ⇒ /sla-policy answers 503.
 	sla *app.SLAService
 	// rebuild serves the installation rebuild policy (EDR-REBUILD-01 step R1). Nil ⇒
@@ -103,6 +105,12 @@ func (h *Handler) WithMetrics(m *app.MetricsService) *Handler {
 // WithScopePropagation attaches the scope preview behind /findings/{id}/scope-targets.
 func (h *Handler) WithScopePropagation(sp *app.ScopePropagation) *Handler {
 	h.scope = sp
+	return h
+}
+
+// WithAITriage attaches the AI first-look read behind /ai-triage (EDR-AITRIAGE-01).
+func (h *Handler) WithAITriage(t *app.AITriageService) *Handler {
+	h.aiTriage = t
 	return h
 }
 

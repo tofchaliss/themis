@@ -1842,6 +1842,42 @@ paths:
           $ref: '#/components/responses/Problem'
         '500':
           $ref: '#/components/responses/Problem'
+  /ai-triage:
+    get:
+      operationId: getAITriage
+      summary: >-
+        The AI first look at Findings that breached their SLA (EDR-AITRIAGE-01) - whether the
+        worker is on, its daily limit and how much of it the last 24 hours used, how many
+        breached Critical and High Findings still wait, and the recorded outcomes. Each
+        (Finding, SLA period) has at most one outcome - `proposed` (an AI proposal was raised;
+        a person still decides it), `skipped` or `no_answer`, each with its reason. Read-only,
+        and readable with the worker off. Read scope.
+      parameters:
+        - name: since
+          in: query
+          required: false
+          description: Outcomes recorded at or after this time. Default - the last 24 hours.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          description: Most outcomes to list, newest first. Default 100, at most 1000.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AITriageStatus'
+        '500':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /rebuild-policy:
     get:
       operationId: getRebuildPolicy
@@ -3423,6 +3459,70 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SLAPolicyRecord'
+    AITriageStatus:
+      type: object
+      required: [enabled, daily_limit, asked_in_window, waiting, since, counts, outcomes]
+      properties:
+        enabled:
+          type: boolean
+          description: The worker's one switch (THEMIS_GOVERNANCE_AI_TRIAGE_ENABLED).
+        daily_limit:
+          type: integer
+          description: Most asks per rolling 24 hours.
+        asked_in_window:
+          type: integer
+          description: Asks the last 24 hours hold (proposed + no_answer). A skip is not an ask.
+        waiting:
+          type: integer
+          description: Breached Critical and High Findings that still wait for their first look.
+        since:
+          type: string
+          format: date-time
+        counts:
+          $ref: '#/components/schemas/AITriageCounts'
+        outcomes:
+          type: array
+          items:
+            $ref: '#/components/schemas/AITriageOutcome'
+    AITriageCounts:
+      type: object
+      description: Outcomes recorded since `since`, by outcome.
+      required: [proposed, skipped, no_answer]
+      properties:
+        proposed: { type: integer }
+        skipped: { type: integer }
+        no_answer: { type: integer }
+    AITriageOutcome:
+      type: object
+      required: [finding_id, release_id, cve, bucket, period_start, outcome, recorded_at]
+      properties:
+        finding_id: { type: string }
+        release_id: { type: string }
+        cve: { type: string }
+        bucket:
+          type: string
+          description: The Finding's SLA severity bucket (critical | high).
+        period_start:
+          type: string
+          format: date-time
+          description: Start of the SLA period this outcome belongs to.
+        outcome:
+          type: string
+          enum: [proposed, skipped, no_answer]
+        reason:
+          type: string
+          description: >-
+            For `skipped` - system_proposal_open | ai_proposal_exists. For `no_answer` - the AI
+            Gateway's reason (insufficient, no_subject, ...) or stance_not_allowed.
+        detail: { type: string }
+        proposal_id:
+          type: string
+          description: >-
+            For `proposed` - the AI proposal the breach worker asked for. This is the record that
+            the proposal was started by an SLA breach and not by a person.
+        recorded_at:
+          type: string
+          format: date-time
     RebuildPolicyPut:
       type: object
       required: [fix_required, severity_floor, count_known_exploited, skip_decided, carrier_only, cool_down_seconds, mode, updated_by]
