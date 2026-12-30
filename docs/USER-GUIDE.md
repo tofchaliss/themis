@@ -205,7 +205,9 @@ Open **Estate**, click the product, the project, then the version.
 
 At the top right, **SBOM made from** names the operating system and version of the newest SBOM.
 "Red Hat UBI" shows only when the SBOM itself mentions UBI; otherwise such an image reads "Red Hat
-Enterprise Linux". "Not stated in the SBOM" means the document does not name one.
+Enterprise Linux". Some images have no Linux distribution: the line then says "BusyBox ... (no Linux
+distribution)" or "no OS packages in the SBOM". "Not stated in the SBOM" means the document has OS
+packages but does not say from which system.
 
 ### 6.1 The summary
 

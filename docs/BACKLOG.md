@@ -533,6 +533,9 @@ three angles, and two of them proposed fixes that would not have worked.
   discovery query uses the right `distro=` hint for a UBI image (a UBI 8 image reports the RHEL
   minor it was built from); (4) if any purl names no vendor, this becomes `KN-VENDOR-BUILD-3`
   and takes its priority.
+  **A real one is on the estate (2026-12-30):** a UBI 9 minimal image, scanned by Trivy and by
+  Syft; both name 165 packages as `pkg:rpm/redhat/…`, so the vendor is named there. Not yet
+  looked at: rpm purls written any other way, the `distro=` qualifier, and its match rows.
 
 - [ ] **An inventory whose purls name no vendor gets no vendor rule** (id `KN-VENDOR-BUILD-3`,
   from EDR-VERDICT-01 D12, 2026-12-15, follow-up). The occurrence's vendor is its purl
@@ -2428,6 +2431,9 @@ under the 2026-08-07 re-derivation standard.
       by CPE (NVD only enriches cards that exist), so it is judged by the scanner's findings
       alone. Either a CPE → Maven table line per product (a decision each) or a CPE-keyed NVD
       discovery seam. Decide when a second such product appears.
+      **It has (measured 2026-12-30):** 15 stored SBOMs of three BusyBox-based monitoring images
+      carry `pkg:generic/busybox@1.38.0`; no feed is asked about it, so a BusyBox CVE reaches
+      those releases only through a scanner report. Waits for the owner's decision.
   - [ ] **Epoch spelling on the report road.** The inventory version has no epoch (the form every
     real advisory line seen so far used); if Nessus ever prints `1:` in `Remote package installed`,
     that finding will not resolve onto its inventory twin. Check on the VM round.
