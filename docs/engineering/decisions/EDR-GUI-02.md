@@ -495,6 +495,14 @@ dropdown, the finding table) shows **Installed** right beside **Fixed version** 
 Decision column moved before Package so the two versions sit together. Installed is the shown
 component's version (first carrier, else first component; "+N" when more versions are
 installed); Fixed version puts the fix for that same package first. GUI only, no API change.
+Same day, owner ask: the Release page header and the SBOM manager's evidence list say which
+**operating system** the SBOM was made from, name and version ("Rocky Linux 9.5"). The browser
+reads it from the stored document of the newest SBOM in force: the operating-system entry
+(CycloneDX or SPDX), else the `distro=` most packages carry; neither ⇒ "not stated in the SBOM".
+UBI packages are plain Red Hat builds, so "Red Hat UBI" is shown only when the document names a
+UBI image or carries its `com.redhat.component` label; otherwise it reads Red Hat Enterprise
+Linux. It is a label only: no verdict reads it. Cost: one document download per SBOM and
+session; an `os` field on the Evidence API would remove it (API change, not asked).
 VM check: pull, build, restart `themis@dashboard`, look at Estate.
 
 ## Visual reference

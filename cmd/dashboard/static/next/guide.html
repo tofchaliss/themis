@@ -347,7 +347,8 @@ shows the old state until a fresh scan is uploaded.</li>
 </ul>
 <h3 id="52-what-a-release-has-on-file">5.2 What a release has on file</h3>
 <p>The lower card of <strong>SBOM manager</strong>, <em>Evidence on the selected release</em>, lists every document:
-kind, source, evidence id, fingerprint, filed date and status.</p>
+kind, source, evidence id, fingerprint, filed date and status. Above the list, <strong>SBOM made from</strong>
+names the operating system of the newest SBOM, for example &quot;Rocky Linux 9.5&quot;.</p>
 <h3 id="53-withdraw-a-wrong-upload">5.3 Withdraw a wrong upload</h3>
 <p>An SBOM uploaded to the wrong release cannot be deleted, but an administrator can <strong>withdraw</strong>
 it:</p>
@@ -361,6 +362,9 @@ the Findings only that document named.</li>
 <p>A withdrawal is final.</p>
 <h2 id="6-reviewing-a-release">6. Reviewing a release</h2>
 <p>Open <strong>Estate</strong>, click the product, the project, then the version.</p>
+<p>At the top right, <strong>SBOM made from</strong> names the operating system and version of the newest SBOM.
+&quot;Red Hat UBI&quot; shows only when the SBOM itself mentions UBI; otherwise such an image reads &quot;Red Hat
+Enterprise Linux&quot;. &quot;Not stated in the SBOM&quot; means the document does not name one.</p>
 <h3 id="61-the-summary">6.1 The summary</h3>
 <table>
 <thead>

@@ -33,6 +33,7 @@ import {
 import { FindingDrawer } from "@/components/finding-drawer";
 import { RebuildRecommendationCard } from "@/components/rebuild-recommendation";
 import { CustomerVexCard, DocSheet, PublicationsCard, RemediationPlanCard, type Doc } from "@/components/release-extras";
+import { SbomOsLine } from "@/components/sbom-os";
 import { Empty, ErrorPanel } from "@/components/states";
 import { useCveReleases, useEvidence, useWhoAmI, usePosture, useProject, useRelease, useScanReport, useUploadOutcome, type PostureEntry, type UploadOutcome } from "@/lib/queries";
 import { releaseHash, scanHash } from "@/lib/router";
@@ -279,6 +280,7 @@ export function Release({ id, version: hashVersion }: { id: string; version: str
           {project.data?.name ? `${project.data.name} ` : ""}
           {version ? `v${version}` : "Release"}
         </h1>
+        <SbomOsLine releaseId={id} />
       </div>
 
       {posture.isError ? (

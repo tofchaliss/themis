@@ -183,7 +183,8 @@ Rules to remember:
 ### 5.2 What a release has on file
 
 The lower card of **SBOM manager**, *Evidence on the selected release*, lists every document:
-kind, source, evidence id, fingerprint, filed date and status.
+kind, source, evidence id, fingerprint, filed date and status. Above the list, **SBOM made from**
+names the operating system of the newest SBOM, for example "Rocky Linux 9.5".
 
 ### 5.3 Withdraw a wrong upload
 
@@ -201,6 +202,10 @@ A withdrawal is final.
 ## 6. Reviewing a release
 
 Open **Estate**, click the product, the project, then the version.
+
+At the top right, **SBOM made from** names the operating system and version of the newest SBOM.
+"Red Hat UBI" shows only when the SBOM itself mentions UBI; otherwise such an image reads "Red Hat
+Enterprise Linux". "Not stated in the SBOM" means the document does not name one.
 
 ### 6.1 The summary
 
