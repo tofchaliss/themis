@@ -80,12 +80,39 @@ function saysUbi(doc: Obj): boolean {
 
 /** The OS of one SBOM document, or null when it does not say. */
 export function sbomOs(document: string): SbomOs | null {
-  let doc: Obj;
+  return osOf(parse(document));
+}
+
+const NOT_STATED = "not stated in the SBOM";
+
+/** What the page shows. An SBOM without an OS says why, when the document tells: a BusyBox base
+ * (no distribution, so nothing names one) or no OS package at all. */
+export function sbomOsLabel(document: string): { text: string; found: boolean } {
+  const doc = parse(document);
+  const os = osOf(doc);
+  if (os) return { text: `${os.name} ${os.version}`.trim(), found: true };
+  const purls = purlsOf(doc);
+  if (purls.some((p) => /^pkg:(rpm|apk|deb)\//.test(p))) return { text: NOT_STATED, found: false };
+  const busybox = purls.map((p) => /^pkg:generic\/(?:[^@?#]+\/)?busybox(?:@([^?#]+))?/.exec(p)).find(Boolean);
+  if (busybox) return { text: `BusyBox ${busybox[1] ?? ""}`.trim() + " (no Linux distribution)", found: false };
+  return { text: purls.length ? "no OS packages in the SBOM" : NOT_STATED, found: false };
+}
+
+function parse(document: string): Obj {
   try {
-    doc = obj(JSON.parse(document));
+    return obj(JSON.parse(document));
   } catch {
-    return null;
+    return {};
   }
+}
+
+const purlsOf = (doc: Obj): string[] =>
+  [
+    ...list(doc.components).map((c) => str(c.purl)),
+    ...list(doc.packages).flatMap((p) => list(p.externalRefs).map((r) => str(r.referenceLocator))),
+  ].filter((p) => p.startsWith("pkg:"));
+
+function osOf(doc: Obj): SbomOs | null {
   const components = list(doc.components);
   const packages = list(doc.packages);
   const cdx = [obj(obj(doc.metadata).component), ...components].find((c) => c.type === "operating-system" && str(c.name));
@@ -94,10 +121,7 @@ export function sbomOs(document: string): SbomOs | null {
     ? named(str(cdx.name), str(cdx.version))
     : spdx
       ? named(str(spdx.name), str(spdx.versionInfo))
-      : mostCommonDistro([
-          ...components.map((c) => str(c.purl)),
-          ...packages.flatMap((p) => list(p.externalRefs).map((r) => str(r.referenceLocator))),
-        ]);
+      : mostCommonDistro(purlsOf(doc));
   if (os?.name === RED_HAT && saysUbi(doc)) return { name: "Red Hat UBI", version: os.version };
   return os;
 }

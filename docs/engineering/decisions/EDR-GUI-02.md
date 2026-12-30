@@ -503,6 +503,11 @@ UBI packages are plain Red Hat builds, so "Red Hat UBI" is shown only when the d
 UBI image or carries its `com.redhat.component` label; otherwise it reads Red Hat Enterprise
 Linux. It is a label only: no verdict reads it. Cost: one document download per SBOM and
 session; an `os` field on the Evidence API would remove it (API change, not asked).
+Measured on the owner's estate 2026-12-30: 106 of 121 SBOMs name their OS; the other 15 are builds
+of three monitoring images whose SBOMs (Syft, SPDX) hold Go packages and no OS package. So the
+line now says why: "BusyBox <version> (no Linux distribution)" when the SBOM lists BusyBox and no
+OS package, "no OS packages in the SBOM" when it lists only application packages; "not stated in
+the SBOM" stays for OS packages without a distribution, and for an SBOM with no package ids.
 VM check: pull, build, restart `themis@dashboard`, look at Estate.
 
 ## Visual reference

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sbomOs } from "./sbom-os";
+import { sbomOs, sbomOsLabel } from "./sbom-os";
 
 const os = (d: unknown) => sbomOs(JSON.stringify(d));
 const entry = (name: string, version: string) => ({ type: "operating-system", name, version });
@@ -34,6 +34,16 @@ describe("sbomOs", () => {
     expect(os({ metadata: { component: { name: "example/app:1", properties: [{ name: "aquasecurity:trivy:Labels:com.redhat.component", value: "ubi9-container" }] } }, components: [rh] })).toEqual(ubi);
     expect(os({ metadata: { component: { name: "example/app:1" } }, components: [rh] })?.name).toBe("Red Hat Enterprise Linux");
     expect(os({ metadata: { component: { name: "example/ubi9:1" } }, components: [entry("rocky", "9.4")] })?.name).toBe("Rocky Linux");
+  });
+
+  it("says why there is no OS, when the document tells", () => {
+    const label = (...purls: string[]) => sbomOsLabel(JSON.stringify({ packages: purls.map((p) => ({ externalRefs: [{ referenceLocator: p }] })) }));
+    expect(label("pkg:golang/x@1", "pkg:generic/busybox@1.36.1")).toEqual({ text: "BusyBox 1.36.1 (no Linux distribution)", found: false });
+    expect(label("pkg:generic/busybox")).toEqual({ text: "BusyBox (no Linux distribution)", found: false });
+    expect(label("pkg:golang/x@1", "pkg:oci/app@sha256")).toEqual({ text: "no OS packages in the SBOM", found: false });
+    expect(label("pkg:rpm/x/bash@5", "pkg:generic/busybox@1")).toEqual({ text: "not stated in the SBOM", found: false });
+    expect(label()).toEqual({ text: "not stated in the SBOM", found: false });
+    expect(label("pkg:rpm/rocky/a@1?distro=rocky-9.5")).toEqual({ text: "Rocky Linux 9.5", found: true });
   });
 
   it("is null when the document does not say", () => {
