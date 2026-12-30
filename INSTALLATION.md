@@ -47,6 +47,8 @@ read it when a step fails or you need a setting these runbooks leave at its defa
 | Empty VM to a running stack, auth on | [R1. Fresh install](#r1-fresh-install) |
 | Stop and start, nothing else changes | [R2. Restart](#r2-restart-an-existing-setup) |
 | New code from `main` onto a running stack | [R3. Pull the latest code and restart](#r3-pull-the-latest-code-and-restart) |
+| Try a version in staging before live | [R4. Staging](#r4-staging) |
+| Save the data, and prove it can be restored | [R5. Backup and restore](#r5-backup-and-restore) |
 
 ### R1. Fresh install
 
@@ -259,6 +261,83 @@ cd /opt/themis/src/themis
 git checkout $(cat ~/.themis-last-good)
 env GOCACHE=$HOME/.cache/go-build GOMODCACHE=$HOME/go/pkg/mod go build -o bin/ ./cmd/... && sudo systemctl restart 'themis@*'
 # later, to return to main: git checkout main
+```
+
+### R4. Staging
+
+A second copy of Themis on the same VM, in containers, built as one image from one exact commit
+([EDR-DEPLOY-01](docs/engineering/decisions/EDR-DEPLOY-01.md)). It has its own database, keys and
+ports, sends no tickets, mail or builds, and does not touch the live nodes. It uses the same model
+server as live, so a staging test can slow live AI answers while it runs.
+
+**Step 1. Install Docker, once.** On Ubuntu:
+
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 docker-buildx jq
+sudo docker compose version
+# expect: Docker Compose version 2.x
+```
+
+**Step 2. Build and start.** `build` takes a commit or branch, for example `origin/my-branch`
+after a `git fetch`; without one it builds the checked-out commit. Local edits are never included.
+
+```bash
+cd /opt/themis/src/themis
+sudo ./deploy/staging/staging.sh build
+# expect, at the end: built themis:<commit> sha256:...
+sudo ./deploy/staging/staging.sh up
+# expect: seven "ready:" lines, then "staging is up"
+```
+
+**Step 3. Test it.** `smoke` uploads a small SBOM, waits for its Log4Shell finding and asks the AI
+about it. `eval` copies the golden set from live (it only reads there) and scores the AI on it.
+
+```bash
+sudo ./deploy/staging/staging.sh smoke
+# expect: smoke test passed
+sudo ./deploy/staging/staging.sh eval
+# expect: a report with PASS or FAIL for each case
+```
+
+**Step 4. Look at it.** On your own computer, then open `http://localhost:18090` and sign in as
+`admin` / `Themis@123`. Staging listens on the VM itself only, so it needs this tunnel.
+
+```bash
+ssh -N -L 18090:127.0.0.1:18090 <user>@<vm-host>
+```
+
+To try another model in staging only, put `THEMIS_INTELLIGENCE_MODEL=<tag>` in
+`/etc/themis-staging/override.env` and run `up` again. `status` shows the running commit and model;
+`down` stops staging and keeps its data. Each image takes about 0.5 GB; `sudo docker image ls themis`
+lists them and `sudo docker image rm themis:<commit>` removes one.
+
+### R5. Backup and restore
+
+Needs PostgreSQL on this machine. The backup stops the nodes while it dumps and starts them again,
+because an event lives in two databases and only stopped nodes agree about it. `check` restores the
+backup into throwaway databases beside the live ones, compares every table's row count and prints
+how long it took.
+
+```bash
+cd /opt/themis/src/themis
+sudo ./scripts/backup.sh backup
+# expect: nodes started again after ... s, then: backup written: /var/backups/themis/<time>
+sudo ./scripts/backup.sh check "$(sudo sh -c 'ls -d /var/backups/themis/*[0-9]' | tail -1)"
+# expect: check passed: ... every row count matches, restored in ... s
+```
+
+The folder holds the database and the env files with their passwords, readable by root only. Copy
+it to another machine: a backup on the same disk is lost with that disk.
+
+To restore for real, stop the nodes, look at the dry run, then add `--apply`. The current databases
+are renamed to `<name>_before_<time>`, not deleted.
+
+```bash
+cd /opt/themis/src/themis
+sudo ./scripts/backup.sh restore /var/backups/themis/<time>
+sudo systemctl stop 'themis@*'
+sudo ./scripts/backup.sh restore /var/backups/themis/<time> --apply
+sudo systemctl start themis@registry themis@evidence themis@knowledge themis@governance themis@communication themis@intelligence themis@dashboard
 ```
 
 ---

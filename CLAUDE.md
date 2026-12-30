@@ -454,6 +454,9 @@ OpenVEX / CSAF out.
   requires `THEMIS_ACTOR_ID` because the API accepts only a human decider — a rejection is recorded
   against a person. Rejecting a `not_affected` proposal establishes no Position and suppresses
   nothing: the Finding stays open, so the failure mode is extra review, never hidden risk.
+- `deploy/staging/staging.sh` · `scripts/backup.sh` — the staging copy (one image, built from one
+  exact commit, isolated from live) and the seven-database backup with a restore check. Live is
+  still systemd. Reason of record: EDR-DEPLOY-01; runbooks: `INSTALLATION.md` R4 and R5.
 - `scripts/release-smoke-test.sh` — one-command release test (build → fresh DB → migrate → run → register →
   upload the SBOM under `scripts/` → verify components + enrichment). Wrapped by the `/themis-release-test`
   skill.

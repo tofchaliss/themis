@@ -1,0 +1,9 @@
+# deploy/staging/staging.sh builds from a clean copy of one commit, so nothing here matters to it.
+# This list is for a hand-typed `docker build .`: it keeps secrets and bulk out of the image build.
+.claude
+.env
+*.env
+bin
+coverage.*
+themis.yaml
+web/dashboard/node_modules

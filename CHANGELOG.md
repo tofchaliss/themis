@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- **One container image, a staging copy, and backup with a timed restore** (EDR-DEPLOY-01).
+  `deploy/staging/staging.sh` builds one image from one exact commit and runs it beside live with
+  its own database, keys and ports; `scripts/backup.sh` backs up the seven databases and proves the
+  backup restores. Live still runs under systemd. Runbooks R4 and R5 in `INSTALLATION.md`.
 - **Docs: user guide** (`docs/USER-GUIDE.md`). One guide for people who use Themis: the GUI
   screens, deciding, severity and SLA, PSIRT, rebuilds, notifications, CI uploads and
   troubleshooting. It is kept in the source tree and updated with every release.
