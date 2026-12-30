@@ -1422,6 +1422,11 @@ export interface components {
         };
         ProposalView: {
             id?: string;
+            /**
+             * @description Present only on `GET /findings/{id}` and on the Finding inside `GET /findings/{id}/assessment`, and only when nobody asked for this proposal - `sla_breach` says the AI first look after an SLA breach raised it (EDR-AITRIAGE-01 D10). Absent for a proposal a person, a rule or a person's "Ask the AI" click raised.
+             * @enum {string}
+             */
+            origin?: "sla_breach";
             proposer_kind?: string;
             proposer_id?: string;
             stance?: string;
@@ -1851,6 +1856,15 @@ export interface components {
             since: string;
             counts: components["schemas"]["AITriageCounts"];
             outcomes: components["schemas"]["AITriageOutcome"][];
+        };
+        /** @description The AI first look this Finding got after it breached its SLA (EDR-AITRIAGE-01 D10) - the newest recorded outcome. Absent when the worker never looked. `proposed` means an AI proposal waits or waited on the Finding; it is never a decision. */
+        AITriageMark: {
+            /** @enum {string} */
+            outcome: "proposed" | "skipped" | "no_answer";
+            reason?: string;
+            proposal_id?: string;
+            /** Format: date-time */
+            recorded_at: string;
         };
         /** @description Outcomes recorded since `since`, by outcome. */
         AITriageCounts: {
@@ -2314,6 +2328,7 @@ export interface components {
             position_rationale?: string;
             disposition_stale?: components["schemas"]["DispositionStale"];
             sla?: components["schemas"]["SLAStatus"];
+            ai_triage?: components["schemas"]["AITriageMark"];
             /** @description The release components this Finding was opened for, each carrying the SOURCE package a fix is published under. Present on the rollup so a release-scoped consumer can group by "what do I upgrade" without one read per Finding (EDR-TRUST-01 T10 — the projection is a reusable business view, and the grouping is a GROUP BY, not reasoning). */
             components?: components["schemas"]["Component"][];
             /** @description Knowledge's EXPLOITABILITY band (critical | high+ | high | elevated | informational) — not raw CVSS. `critical` means CVSS>=9 AND KEV-listed; `high+` means CVSS>=9 with a public exploit. Carried here so "which of these are critical?" is one read (DASH-2) rather than one Knowledge call per Faultline. */

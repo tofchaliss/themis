@@ -158,3 +158,54 @@ func (s *Store) AITriageOutcomes(ctx context.Context, since time.Time, limit int
 	}
 	return out, rows.Err()
 }
+
+// AITriageForRelease returns the newest outcome of each Finding of one Release.
+func (s *Store) AITriageForRelease(ctx context.Context, releaseID string) (map[domain.FindingID]app.AITriageOutcome, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (o.finding_id)
+		       o.finding_id, o.period_start, o.outcome, o.reason, o.detail, o.proposal_id, o.recorded_at
+		FROM ai_triage_outcomes o JOIN findings f ON f.id = o.finding_id
+		WHERE f.release_id = $1
+		ORDER BY o.finding_id, o.period_start DESC`, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[domain.FindingID]app.AITriageOutcome{}
+	for rows.Next() {
+		var (
+			o        app.AITriageOutcome
+			id, pid  string
+			period   time.Time
+			recorded time.Time
+		)
+		if err := rows.Scan(&id, &period, &o.Outcome, &o.Reason, &o.Detail, &pid, &recorded); err != nil {
+			return nil, err
+		}
+		o.FindingID, o.ProposalID, o.ReleaseID = domain.FindingID(id), domain.ProposalID(pid), releaseID
+		o.PeriodStart, o.RecordedAt = period.UTC(), recorded.UTC()
+		out[o.FindingID] = o
+	}
+	return out, rows.Err()
+}
+
+// AITriageProposals returns the proposals of one Finding that the breach worker asked for.
+func (s *Store) AITriageProposals(ctx context.Context, findingID domain.FindingID) ([]domain.ProposalID, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT proposal_id FROM ai_triage_outcomes
+		WHERE finding_id = $1 AND outcome = $2 AND proposal_id <> ''
+		ORDER BY period_start`, string(findingID), app.AITriageProposed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ProposalID
+	for rows.Next() {
+		var pid string
+		if err := rows.Scan(&pid); err != nil {
+			return nil, err
+		}
+		out = append(out, domain.ProposalID(pid))
+	}
+	return out, rows.Err()
+}

@@ -179,6 +179,27 @@ func TestAITriageStore(t *testing.T) {
 		t.Fatalf("limit = %d", len(list))
 	}
 
+	// The marks (D10): the newest outcome per Finding of the release, and the proposals asked for.
+	marks, err := st.AITriageForRelease(ctx, "rel-1")
+	if err != nil || len(marks) != 4 {
+		t.Fatalf("marks = %+v %v", marks, err)
+	}
+	if m := marks["c1"]; m.Outcome != app.AITriageProposed || m.ProposalID != "p-77" || m.ReleaseID != "rel-1" || !m.RecordedAt.Equal(now.Add(2*time.Hour)) {
+		t.Fatalf("mark c1 = %+v", m)
+	}
+	if m := marks["sys"]; m.Outcome != app.AITriageSkipped || m.Reason != app.AITriageSkipSystemProposal {
+		t.Fatalf("mark sys = %+v", m)
+	}
+	if other, _ := st.AITriageForRelease(ctx, "rel-other"); len(other) != 0 {
+		t.Fatalf("marks of another release = %+v", other)
+	}
+	if pids, err := st.AITriageProposals(ctx, "c1"); err != nil || len(pids) != 1 || pids[0] != "p-77" {
+		t.Fatalf("proposals asked for = %v %v", pids, err)
+	}
+	if pids, _ := st.AITriageProposals(ctx, "h1"); len(pids) != 0 {
+		t.Fatalf("a no-answer names a proposal: %v", pids)
+	}
+
 	// A new SLA period is a new try: the older period's outcome does not cover it.
 	ev := domain.SLABreachedEvent{FindingID: "c1", ReleaseID: "rel-1", PeriodStart: epoch.Add(40 * day), Due: epoch.Add(47 * day), OccurredAt: epoch.Add(48 * day)}
 	if _, err := st.RecordSLABreach(ctx, "c1", ev.PeriodStart, app.OutboxNote{EventType: app.EventSLABreached, Event: ev, OccurredAt: ev.OccurredAt}); err != nil {

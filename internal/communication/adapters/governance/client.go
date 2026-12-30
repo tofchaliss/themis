@@ -275,3 +275,27 @@ func (c *Client) RemediationMetrics(ctx context.Context, product, tag string) (a
 }
 
 var _ app.RemediationMetricsReader = (*Client)(nil)
+
+// aiTriageStatus is the part of GET /ai-triage the daily mail reads.
+type aiTriageStatus struct {
+	Enabled    bool `json:"enabled"`
+	DailyLimit int  `json:"daily_limit"`
+	Waiting    int  `json:"waiting"`
+	Counts     struct {
+		Proposed int `json:"proposed"`
+		Skipped  int `json:"skipped"`
+		NoAnswer int `json:"no_answer"`
+	} `json:"counts"`
+}
+
+// AITriageSince reads what the AI first look recorded since a point in time (EDR-AITRIAGE-01
+// D9). Implements app.AITriageDayReader. It asks for one row: the mail needs the counts only.
+func (c *Client) AITriageSince(ctx context.Context, since time.Time) (app.AITriageDay, error) {
+	q := url.Values{"since": {since.UTC().Format(time.RFC3339)}, "limit": {"1"}}
+	var st aiTriageStatus
+	if err := c.getJSON(ctx, c.baseURL+"/api/v1/ai-triage?"+q.Encode(), &st); err != nil {
+		return app.AITriageDay{}, fmt.Errorf("governance: AI first look record: %w", err)
+	}
+	return app.AITriageDay{Enabled: st.Enabled, DailyLimit: st.DailyLimit, Waiting: st.Waiting,
+		Proposed: st.Counts.Proposed, NoAnswer: st.Counts.NoAnswer, Skipped: st.Counts.Skipped}, nil
+}

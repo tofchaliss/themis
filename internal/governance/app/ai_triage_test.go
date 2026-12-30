@@ -115,6 +115,27 @@ func (f *fakeTriageStore) AITriageOutcomes(_ context.Context, _ time.Time, limit
 	return f.outcomes, f.listErr
 }
 
+func (f *fakeTriageStore) AITriageForRelease(context.Context, string) (map[domain.FindingID]app.AITriageOutcome, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	out := map[domain.FindingID]app.AITriageOutcome{}
+	for _, o := range f.outcomes {
+		out[o.FindingID] = o
+	}
+	return out, nil
+}
+
+func (f *fakeTriageStore) AITriageProposals(context.Context, domain.FindingID) ([]domain.ProposalID, error) {
+	var out []domain.ProposalID
+	for _, o := range f.outcomes {
+		if o.ProposalID != "" {
+			out = append(out, o.ProposalID)
+		}
+	}
+	return out, f.listErr
+}
+
 type triageAnswer struct {
 	pid      domain.ProposalID
 	produced bool
@@ -471,5 +492,38 @@ func TestAITriageStatus(t *testing.T) {
 		if _, err := svc.Status(context.Background(), time.Time{}, 0); !errors.Is(err, boom) {
 			t.Errorf("%s: error swallowed: %v", name, err)
 		}
+	}
+}
+
+// D10 — the mark: a posture row carries the newest first-look outcome, and a Finding read can
+// tell which proposals the breach worker asked for. Both are best-effort for their reader.
+func TestAITriageMarks(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0).UTC()
+	st := &fakeTriageStore{outcomes: []app.AITriageOutcome{
+		{FindingID: "a", Outcome: app.AITriageProposed, ProposalID: "p-9", RecordedAt: at},
+		{FindingID: "c", Outcome: app.AITriageSkipped, Reason: app.AITriageSkipSystemProposal, RecordedAt: at},
+	}}
+	proj := fakeProjection{posture: []app.PostureEntry{{FindingID: "a", BaseScore: 95}, {FindingID: "b", BaseScore: 95}}}
+	rs := app.NewReadService(newRepo(), proj, nil, 0).WithAITriageMarks(st)
+	got, err := rs.ReleasePosture(context.Background(), "rel-1")
+	if err != nil || got[0].AITriage == nil || got[0].AITriage.Outcome != app.AITriageProposed || got[0].AITriage.ProposalID != "p-9" || got[1].AITriage != nil {
+		t.Fatalf("posture mark: %+v %v", got, err)
+	}
+
+	svc := app.NewAITriageService(st, &fakeAsker{}, fixedClock{}, app.AITriageConfig{})
+	origins, err := svc.ProposalOrigins(context.Background(), "a")
+	if err != nil || len(origins) != 1 || origins["p-9"] != app.AITriageOriginSLABreach {
+		t.Fatalf("origins = %v %v", origins, err)
+	}
+
+	// An unreadable mark leaves the rows unmarked and the posture still answers.
+	st.listErr = errors.New("db down")
+	proj.posture = []app.PostureEntry{{FindingID: "a", BaseScore: 95}}
+	rs = app.NewReadService(newRepo(), proj, nil, 0).WithAITriageMarks(st)
+	if got, err = rs.ReleasePosture(context.Background(), "rel-1"); err != nil || got[0].AITriage != nil {
+		t.Fatalf("best effort: %+v %v", got, err)
+	}
+	if _, err := svc.ProposalOrigins(context.Background(), "a"); err == nil {
+		t.Fatal("origin read error swallowed")
 	}
 }

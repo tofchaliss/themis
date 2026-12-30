@@ -2700,6 +2700,14 @@ components:
       properties:
         id:
           type: string
+        origin:
+          type: string
+          enum: [sla_breach]
+          description: >-
+            Present only on `GET /findings/{id}` and on the Finding inside
+            `GET /findings/{id}/assessment`, and only when nobody asked for this proposal -
+            `sla_breach` says the AI first look after an SLA breach raised it (EDR-AITRIAGE-01
+            D10). Absent for a proposal a person, a rule or a person's "Ask the AI" click raised.
         proposer_kind:
           type: string
         proposer_id:
@@ -3484,6 +3492,22 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AITriageOutcome'
+    AITriageMark:
+      type: object
+      description: >-
+        The AI first look this Finding got after it breached its SLA (EDR-AITRIAGE-01 D10) - the
+        newest recorded outcome. Absent when the worker never looked. `proposed` means an AI
+        proposal waits or waited on the Finding; it is never a decision.
+      required: [outcome, recorded_at]
+      properties:
+        outcome:
+          type: string
+          enum: [proposed, skipped, no_answer]
+        reason: { type: string }
+        proposal_id: { type: string }
+        recorded_at:
+          type: string
+          format: date-time
     AITriageCounts:
       type: object
       description: Outcomes recorded since `since`, by outcome.
@@ -4248,6 +4272,8 @@ components:
           $ref: '#/components/schemas/DispositionStale'
         sla:
           $ref: '#/components/schemas/SLAStatus'
+        ai_triage:
+          $ref: '#/components/schemas/AITriageMark'
         components:
           type: array
           description: >-

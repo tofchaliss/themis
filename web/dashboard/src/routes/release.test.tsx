@@ -112,6 +112,24 @@ describe("Release posture", () => {
     expect(screen.getByText("Nothing matches")).toBeInTheDocument();
   });
 
+  it("marks the findings the AI looked at after an SLA breach, and filters by them", async () => {
+    // EDR-AITRIAGE-01 D10: proposed = AI triaged, no answer = its own mark, skipped = no mark.
+    const marked = [
+      { ...posture[1], ai_triage: { outcome: "proposed", proposal_id: "p-9", recorded_at: "2026-12-30T08:00:00Z" } },
+      { ...posture[0], ai_triage: { outcome: "no_answer", reason: "stance_not_allowed", recorded_at: "2026-12-30T08:00:00Z" } },
+      { ...posture[0], finding_id: "f-skip", cve: "CVE-2026-0003", ai_triage: { outcome: "skipped", reason: "system_proposal_open", recorded_at: "2026-12-30T08:00:00Z" } },
+    ];
+    mockFetch({ ...base, "GET /api/governance/releases/r1/posture": [200, marked] });
+    renderWithQuery(<Release id="r1" version="1.4.0" />);
+    const rows = await screen.findAllByRole("row", { name: /CVE-2026-000/ });
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0] as HTMLElement).getByText("AI triaged")).toHaveAttribute("title", expect.stringContaining("a person still decides"));
+    expect(within(rows[1] as HTMLElement).getByText("AI: no answer")).toHaveAttribute("title", expect.stringContaining("stance not allowed"));
+    expect(within(rows[2] as HTMLElement).queryByText(/AI/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "AI triaged (1)" }));
+    expect(screen.getAllByRole("row", { name: /CVE-2026-000/ }).map((r) => r.getAttribute("aria-label"))).toEqual(["CVE-2026-0001, openssl"]);
+  });
+
   it("opens the releases dropdown under a CVE without opening the drawer", async () => {
     const calls = mockFetch({
       ...base,

@@ -96,7 +96,19 @@ type AITriageStore interface {
 	AITriageWaiting(ctx context.Context) (int, error)
 	// AITriageOutcomes lists outcomes recorded at or after `since`, newest first.
 	AITriageOutcomes(ctx context.Context, since time.Time, limit int) ([]AITriageOutcome, error)
+	AITriageMarks
 }
+
+// AITriageMarks reads the outcomes that mark a Finding as looked at by the AI (D10).
+type AITriageMarks interface {
+	// AITriageForRelease returns the newest outcome of each Finding of one Release.
+	AITriageForRelease(ctx context.Context, releaseID string) (map[domain.FindingID]AITriageOutcome, error)
+	// AITriageProposals returns the proposals of one Finding that the breach worker asked for.
+	AITriageProposals(ctx context.Context, findingID domain.FindingID) ([]domain.ProposalID, error)
+}
+
+// AITriageOriginSLABreach is the origin of a proposal the breach worker asked for (D10).
+const AITriageOriginSLABreach = "sla_breach"
 
 // AITriageAsker is the one use case the worker runs per Finding. FindingService satisfies it.
 type AITriageAsker interface {
@@ -318,4 +330,18 @@ func (s *AITriageService) Status(ctx context.Context, since time.Time, limit int
 		return st, fmt.Errorf("list AI triage outcomes: %w", err)
 	}
 	return st, nil
+}
+
+// ProposalOrigins says which proposals of a Finding the breach worker asked for (D10). It is
+// best-effort for the caller: a Finding read never fails because this mark could not be read.
+func (s *AITriageService) ProposalOrigins(ctx context.Context, findingID domain.FindingID) (map[domain.ProposalID]string, error) {
+	ids, err := s.store.AITriageProposals(ctx, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("read AI triage proposals: %w", err)
+	}
+	out := make(map[domain.ProposalID]string, len(ids))
+	for _, id := range ids {
+		out[id] = AITriageOriginSLABreach
+	}
+	return out, nil
 }

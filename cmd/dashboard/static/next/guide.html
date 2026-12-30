@@ -1046,7 +1046,7 @@ is the way back from a wrong statement.</p>
 </tbody></table>
 <p>How to use <strong>Ask the AI</strong>:</p>
 <ol>
-<li>Press <strong>Ask the AI</strong> on the decision page. It is never asked automatically.</li>
+<li>Press <strong>Ask the AI</strong> on the decision page.</li>
 <li>Keep working: a local model can take a few minutes.</li>
 <li>Read the answer. To use it, press <strong>Use this in the form</strong>. Values you already typed are
 replaced only after you confirm.</li>
@@ -1056,6 +1056,17 @@ it is your own decision).</li>
 again</strong> for a fresh one. The page then shows the newest answer; the earlier one stays under
 <strong>Proposals waiting</strong> until you reject it.</li>
 </ol>
+<p>The AI first look after an SLA breach (off unless your administrator switched it on):</p>
+<ul>
+<li>Themis asks the AI by itself, once, for a Critical or High Finding that passed its SLA date
+with no decision. It asks nowhere else by itself.</li>
+<li>The answer is an ordinary AI proposal. Nothing is decided: a person still accepts or rejects
+it, and the SLA date and the breach stay as they were.</li>
+<li>The release list shows <strong>AI triaged</strong> on such a row, and the <strong>AI triaged</strong> filter keeps only
+those rows. The decision page says <strong>after SLA breach</strong> beside the proposal.</li>
+<li>A Finding that already has a vendor or rule proposal waiting is not asked about.</li>
+<li>The operations list gets one mail a day with the counts.</li>
+</ul>
 <p>Good to know:</p>
 <ul>
 <li>The AI never decides. No rule can accept an AI proposal.</li>

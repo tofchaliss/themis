@@ -48,6 +48,25 @@ const targets = [
 const render = () => renderWithQuery(<Decide findingId="f1" releaseId="r1" version="1.4.0" />);
 
 describe("Decision page", () => {
+  it("says when the AI answer was asked for by Themis after an SLA breach", async () => {
+    // EDR-AITRIAGE-01 D10: the origin rides the proposal on the assessment's Finding.
+    const finding = { ...assessment.finding, proposals: assessment.finding.proposals.map((p) => (p.id === "p-ai" ? { ...p, origin: "sla_breach" } : p)) };
+    mockFetch({ ...base, "GET /api/governance/findings/f1/assessment": [200, { ...assessment, finding }] });
+    render();
+    await screen.findByText("Proposals waiting");
+    expect(screen.getByText("after SLA breach")).toHaveAttribute("title", expect.stringContaining("Nobody asked for this answer"));
+    // The same words stand in the AI box above the answer.
+    expect(screen.getByText(/Nobody asked for this answer/)).toBeInTheDocument();
+  });
+
+  it("shows no breach note on an answer a person asked for", async () => {
+    mockFetch(base);
+    render();
+    await screen.findByText("Proposals waiting");
+    expect(screen.queryByText("after SLA breach")).toBeNull();
+    expect(screen.queryByText(/Nobody asked for this answer/)).toBeNull();
+  });
+
   it("shows the facts, the waiting proposals and the other releases", async () => {
     mockFetch(base);
     render();
